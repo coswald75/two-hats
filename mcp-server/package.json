@@ -8,11 +8,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.2.4",
+    "@fontsource/source-serif-4": "^5.3.1",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/ext-apps": "1.7.5",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@modelcontextprotocol/server": "2.4.0",
+    "@supabase/supabase-js": "^2.118.0",
     "agents": "0.32.0",
+    "preact": "^11.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
