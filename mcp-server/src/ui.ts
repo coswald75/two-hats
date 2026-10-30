@@ -5,7 +5,7 @@ import fontSemibold from "@fontsource/source-serif-4/files/source-serif-4-latin-
 import boardHtml from "../ui/dist/board.html";
 import type { Env } from "./env";
 import { seedDemo } from "./store/seed";
-import { buildBoard } from "./store/mock";
+import { buildBoard } from "./store/views";
 import type { CardPayload } from "./store/types";
 
 export const FONT_ROUTES: Record<string, ArrayBuffer> = {

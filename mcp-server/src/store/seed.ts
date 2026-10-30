@@ -1,53 +1,14 @@
 // Mock data. EVERYTHING HERE IS FAKE, and the ids match supabase/seed/demo.sql.
 // Dates are relative to the moment of seeding, so the sample week always looks current.
-import type { Audience, ItemStatus, ItemType } from "./types";
+import type { ChurchData, Item } from "./views";
 
-export interface MockPerson {
-  id: string;
-  first_name: string;
-  last_name: string;
-  role: "leader" | "member";
-}
-export interface MockTeam {
-  id: string;
-  name: string;
-  person_ids: string[];
-}
-export interface MockItem {
-  id: string;
-  type: ItemType;
-  title: string;
-  body: string | null;
-  scripture_ref: string | null;
-  media_url: string | null;
-  due_at: string | null;
-  status: ItemStatus;
-  ai_generated: boolean;
-  source_note: string | null;
-  created_by: string;
-  created_at: string;
-  approved_by: string | null;
-  approved_at: string | null;
-  audience: Audience | null;
-}
-export interface MockEvent {
-  item_id: string;
-  person_id: string;
-  kind: "seen" | "done" | "undone" | "reply";
-  at: string;
-}
 export interface MockAudit {
   actor: string;
   action: string;
   target: string;
   at: string;
 }
-export interface MockDb {
-  church: { name: string; timezone: string };
-  people: MockPerson[];
-  teams: MockTeam[];
-  items: MockItem[];
-  events: MockEvent[];
+export interface MockDb extends ChurchData {
   audit: MockAudit[];
 }
 
@@ -64,7 +25,7 @@ const HOUR = 3_600_000;
 
 export function seedDemo(now = Date.now()): MockDb {
   const at = (hours: number) => new Date(now + hours * HOUR).toISOString();
-  const item = (fields: Pick<MockItem, "id" | "type" | "title"> & Partial<MockItem>): MockItem => ({
+  const item = (fields: Pick<Item, "id" | "type" | "title"> & Partial<Item>): Item => ({
     body: null,
     scripture_ref: null,
     media_url: null,
