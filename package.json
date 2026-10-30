@@ -8,9 +8,12 @@
   "scripts": {
     "dev:mcp": "pnpm --filter @two-hats/mcp-server dev",
     "dev:mobile": "pnpm --filter @two-hats/mobile start",
-    "typecheck": "pnpm --filter @two-hats/mcp-server typecheck",
-    "test": "pnpm test:rls && pnpm test:board && pnpm test:supabase",
+    "dev:web": "pnpm --filter @two-hats/web dev",
+    "typecheck": "pnpm --filter @two-hats/shared --filter @two-hats/mcp-server --filter @two-hats/web typecheck",
+    "test": "pnpm test:rls && pnpm test:shared && pnpm test:board && pnpm test:supabase && pnpm test:web",
     "test:rls": "node --test tests/rls.test.mjs",
+    "test:shared": "node --test tests/shared.test.mjs",
+    "test:web": "pnpm --filter @two-hats/web build && pnpm --filter @two-hats/mcp-server build:ui && node --test --test-timeout=300000 tests/web.test.mjs",
     "test:board": "pnpm --filter @two-hats/mcp-server build:ui && node --test --test-timeout=300000 tests/board.test.mjs",
     "test:supabase": "pnpm --filter @two-hats/mcp-server build:ui && node --test --test-timeout=300000 tests/supabase.test.mjs"
   },
