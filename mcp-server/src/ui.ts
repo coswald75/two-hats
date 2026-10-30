@@ -4,9 +4,9 @@ import fontMedium from "@fontsource/source-serif-4/files/source-serif-4-latin-50
 import fontSemibold from "@fontsource/source-serif-4/files/source-serif-4-latin-600-normal.woff2";
 import boardHtml from "../ui/dist/board.html";
 import type { Env } from "./env";
-import { seedDemo } from "./store/seed";
-import { buildBoard } from "./store/views";
-import type { CardPayload } from "./store/types";
+import { seedDemo } from "@two-hats/shared/seed";
+import type { CardPayload } from "@two-hats/shared/types";
+import { buildBoard } from "@two-hats/shared/views";
 
 export const FONT_ROUTES: Record<string, ArrayBuffer> = {
   "/fonts/source-serif-4-500.woff2": fontMedium,

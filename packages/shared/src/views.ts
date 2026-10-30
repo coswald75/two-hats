@@ -1,6 +1,6 @@
 // What the cards show, worked out from one church's rows. Both stores use it, so the mock board and
 // the Supabase board can't drift apart.
-import type { Audience, BoardData, ItemStatus, ItemType, ItemView, PersonProgress, TeamMemberView } from "./types";
+import type { Audience, BoardData, ItemStatus, ItemType, ItemView, PathwayRecord, PersonProgress, TeamMemberView } from "./types.ts";
 
 export interface Person {
   id: string;
@@ -44,6 +44,8 @@ export interface ChurchData {
   teams: Team[];
   items: Item[];
   events: ItemEvent[];
+  /** Absent from rows saved before the Pathway tab, and from the Supabase store for now. */
+  pathway?: PathwayRecord[];
 }
 
 const DAY = 86_400_000;
@@ -93,6 +95,7 @@ function progressFor(db: ChurchData, item: Item): PersonProgress[] {
       seen: events.some((e) => e.kind === "seen" || e.kind === "done"),
       done: lastToggle?.kind === "done",
       replied: events.some((e) => e.kind === "reply"),
+      played: events.some((e) => e.kind === "played"),
     };
   });
 }
@@ -113,6 +116,7 @@ export function viewOf(db: ChurchData, item: Item): ItemView {
     created_at: item.created_at,
     approved_at: item.approved_at,
     approved_by: approver?.first_name ?? null,
+    audience: item.audience,
     audience_label: audienceLabel(db, item.audience),
     recipient_count: recipients(db, item.audience).length,
     progress: item.status === "published" ? progressFor(db, item) : [],
@@ -154,6 +158,16 @@ export function buildBoard(db: ChurchData, weekOf?: string): BoardData {
       };
     });
 
+  const podcasts = db.items
+    .filter((i) => i.type === "podcast" && (i.status === "published" || i.status === "draft"))
+    .sort((a, b) => (b.approved_at ?? b.created_at).localeCompare(a.approved_at ?? a.created_at))
+    .map((i) => viewOf(db, i));
+
+  const pathway = (db.pathway ?? []).flatMap((record) => {
+    const person = db.people.find((p) => p.id === record.person_id);
+    return person ? [{ ...record, name: nameOf(person), initials: initialsOf(person) }] : [];
+  });
+
   const assignments = thisWeek.flatMap((i) => i.progress);
   return {
     church: db.church,
@@ -167,5 +181,8 @@ export function buildBoard(db: ChurchData, weekOf?: string): BoardData {
     this_week: thisWeek,
     team,
     drafts,
+    teams: db.teams.map((t) => ({ id: t.id, name: t.name, member_count: t.person_ids.length })),
+    podcasts,
+    pathway,
   };
 }

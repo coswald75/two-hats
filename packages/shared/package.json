@@ -1,0 +1,22 @@
+{
+  "name": "@two-hats/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./ui/*.css": "./src/ui/*.css",
+    "./ui/*": "./src/ui/*.tsx",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.118.0",
+    "preact": "^11.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261029.1",
+    "typescript": "^7.0.2"
+  }
+}

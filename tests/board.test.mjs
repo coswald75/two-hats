@@ -391,6 +391,6 @@ describe("with nothing configured", () => {
 });
 
 test("the mock seed has no real email addresses", () => {
-  const seed = readFileSync(new URL("../mcp-server/src/store/seed.ts", import.meta.url), "utf8");
+  const seed = readFileSync(new URL("../packages/shared/src/seed.ts", import.meta.url), "utf8");
   assert.ok(!/@(?!example\.com)[a-z0-9.-]+\.[a-z]{2,}/i.test(seed));
 });

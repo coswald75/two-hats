@@ -1,6 +1,6 @@
 // Sign-in pages for /authorize. Fidelis styling; everything from the client is escaped.
 import type { ConsentDescription } from "@cloudflare/workers-oauth-provider";
-import type { AuthMode } from "./identity";
+import type { AuthMode } from "@two-hats/shared/identity";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 

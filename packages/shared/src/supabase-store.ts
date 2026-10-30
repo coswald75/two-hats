@@ -2,16 +2,16 @@
 // file's job: every query names the church from the token, and tests/supabase.test.mjs checks that.
 // team_members and item_targets have no church_id, so they're only read or written by ids that came
 // from a church-scoped query first.
-import { serviceClient, type ServiceClient } from "../supabase";
-import type { Env } from "../env";
-import type { Audience, DraftEdits, ItemStatus, NewItem, Store } from "./types";
-import { buildBoard, localDate, recipients, viewOf, weekRange, type ChurchData, type Item, type ItemEvent, type Person } from "./views";
+import { serviceClient, type ServiceClient, type SupabaseEnv } from "./supabase.ts";
+import type { Audience, DraftEdits, ItemStatus, NewItem, Store } from "./types.ts";
+import { buildBoard, localDate, recipients, viewOf, weekRange, type ChurchData, type Item, type ItemEvent, type Person } from "./views.ts";
 
 const DAY = 86_400_000;
 // Far enough back for "quiet 9 days" and similar signals; past this a man just shows no last-active date.
 const ACTIVITY_WINDOW_DAYS = 90;
 const ITEM_COLUMNS = "id, type, title, body, scripture_ref, media_url, due_at, status, ai_generated, source_note, created_by, created_at, approved_by, approved_at";
 const EVENT_COLUMNS = "item_id, person_id, kind, at";
+const EPISODE_LIMIT = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type ItemRow = Omit<Item, "audience">;
@@ -26,6 +26,9 @@ function must<T>({ data, error }: { data: unknown; error: { code?: string } | nu
   return data as T;
 }
 
+const editable = ({ title, body, scripture_ref, due_at }: DraftEdits) =>
+  Object.fromEntries(Object.entries({ title, body, scripture_ref, due_at }).filter(([, value]) => value !== undefined));
+
 /** The tools only ever write one kind of target per item; a mix from elsewhere reads as the widest. */
 function audienceOf(rows: TargetRow[]): Audience | null {
   if (rows.some((r) => r.all_members)) return { all_members: true };
@@ -38,7 +41,7 @@ function audienceOf(rows: TargetRow[]): Audience | null {
 export class SupabaseStore implements Store {
   private db: ServiceClient;
 
-  constructor(env: Env) {
+  constructor(env: SupabaseEnv) {
     this.db = serviceClient(env);
   }
 
@@ -157,12 +160,15 @@ export class SupabaseStore implements Store {
     // A day of slack each way for timezones; buildBoard makes the exact call in the church's own.
     const from = new Date(Date.parse(`${week.start}T00:00:00Z`) - DAY).toISOString();
     const to = new Date(Date.parse(`${week.end}T00:00:00Z`) + 2 * DAY).toISOString();
-    const [due, undated, drafts] = await Promise.all([
+    const [due, undated, episodes, drafts] = await Promise.all([
       this.db.from("items").select(ITEM_COLUMNS).eq("church_id", churchId).eq("status", "published").gte("due_at", from).lte("due_at", to),
       this.db.from("items").select(ITEM_COLUMNS).eq("church_id", churchId).eq("status", "published").is("due_at", null).gte("approved_at", from).lte("approved_at", to),
+      this.db.from("items").select(ITEM_COLUMNS).eq("church_id", churchId).eq("status", "published").eq("type", "podcast").order("approved_at", { ascending: false }).limit(EPISODE_LIMIT),
       this.drafts(churchId),
     ]);
-    const published = await this.withAudience([...must<ItemRow[]>(due, "load this week"), ...must<ItemRow[]>(undated, "load this week")]);
+    // An episode due this week comes back from two of those queries.
+    const rows = new Map([...must<ItemRow[]>(due, "load this week"), ...must<ItemRow[]>(undated, "load this week"), ...must<ItemRow[]>(episodes, "load the episodes")].map((r) => [r.id, r]));
+    const published = await this.withAudience([...rows.values()]);
     return buildBoard(await this.snapshot(churchId, [...published, ...drafts], true), weekOf);
   }
 
@@ -215,6 +221,17 @@ export class SupabaseStore implements Store {
     return this.view(churchId, { ...item, audience });
   }
 
+  async updateDraft(churchId: string, actor: string, itemId: string, edits: DraftEdits) {
+    const draft = await this.findDraft(churchId, itemId);
+    const updated = must<ItemRow[]>(
+      await this.db.from("items").update(editable(edits)).eq("id", draft.id).eq("church_id", churchId).eq("status", "draft").select(ITEM_COLUMNS),
+      "save the draft",
+    );
+    if (!updated[0]) throw new Error("This draft was already decided.");
+    await this.audit(churchId, actor, "edit_draft", draft.id);
+    return this.view(churchId, { ...updated[0], audience: draft.audience });
+  }
+
   async listDrafts(churchId: string, filter: { type?: string; limit: number }) {
     const data = await this.snapshot(churchId, await this.drafts(churchId));
     const all = buildBoard(data).drafts.filter((d) => !filter.type || d.type === filter.type);
@@ -224,11 +241,9 @@ export class SupabaseStore implements Store {
   async approveDraft(churchId: string, actor: string, itemId: string, edits: DraftEdits = {}) {
     const draft = await this.findDraft(churchId, itemId);
     if (recipients(await this.snapshot(churchId, []), draft.audience).length === 0) {
-      throw new Error("This draft has no audience yet. Ask Claude who should get it.");
+      throw new Error("This draft has no audience yet. Choose who should get it first.");
     }
-    const { title, body, scripture_ref, due_at } = edits;
-    const allowed = Object.fromEntries(Object.entries({ title, body, scripture_ref, due_at }).filter(([, value]) => value !== undefined));
-    const row = await this.decide(churchId, draft.id, { ...allowed, status: "published", approved_by: actor, approved_at: new Date().toISOString() });
+    const row = await this.decide(churchId, draft.id, { ...editable(edits), status: "published", approved_by: actor, approved_at: new Date().toISOString() });
     await this.audit(churchId, actor, "approve_draft", row.id);
     return this.view(churchId, { ...row, audience: draft.audience });
   }

@@ -7,17 +7,11 @@ import {
 } from "@modelcontextprotocol/ext-apps";
 import { render } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
-import type { BoardData, CardPayload, ItemView, PersonProgress, TeamMemberView } from "../src/store/types";
+import type { BoardData, CardPayload, ItemView } from "@two-hats/shared/types";
+import { Avatar, cardTabs, DraftCard, TabView, type DraftActions, type Tab } from "@two-hats/shared/ui/views";
 
 const POLL_MS = 15_000;
 const INLINE_DRAFTS = 3;
-const TYPE_LABEL: Record<ItemView["type"], string> = {
-  assignment: "Assignment",
-  todo: "To-do",
-  devotional: "Devotional",
-  podcast: "Podcast",
-  announcement: "Announcement",
-};
 
 declare global {
   interface Window {
@@ -28,131 +22,6 @@ declare global {
 const preview = window.__TWO_HATS_PREVIEW__;
 let app: App | undefined;
 
-function when(iso: string, timezone: string) {
-  return new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
-}
-
-function daysAgo(iso: string | null) {
-  if (!iso) return "No activity yet";
-  const days = Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
-  return days === 0 ? "Active today" : days === 1 ? "Active yesterday" : `Active ${days} days ago`;
-}
-
-/** The label every item carries: a person approved it, or it's still a draft. */
-function ProvenanceLabel({ item, timezone }: { item: ItemView; timezone: string }) {
-  if (item.status === "discarded") return <span class="label">Discarded</span>;
-  if (item.status === "draft") return <span class="badge">{item.ai_generated ? "Draft · made with Claude" : "Draft"}</span>;
-  if (!item.approved_at) return null;
-  return <span class="label">Approved by {item.approved_by} · {when(item.approved_at, timezone)}</span>;
-}
-
-function Avatar({ person }: { person: Pick<PersonProgress, "name" | "initials"> & Partial<PersonProgress> }) {
-  const state = person.done ? "done" : person.seen ? "seen" : "";
-  const status = person.done ? "done" : person.seen ? "seen" : "not yet seen";
-  return (
-    <span class={`avatar ${state}`} title={`${person.name}: ${status}${person.replied ? ", replied" : ""}`} aria-label={`${person.name}: ${status}`}>
-      {person.initials}
-      {person.done && <span class="tick" aria-hidden="true">✓</span>}
-      {person.replied && <span class="reply" aria-hidden="true">💬</span>}
-    </span>
-  );
-}
-
-interface DraftActions {
-  busy: string | null;
-  error: string | null;
-  decide: (tool: "approve_draft" | "discard_draft", item: ItemView) => void;
-}
-
-function DraftRow({ item, timezone, actions, full }: { item: ItemView; timezone: string; actions: DraftActions; full?: boolean }) {
-  const pending = actions.busy === item.id;
-  const open = item.status === "draft";
-  return (
-    <article class="draft">
-      <div class="meta">
-        <ProvenanceLabel item={item} timezone={timezone} />
-        <span class="label">{TYPE_LABEL[item.type]}</span>
-      </div>
-      <h3>{item.title}</h3>
-      {item.scripture_ref && <p class="scripture">{item.scripture_ref}</p>}
-      {item.body && <p class={full ? "body" : "body clamp"}>{item.body}</p>}
-      <p class="details">
-        {item.audience_label ? `Goes to: ${item.audience_label} (${item.recipient_count})` : "No audience yet: tell Claude who should get this."}
-        {item.due_at && ` · Due ${when(item.due_at, timezone)}`}
-      </p>
-      {item.source_note && full && <p class="details">{item.source_note}</p>}
-      {open && (
-        <>
-          <div class="actions">
-            <button class="primary" disabled={pending || !item.audience_label} onClick={() => actions.decide("approve_draft", item)}>
-              {pending ? "Working…" : "Approve & send"}
-            </button>
-            <button class="quiet" disabled={pending} onClick={() => actions.decide("discard_draft", item)}>
-              Discard
-            </button>
-          </div>
-          <p class="hint">To change it, tell Claude what to change.</p>
-        </>
-      )}
-    </article>
-  );
-}
-
-function ThisWeekTab({ board }: { board: BoardData }) {
-  if (board.this_week.length === 0) {
-    return <p class="empty">No items this week. Ask Claude: <em>send the men a devotional</em>.</p>;
-  }
-  return (
-    <ul class="rows">
-      {board.this_week.map((item) => {
-        const done = item.progress.filter((p) => p.done).length;
-        return (
-          <li class="row" key={item.id}>
-            <div class="row-main">
-              <div class="meta"><span class="label">{TYPE_LABEL[item.type]}</span><ProvenanceLabel item={item} timezone={board.church.timezone} /></div>
-              <h3>{item.title}</h3>
-              <p class="details">
-                {item.audience_label}
-                {item.due_at && ` · Due ${when(item.due_at, board.church.timezone)}`}
-              </p>
-            </div>
-            <div class="row-side">
-              <div class="avatars">{item.progress.map((p) => <Avatar person={p} key={p.person_id} />)}</div>
-              <p class="details">{done}/{item.progress.length} done</p>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function TeamCard({ person }: { person: TeamMemberView }) {
-  return (
-    <li class="person">
-      <Avatar person={person} />
-      <div>
-        <h3>{person.name}</h3>
-        <p class="details">{person.teams.join(", ") || "No team"}</p>
-        <p class="details">{daysAgo(person.last_active)} · {person.open_items} open · {person.done_this_week} done this week</p>
-        {person.signal && <span class="chip">{person.signal}</span>}
-      </div>
-    </li>
-  );
-}
-
-function TeamTab({ board }: { board: BoardData }) {
-  if (board.team.length === 0) return <p class="empty">No men on the team yet.</p>;
-  return <ul class="people">{board.team.map((p) => <TeamCard person={p} key={p.person_id} />)}</ul>;
-}
-
-function DraftsTab({ board, actions }: { board: BoardData; actions: DraftActions }) {
-  if (board.drafts.length === 0) return <p class="empty">No drafts waiting. Ask Claude to draft something for the men.</p>;
-  return <div class="stack">{board.drafts.map((d) => <DraftRow item={d} timezone={board.church.timezone} actions={actions} full key={d.id} />)}</div>;
-}
-
-type Tab = "week" | "team" | "drafts";
-
 function FullBoard({ board, tab, setTab, actions, stale, onClose }: {
   board: BoardData;
   tab: Tab;
@@ -161,7 +30,6 @@ function FullBoard({ board, tab, setTab, actions, stale, onClose }: {
   stale: boolean;
   onClose?: () => void;
 }) {
-  const tabs: [Tab, string][] = [["week", "This Week"], ["team", "Team"], ["drafts", `Drafts (${board.drafts.length})`]];
   return (
     <main class="card full">
       <header>
@@ -172,15 +40,13 @@ function FullBoard({ board, tab, setTab, actions, stale, onClose }: {
         {onClose && <button class="quiet" onClick={onClose}>Close</button>}
       </header>
       <nav role="tablist">
-        {tabs.map(([id, label]) => (
+        {cardTabs(board).map(([id, label]) => (
           <button role="tab" aria-selected={tab === id} class={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)} key={id}>{label}</button>
         ))}
       </nav>
       {stale && <p class="hint">Couldn't refresh just now. Showing the last update.</p>}
       {actions.error && <p class="error" role="alert">{actions.error}</p>}
-      {tab === "week" && <ThisWeekTab board={board} />}
-      {tab === "team" && <TeamTab board={board} />}
-      {tab === "drafts" && <DraftsTab board={board} actions={actions} />}
+      <TabView tab={tab} board={board} actions={actions} />
     </main>
   );
 }
@@ -219,7 +85,7 @@ function DraftsCard({ drafts, total, timezone, actions, onSeeAll }: {
     <main class="card">
       <p class="eyebrow">Two Hats · {total} {total === 1 ? "draft" : "drafts"} waiting</p>
       {actions.error && <p class="error" role="alert">{actions.error}</p>}
-      <div class="stack">{drafts.slice(0, INLINE_DRAFTS).map((d) => <DraftRow item={d} timezone={timezone} actions={actions} key={d.id} />)}</div>
+      <div class="stack">{drafts.slice(0, INLINE_DRAFTS).map((d) => <DraftCard item={d} timezone={timezone} actions={actions} key={d.id} />)}</div>
       {total > INLINE_DRAFTS && <div class="actions"><button class="quiet" onClick={onSeeAll}>See all</button></div>}
     </main>
   );
@@ -381,7 +247,7 @@ function Root() {
       <main class="card">
         <p class="eyebrow">Two Hats</p>
         {actions.error && <p class="error" role="alert">{actions.error}</p>}
-        <DraftRow item={card.item} timezone={card.timezone} actions={actions} />
+        <DraftCard item={card.item} timezone={card.timezone} actions={actions} />
       </main>
     );
   }

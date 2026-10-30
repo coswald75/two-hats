@@ -15,6 +15,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@modelcontextprotocol/server": "2.4.0",
     "@supabase/supabase-js": "^2.118.0",
+    "@two-hats/shared": "workspace:*",
     "agents": "0.32.0",
     "preact": "^11.1.0",
     "zod": "^4.6.7"

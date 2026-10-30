@@ -18,7 +18,7 @@ import {
   recordFailure,
   sendEmailCode,
   verifyEmailCode,
-} from "./identity";
+} from "@two-hats/shared/identity";
 import { codePage, messagePage, pageResponse, signInPage } from "./pages";
 
 const LOCKED = "Too many failed attempts. Wait 15 minutes, then start again from Claude.";

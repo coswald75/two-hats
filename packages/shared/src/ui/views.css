@@ -1,0 +1,406 @@
+/* The board's screens, for both hosts. Colors and fonts come through --th-* variables, which each
+   host sets: mcp-server/ui/board.css from Claude's tokens, web/src/app.css from the Fidelis palette. */
+.rows,
+.people,
+.pathway {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--th-rule);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.row-main {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.row-side {
+  flex: 0 0 auto;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 6px;
+}
+
+.label {
+  color: var(--th-text-3);
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.badge {
+  padding: 2px 8px;
+  border-radius: var(--border-radius-sm, 4px);
+  background: var(--th-highlight);
+  color: var(--th-text);
+  font-size: var(--font-text-xs-size, 12px);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.chip {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: var(--border-radius-sm, 4px);
+  background: var(--th-tint);
+  color: var(--th-teal);
+  font-size: var(--font-text-xs-size, 12px);
+  font-weight: 500;
+}
+
+.scripture {
+  margin-top: 2px;
+  color: var(--th-teal);
+  font-size: var(--font-text-sm-size, 14px);
+}
+
+.body {
+  margin-top: 8px;
+  color: var(--th-text-2);
+}
+
+.clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.details,
+.hint {
+  margin-top: 6px;
+  color: var(--th-text-3);
+  font-size: var(--font-text-sm-size, 14px);
+}
+
+.avatars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.avatar {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--th-rule);
+  border-radius: 50%;
+  background: var(--th-tint);
+  color: var(--th-teal);
+  font-size: var(--font-text-xs-size, 12px);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.avatar.seen {
+  border-color: var(--th-text-3);
+}
+
+.avatar.done {
+  border-color: var(--th-teal);
+}
+
+.tick,
+.reply {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 10px;
+}
+
+.tick {
+  right: -3px;
+  bottom: -3px;
+  background: var(--th-teal);
+  color: var(--th-on-teal);
+}
+
+.reply {
+  top: -5px;
+  right: -5px;
+}
+
+.people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.person {
+  display: flex;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--th-rule);
+  border-radius: var(--th-radius);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.draft,
+.episode,
+.pathway-card {
+  padding: 16px;
+  border: 1px solid var(--th-rule);
+  border-radius: var(--th-radius);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+button.primary,
+button.quiet,
+button.danger {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid var(--th-teal);
+  border-radius: var(--th-radius);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--th-teal);
+  color: var(--th-on-teal);
+}
+
+button.primary:hover:not(:disabled) {
+  border-color: var(--th-teal-dark);
+  background: var(--th-teal-dark);
+}
+
+button.quiet {
+  background: transparent;
+  color: var(--th-teal);
+}
+
+button.danger {
+  border-color: var(--th-rust);
+  background: var(--th-rust);
+  color: var(--th-on-teal);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--th-rust);
+  outline-offset: 2px;
+}
+
+.empty {
+  padding: 24px 0;
+  color: var(--th-text-2);
+}
+
+.error {
+  margin-bottom: 12px;
+  color: var(--th-rust);
+  font-weight: 500;
+}
+
+.notice {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: var(--th-radius);
+  background: var(--th-highlight);
+  color: var(--th-text);
+  font-size: var(--font-text-sm-size, 14px);
+}
+
+/* Editing a draft */
+.editor {
+  margin-top: 4px;
+}
+
+.field {
+  display: block;
+  margin-top: 12px;
+  color: var(--th-text-2);
+  font-size: var(--font-text-sm-size, 14px);
+  font-weight: 500;
+}
+
+.field > span {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--th-rule);
+  border-radius: var(--th-radius);
+  background: var(--th-surface, transparent);
+  color: var(--th-text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.field textarea {
+  display: block;
+  resize: vertical;
+}
+
+.field.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.field.inline > span {
+  margin: 0;
+}
+
+.field.inline select {
+  flex: 0 1 280px;
+  width: auto;
+  min-width: 0;
+}
+
+/* Podcasts */
+.episodes {
+  display: grid;
+  gap: 12px;
+}
+
+.player {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.player-note {
+  margin-top: 12px;
+}
+
+.play {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--th-teal);
+  color: var(--th-on-teal);
+  cursor: pointer;
+}
+
+.play:hover {
+  background: var(--th-teal-dark);
+}
+
+.scrub {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--th-teal);
+}
+
+.time {
+  flex: 0 0 auto;
+  color: var(--th-text-3);
+  font-size: var(--font-text-xs-size, 12px);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pathway */
+.pathway {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.pathway-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pathway-who > div:nth-child(2) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pathway-who .details {
+  margin-top: 0;
+}
+
+.score {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.score-value {
+  color: var(--th-teal);
+  font-family: var(--th-serif);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.stages {
+  display: flex;
+  gap: 4px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stage {
+  flex: 1 1 0;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--th-rule);
+}
+
+.stage.past {
+  background: var(--th-teal);
+}
+
+.stage.now {
+  background: var(--th-rust);
+}

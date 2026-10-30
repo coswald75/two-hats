@@ -4,13 +4,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { McpAgent } from "agents/mcp";
 import { authHandler } from "./auth/handler";
 import type { Env, Props } from "./env";
-import { SupabaseStore } from "./store/supabase";
-import type { Store } from "./store/types";
-import { supabaseConfigured } from "./supabase";
+import { SupabaseStore } from "@two-hats/shared/supabase-store";
+import type { Store } from "@two-hats/shared/types";
+import { supabaseConfigured } from "@two-hats/shared/supabase";
 import { BOARD_URI, DRAFT_URI, DRAFTS_URI, registerTools } from "./tools";
 import { boardResource } from "./ui";
 
-export { MockChurchStore } from "./store/mock";
+export { MockChurchStore } from "@two-hats/shared/mock-store";
 
 export class TwoHatsMCP extends McpAgent<Env, unknown, Props> {
   server = new McpServer({ name: "Two Hats", version: "0.2.0" });

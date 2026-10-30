@@ -361,7 +361,7 @@ describe("with Supabase secrets", () => {
 });
 
 test("every query in the Supabase store is church-scoped in the source (spec §12.4)", () => {
-  const source = readFileSync(new URL("../mcp-server/src/store/supabase.ts", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../packages/shared/src/supabase-store.ts", import.meta.url), "utf8");
   const chains = source.split(/(?=\.from\()/).slice(1).map((chunk) => chunk.split(/;\n|,\s*"[a-z ]+",?\s*\n?\s*\)/)[0]);
   assert.ok(chains.length >= 15, `found only ${chains.length} queries`);
   for (const chain of chains) {
@@ -378,13 +378,13 @@ test("every query in the Supabase store is church-scoped in the source (spec §1
 });
 
 test("the Worker never names a schema other than twohats", () => {
-  for (const file of ["supabase.ts", "store/supabase.ts", "auth/identity.ts"]) {
-    const source = readFileSync(new URL(`../mcp-server/src/${file}`, import.meta.url), "utf8");
+  for (const file of ["supabase.ts", "supabase-store.ts", "identity.ts"]) {
+    const source = readFileSync(new URL(`../packages/shared/src/${file}`, import.meta.url), "utf8");
     assert.ok(!/\.schema\(/.test(source), `${file} switches schema`);
   }
-  const client = readFileSync(new URL("../mcp-server/src/supabase.ts", import.meta.url), "utf8");
+  const client = readFileSync(new URL("../packages/shared/src/supabase.ts", import.meta.url), "utf8");
   assert.match(client, /db: \{ schema: "twohats" \}/);
-  assert.ok(!readFileSync(new URL("../mcp-server/src/auth/identity.ts", import.meta.url), "utf8").includes("createClient"));
+  assert.ok(!readFileSync(new URL("../packages/shared/src/identity.ts", import.meta.url), "utf8").includes("createClient"));
 });
 
 describe("the link-demo-leader script", () => {
