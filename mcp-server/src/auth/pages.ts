@@ -24,6 +24,8 @@ button { min-height: 44px; padding: 8px 20px; border: 1px solid #14546f; border-
 .primary { background: #14546f; color: #fff; }
 .primary:hover { background: #0f4258; }
 .quiet { background: transparent; color: #14546f; }
+details { margin-top: 24px; padding-top: 12px; border-top: 1px solid #e8e2d4; font-size: 14px; }
+summary { min-height: 44px; color: #14546f; cursor: pointer; }
 `;
 
 function html(title: string, body: string) {
@@ -42,12 +44,17 @@ export function pageResponse(body: string, headers = new Headers(), status = 200
   return new Response(body, { status, headers });
 }
 
-export function signInPage(details: ConsentDescription, handle: string, mode: AuthMode, error?: string) {
+export function signInPage(details: ConsentDescription, handle: string, mode: AuthMode, passcodeFallback: boolean, error?: string) {
   const loopback = details.redirectIsLoopback
     ? `<p class="warn">This sends access to an app on your computer. Continue only if you just started signing in from it.</p>`
     : "";
   const passcode = mode === "passcode"
     ? `<label for="passcode">Passcode</label><input id="passcode" name="passcode" type="password" autocomplete="current-password" required>`
+    : "";
+  const fallback = mode === "supabase" && passcodeFallback
+    ? `<details><summary>Use the passcode instead (sample church only)</summary>
+  <label for="passcode">Passcode</label><input id="passcode" name="passcode" type="password" autocomplete="current-password">
+  <div class="actions"><button class="quiet" name="decision" value="passcode">Sign in with passcode</button></div></details>`
     : "";
   return html("Sign in to the board", `
 <p class="who"><strong>${escape(details.clientName)}</strong> is asking to use your board. Access will be sent to <strong>${escape(details.redirectHost)}</strong>. Continue only if you just started this from there.</p>
@@ -58,6 +65,7 @@ ${loopback}${error ? `<p class="error">${escape(error)}</p>` : ""}
   ${passcode}
   <div class="actions"><button class="primary" name="decision" value="approve">${mode === "passcode" ? "Sign in" : "Email me a code"}</button>
   <button class="quiet" name="decision" value="deny" formnovalidate>Cancel</button></div>
+  ${fallback}
 </form>`);
 }
 

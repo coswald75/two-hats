@@ -13,7 +13,7 @@ export interface Env {
   ALLOWED_REDIRECT_ORIGINS: string;
   /** The one address allowed to sign in. A secret, so it stays out of the repo. */
   LEADER_EMAIL?: string;
-  /** Sign-in before Supabase exists: a long random passcode. Ignored once Supabase is set. */
+  /** Sign-in to the fake demo church with a long random passcode. Delete it once email codes work. */
   LEADER_PASSCODE?: string;
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;

@@ -41,8 +41,8 @@ function leaderOnly<A>(ctx: Context, run: (args: A, props: Props) => Promise<Res
   return async (args: A) => {
     const fail = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
     const props = ctx.props();
-    if (!(await stillLeader(ctx.env, props))) return fail(NOT_A_LEADER);
     try {
+      if (!(await stillLeader(ctx.env, props))) return fail(NOT_A_LEADER);
       const { text, card } = await run(args, props);
       return { content: [{ type: "text" as const, text }], structuredContent: card as unknown as Record<string, unknown> };
     } catch (error) {

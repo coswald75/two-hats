@@ -7,6 +7,7 @@ import { FONT_ROUTES, previewResponse } from "../ui";
 import {
   authMode,
   clearFailures,
+  hasPasscode,
   isLeaderEmail,
   isLockedOut,
   leaderProps,
@@ -53,14 +54,15 @@ async function showSignIn(request: Request, env: Env) {
     return pageResponse(messagePage("Not available", `Two Hats doesn't send access to ${details.redirectHost}.`), undefined, 403);
   }
   const consent = await oauth.beginConsent(authRequest);
-  return pageResponse(signInPage(details, consent.handle, mode), consent.headers);
+  return pageResponse(signInPage(details, consent.handle, mode, hasPasscode(env)), consent.headers);
 }
 
 async function submitSignIn(request: Request, env: Env) {
   const form = await request.formData();
   const handle = String(form.get("handle"));
   const oauth = env.OAUTH_PROVIDER;
-  if (form.get("decision") !== "approve") {
+  const decision = form.get("decision");
+  if (decision !== "approve" && decision !== "passcode") {
     const { redirectTo, headers } = await oauth.denyConsent(request, handle);
     headers.set("Location", redirectTo);
     return new Response(null, { status: 302, headers });
@@ -70,8 +72,8 @@ async function submitSignIn(request: Request, env: Env) {
   if (!isLeaderEmail(env, email)) return denied(headers);
   if (await isLockedOut(env, email)) return pageResponse(messagePage("Please wait", LOCKED), headers, 429);
 
-  if (authMode(env) === "passcode") {
-    if (!(await passcodeMatches(env, String(form.get("passcode") ?? "")))) {
+  if (authMode(env) === "passcode" || decision === "passcode") {
+    if (!hasPasscode(env) || !(await passcodeMatches(env, String(form.get("passcode") ?? "")))) {
       await recordFailure(env, email);
       return pageResponse(messagePage("Sign-in failed", "That passcode didn't match. Start again from Claude."), headers, 401);
     }
@@ -79,7 +81,12 @@ async function submitSignIn(request: Request, env: Env) {
     return finish(env, authRequest, mockLeaderProps(email), headers);
   }
 
-  await sendEmailCode(env, email);
+  try {
+    await sendEmailCode(env, email);
+  } catch (error) {
+    console.error("email code failed", error instanceof Error ? error.message : "unknown");
+    return pageResponse(messagePage("No code sent", "We couldn't email a code just now. Start again from Claude in a few minutes."), headers, 502);
+  }
   const { state } = await oauth.beginUpstream(authRequest, { data: { email }, headers });
   return pageResponse(codePage(state, email), headers);
 }
