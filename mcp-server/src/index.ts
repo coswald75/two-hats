@@ -4,7 +4,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { McpAgent } from "agents/mcp";
 import { authHandler } from "./auth/handler";
 import type { Env, Props } from "./env";
+import { SupabaseStore } from "./store/supabase";
 import type { Store } from "./store/types";
+import { supabaseConfigured } from "./supabase";
 import { BOARD_URI, DRAFT_URI, DRAFTS_URI, registerTools } from "./tools";
 import { boardResource } from "./ui";
 
@@ -14,11 +16,12 @@ export class TwoHatsMCP extends McpAgent<Env, unknown, Props> {
   server = new McpServer({ name: "Two Hats", version: "0.2.0" });
 
   async init() {
+    const supabase = supabaseConfigured(this.env) ? new SupabaseStore(this.env) : null;
     registerTools(this.server, {
       env: this.env,
       props: () => this.props!,
-      // One Durable Object per church, chosen from the token on every call.
-      storeFor: (churchId) => this.env.MOCK_STORE.get(this.env.MOCK_STORE.idFromName(churchId)) as unknown as Store,
+      // Without Supabase secrets, one mock Durable Object per church, chosen from the token on every call.
+      storeFor: (churchId) => supabase ?? (this.env.MOCK_STORE.get(this.env.MOCK_STORE.idFromName(churchId)) as unknown as Store),
     });
 
     // One bundle, three URIs per spec §6. The card picks its screen from the tool result's `view`.

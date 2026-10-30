@@ -1,5 +1,5 @@
-// The data layer's contract, shared by the tools and the board UI. MockChurchStore implements it
-// today; a Supabase store replaces it once the project exists.
+// The data layer's contract, shared by the tools and the board UI. SupabaseStore implements it when
+// the Supabase secrets are set; MockChurchStore is the fallback when they aren't.
 
 export const ITEM_TYPES = ["assignment", "todo", "devotional", "podcast", "announcement"] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
