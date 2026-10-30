@@ -319,14 +319,19 @@ function PodcastCard({ item, timezone }: { item: ItemView; timezone: string }) {
   const played = item.progress.filter((p) => p.played).length;
   return (
     <article class="episode">
-      <div class="meta"><ProvenanceLabel item={item} timezone={timezone} /></div>
+      {/* Episodes stay here for weeks, so these show a date where the other labels show a weekday. */}
+      <div class="meta">
+        {item.status === "published" && item.approved_at
+          ? <span class="label">Approved by {item.approved_by} · {onDate(item.approved_at, timezone)}</span>
+          : <ProvenanceLabel item={item} timezone={timezone} />}
+      </div>
       <h3>{item.title}</h3>
       {item.scripture_ref && <p class="scripture">{item.scripture_ref}</p>}
       {item.body && <p class="body">{item.body}</p>}
       <Player src={item.media_url} title={item.title} />
       <p class="details">
         {item.status === "published"
-          ? `${item.audience_label} · played by ${played} of ${item.progress.length}${item.approved_at ? ` · sent ${onDate(item.approved_at, timezone)}` : ""}`
+          ? `${item.audience_label} · played by ${played} of ${item.progress.length}`
           : "Not sent yet. Approve it under Drafts."}
       </p>
     </article>
