@@ -1,14 +1,31 @@
 /* Fidelis brand accents. Structure comes from host tokens; the fallbacks are the Fidelis palette.
-   No @font-face: the default sandbox CSP blocks inlined data: fonts, so Georgia stands in for now. */
+   The Worker injects @font-face for Source Serif 4 at serve time (see src/ui.ts). */
 :root {
   --th-teal: #14546f;
+  --th-teal-dark: #0f4258;
   --th-rust: #b8472f;
+  --th-highlight: #f6ecd0;
+  --th-tint: #e6eff2;
+  --th-on-teal: #fff;
+  --th-rule: var(--color-border-primary, #e8e2d4);
+  --th-text: var(--color-text-primary, #22272b);
+  --th-text-2: var(--color-text-secondary, #3b434b);
+  --th-text-3: var(--color-text-tertiary, #5d6670);
   --th-serif: "Source Serif 4", Georgia, serif;
+  --th-radius: var(--border-radius-md, 6px);
 }
 
 [data-theme="dark"] {
   --th-teal: #8cc1d6;
+  --th-teal-dark: #a6d2e3;
   --th-rust: #e08a75;
+  --th-highlight: #4a3f1f;
+  --th-tint: #24383f;
+  --th-on-teal: #10242c;
+  --th-rule: var(--color-border-primary, #45433f);
+  --th-text: var(--color-text-primary, #faf9f5);
+  --th-text-2: var(--color-text-secondary, #c2c0b6);
+  --th-text-3: var(--color-text-tertiary, #a3a196);
 }
 
 * {
@@ -17,15 +34,21 @@
 
 body {
   margin: 0;
-  background: transparent;
-  color: var(--color-text-primary, #22272b);
+  /* Not transparent: a dark iframe inside a light-scheme host page paints its own canvas. */
+  background: var(--color-background-primary, transparent);
+  color: var(--th-text);
   font-family: var(--font-sans, Inter, system-ui, sans-serif);
   font-size: var(--font-text-md-size, 16px);
-  line-height: var(--font-text-md-line-height, 1.4);
+  line-height: var(--font-text-md-line-height, 1.5);
 }
 
 .card {
   padding: 24px;
+}
+
+.card.full {
+  max-width: 960px;
+  margin: 0 auto;
 }
 
 .eyebrow {
@@ -37,12 +60,22 @@ body {
   text-transform: uppercase;
 }
 
-h1 {
+h1,
+h3 {
   margin: 0;
   font-family: var(--th-serif);
-  font-size: var(--font-heading-2xl-size, 28px);
   font-weight: 500;
+}
+
+h1 {
+  font-size: var(--font-heading-2xl-size, 28px);
   line-height: 1.2;
+}
+
+h3 {
+  font-size: var(--font-heading-sm-size, 18px);
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 hr {
@@ -52,15 +85,294 @@ hr {
   border-top: 2px solid var(--th-rust);
 }
 
-#tagline {
+p {
   margin: 0;
-  color: var(--color-text-secondary, #3b434b);
+}
+
+.summary {
+  margin-bottom: 16px;
+  color: var(--th-text-2);
+}
+
+header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+nav {
+  display: flex;
+  gap: 4px;
+  margin: 20px 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--th-rule);
+}
+
+.tab {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--th-text-3);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab.active {
+  border-bottom-color: var(--th-teal);
+  color: var(--th-teal);
+}
+
+.rows,
+.people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--th-rule);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.row-main {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.row-side {
+  flex: 0 0 auto;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 6px;
+}
+
+.label {
+  color: var(--th-text-3);
+  font-size: var(--font-text-xs-size, 12px);
+}
+
+.badge {
+  padding: 2px 8px;
+  border-radius: var(--border-radius-sm, 4px);
+  background: var(--th-highlight);
+  color: var(--th-text);
+  font-size: var(--font-text-xs-size, 12px);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.chip {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: var(--border-radius-sm, 4px);
+  background: var(--th-tint);
+  color: var(--th-teal);
+  font-size: var(--font-text-xs-size, 12px);
+  font-weight: 500;
+}
+
+.scripture {
+  margin-top: 2px;
+  color: var(--th-teal);
+  font-size: var(--font-text-sm-size, 14px);
+}
+
+.body {
+  margin-top: 8px;
+  color: var(--th-text-2);
+}
+
+.clamp {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.details,
+.hint {
+  margin-top: 6px;
+  color: var(--th-text-3);
+  font-size: var(--font-text-sm-size, 14px);
+}
+
+.avatars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.avatar {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--th-rule);
+  border-radius: 50%;
+  background: var(--th-tint);
+  color: var(--th-teal);
+  font-size: var(--font-text-xs-size, 12px);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.avatar.seen {
+  border-color: var(--th-text-3);
+}
+
+.avatar.done {
+  border-color: var(--th-teal);
+}
+
+.tick,
+.reply {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 10px;
+}
+
+.tick {
+  right: -3px;
+  bottom: -3px;
+  background: var(--th-teal);
+  color: var(--th-on-teal);
+}
+
+.reply {
+  top: -5px;
+  right: -5px;
+}
+
+.people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.person {
+  display: flex;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--th-rule);
+  border-radius: var(--th-radius);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.draft {
+  padding: 16px;
+  border: 1px solid var(--th-rule);
+  border-radius: var(--th-radius);
+}
+
+/* A lone draft card needs no second frame inside the host's border. */
+.card > .draft {
+  padding: 0;
+  border: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+button.primary,
+button.quiet {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid var(--th-teal);
+  border-radius: var(--th-radius);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--th-teal);
+  color: var(--th-on-teal);
+}
+
+button.primary:hover:not(:disabled) {
+  border-color: var(--th-teal-dark);
+  background: var(--th-teal-dark);
+}
+
+button.quiet {
+  background: transparent;
+  color: var(--th-teal);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--th-rust);
+  outline-offset: 2px;
+}
+
+.empty {
+  padding: 24px 0;
+  color: var(--th-text-2);
+}
+
+.error {
+  margin-bottom: 12px;
+  color: var(--th-rust);
+  font-weight: 500;
 }
 
 .skeleton {
-  border-radius: var(--border-radius-sm, 6px);
+  border-radius: var(--border-radius-sm, 4px);
   background: var(--color-background-secondary, #e8e2d4);
-  color: transparent;
+}
+
+.skeleton.heading {
+  width: 50%;
+  height: 32px;
+  margin-bottom: 16px;
+}
+
+.skeleton.line {
+  height: 16px;
+  margin-bottom: 8px;
+}
+
+.skeleton.line.short {
+  width: 60%;
 }
 
 /* Outside a host (the local preview) there is no chat around the card, so show the paper. */
