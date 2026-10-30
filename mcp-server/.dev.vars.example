@@ -1,6 +1,18 @@
 # Names only. Copy to .dev.vars (gitignored) and fill in locally.
-# Nothing here is needed for the Milestone 1 hello card.
+# In production these are secrets: wrangler secret put <NAME>. PUBLIC_URL and
+# ALLOWED_REDIRECT_ORIGINS are plain vars in wrangler.jsonc; override them here for local dev.
+PUBLIC_URL=http://localhost:8787
+ALLOWED_REDIRECT_ORIGINS=https://claude.ai
+
+# Required. The one address allowed to sign in.
+LEADER_EMAIL=
+
+# Before Supabase: a random passcode of 24+ characters (openssl rand -hex 24).
+LEADER_PASSCODE=
+
+# With Supabase: these replace the passcode with an emailed 6-digit code.
 SUPABASE_URL=
 SUPABASE_SERVICE_ROLE_KEY=
-COOKIE_ENCRYPTION_KEY=
+
+# Not used yet (podcast milestone).
 ELEVENLABS_API_KEY=
