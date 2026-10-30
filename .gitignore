@@ -1,0 +1,20 @@
+node_modules/
+dist/
+.wrangler/
+.expo/
+tests/out/
+*.log
+.DS_Store
+
+# Secrets: only the *.example files are ever committed
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+*.p8
+*.pem
+*.key
+*.mobileprovision
+claude-run.log

@@ -1,0 +1,69 @@
+/* Fidelis brand accents. Structure comes from host tokens; the fallbacks are the Fidelis palette.
+   No @font-face: the default sandbox CSP blocks inlined data: fonts, so Georgia stands in for now. */
+:root {
+  --th-teal: #14546f;
+  --th-rust: #b8472f;
+  --th-serif: "Source Serif 4", Georgia, serif;
+}
+
+[data-theme="dark"] {
+  --th-teal: #8cc1d6;
+  --th-rust: #e08a75;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: transparent;
+  color: var(--color-text-primary, #22272b);
+  font-family: var(--font-sans, Inter, system-ui, sans-serif);
+  font-size: var(--font-text-md-size, 16px);
+  line-height: var(--font-text-md-line-height, 1.4);
+}
+
+.card {
+  padding: 24px;
+}
+
+.eyebrow {
+  margin: 0 0 12px;
+  color: var(--th-teal);
+  font-size: var(--font-text-xs-size, 12px);
+  font-weight: var(--font-weight-semibold, 600);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0;
+  font-family: var(--th-serif);
+  font-size: var(--font-heading-2xl-size, 28px);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+hr {
+  width: 40px;
+  margin: 16px 0;
+  border: 0;
+  border-top: 2px solid var(--th-rust);
+}
+
+#tagline {
+  margin: 0;
+  color: var(--color-text-secondary, #3b434b);
+}
+
+.skeleton {
+  border-radius: var(--border-radius-sm, 6px);
+  background: var(--color-background-secondary, #e8e2d4);
+  color: transparent;
+}
+
+/* Outside a host (the local preview) there is no chat around the card, so show the paper. */
+html.standalone body {
+  background: #fbf8f1;
+}

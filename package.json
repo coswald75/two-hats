@@ -1,0 +1,17 @@
+{
+  "name": "two-hats",
+  "private": true,
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev:mcp": "pnpm --filter @two-hats/mcp-server dev",
+    "dev:mobile": "pnpm --filter @two-hats/mobile start",
+    "typecheck": "pnpm --filter @two-hats/mcp-server typecheck",
+    "test:hello": "node tests/hello-mcp.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.64.1"
+  }
+}

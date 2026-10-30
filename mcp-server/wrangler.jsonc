@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "two-hats-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  "durable_objects": {
+    "bindings": [{ "name": "MCP_OBJECT", "class_name": "TwoHatsMCP" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TwoHatsMCP"] }]
+}

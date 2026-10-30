@@ -1,0 +1,6 @@
+# Names only. Copy to .dev.vars (gitignored) and fill in locally.
+# Nothing here is needed for the Milestone 1 hello card.
+SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
+COOKIE_ENCRYPTION_KEY=
+ELEVENLABS_API_KEY=
