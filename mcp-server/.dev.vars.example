@@ -7,10 +7,12 @@ ALLOWED_REDIRECT_ORIGINS=https://claude.ai
 # Required. The one address allowed to sign in.
 LEADER_EMAIL=
 
-# Before Supabase: a random passcode of 24+ characters (openssl rand -hex 24).
+# A random passcode of 24+ characters (openssl rand -hex 24). It only ever reaches the fake demo
+# church. Remove it once email codes are confirmed working.
 LEADER_PASSCODE=
 
-# With Supabase: these replace the passcode with an emailed 6-digit code.
+# With both of these: live data from the twohats schema and an emailed 6-digit code.
+# Without them: the mock data layer and the passcode.
 SUPABASE_URL=
 SUPABASE_SERVICE_ROLE_KEY=
 
