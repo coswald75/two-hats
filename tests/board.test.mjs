@@ -1,18 +1,11 @@
-// OAuth and tool acceptance (spec §12.2-4). Starts its own `wrangler dev` with throwaway secrets
-// (generated here, never written anywhere) and a fake Supabase, then runs the real OAuth flow: DCR,
-// PKCE, the sign-in forms, the token exchange, and MCP calls with the resulting token.
-// Local storage goes in a temp folder, so each run starts from a freshly seeded fake church.
+// OAuth, tool and card acceptance (spec §12.2-4) on the mock data layer, with no Supabase secrets.
+// tests/supabase.test.mjs covers the same tools on the Supabase layer.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { chromium } from "playwright";
+import { authorizeUrl, browser, connect, exchange, form, openSignIn, pkce, register, startWorker, stopWorkers } from "./helpers.mjs";
 
 const OUT = new URL("./out/", import.meta.url).pathname;
 // Host tokens as documented in Claude's design guidelines.
@@ -22,131 +15,10 @@ const THEMES = {
 };
 const PASSCODE_PORT = 8791;
 const SUPABASE_PORT = 8792;
-const FAKE_SUPABASE_PORT = 8793;
-const REDIRECT = "http://localhost:9999/callback";
 const LEADER = "sam@example.com";
 const OTHER_CHURCH = "00000000-0000-4000-8000-0000000000b1";
-const DEMO_CHURCH = "00000000-0000-4000-8000-000000000001";
 
-const servers = [];
-
-async function startWorker(port, vars) {
-  const persist = mkdtempSync(join(tmpdir(), "two-hats-test-"));
-  const args = ["wrangler", "dev", "--port", String(port), "--persist-to", persist, "--inspector-port", String(port + 100), "--show-interactive-dev-session=false"];
-  for (const [name, value] of Object.entries({ PUBLIC_URL: `http://localhost:${port}`, ALLOWED_REDIRECT_ORIGINS: "http://localhost:9999", ...vars })) {
-    args.push("--var", `${name}:${value}`);
-  }
-  const child = spawn("npx", args, { cwd: new URL("../mcp-server/", import.meta.url), stdio: "pipe", detached: true });
-  let log = "";
-  child.stdout.on("data", (d) => (log += d));
-  child.stderr.on("data", (d) => (log += d));
-  servers.push({ child, persist });
-  const base = `http://localhost:${port}`;
-  for (let i = 0; i < 120; i++) {
-    try {
-      if ((await fetch(`${base}/`)).ok) return base;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  throw new Error(`wrangler didn't start:\n${log.slice(-2000)}`);
-}
-
-/** A small browser: keeps cookies, and doesn't follow redirects. */
-function browser() {
-  const jar = new Map();
-  return async (url, init = {}) => {
-    const headers = new Headers(init.headers);
-    if (jar.size) headers.set("cookie", [...jar].map(([k, v]) => `${k}=${v}`).join("; "));
-    const response = await fetch(url, { ...init, headers, redirect: "manual" });
-    for (const cookie of response.headers.getSetCookie()) {
-      const [pair] = cookie.split(";");
-      const at = pair.indexOf("=");
-      jar.set(pair.slice(0, at), pair.slice(at + 1));
-    }
-    return response;
-  };
-}
-
-function field(html, name) {
-  return html.match(new RegExp(`name="${name}" value="([^"]+)"`))?.[1];
-}
-
-const form = (values) => ({
-  method: "POST",
-  headers: { "content-type": "application/x-www-form-urlencoded" },
-  body: new URLSearchParams(values).toString(),
-});
-
-async function register(base, redirect = REDIRECT) {
-  const response = await fetch(`${base}/register`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_name: "Test <Client>", redirect_uris: [redirect], token_endpoint_auth_method: "none" }),
-  });
-  assert.equal(response.status, 201);
-  return response.json();
-}
-
-function pkce() {
-  const verifier = randomBytes(32).toString("base64url");
-  return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
-}
-
-function authorizeUrl(base, client, challenge, redirect = REDIRECT) {
-  const url = new URL(`${base}/authorize`);
-  url.search = new URLSearchParams({
-    response_type: "code",
-    client_id: client.client_id,
-    redirect_uri: redirect,
-    code_challenge: challenge,
-    code_challenge_method: "S256",
-    state: "client-state",
-    resource: `${base}/mcp`,
-  }).toString();
-  return url;
-}
-
-/** Opens the sign-in page and returns the browser and form handle. */
-async function openSignIn(base) {
-  const client = await register(base);
-  const { verifier, challenge } = pkce();
-  const go = browser();
-  const page = await go(authorizeUrl(base, client, challenge));
-  assert.equal(page.status, 200);
-  const html = await page.text();
-  return { client, verifier, go, html, handle: field(html, "handle") };
-}
-
-async function exchange(base, client, verifier, redirectTo) {
-  const url = new URL(redirectTo);
-  assert.equal(url.searchParams.get("state"), "client-state");
-  const response = await fetch(`${base}/token`, {
-    ...form({
-      grant_type: "authorization_code",
-      code: url.searchParams.get("code"),
-      client_id: client.client_id,
-      redirect_uri: REDIRECT,
-      code_verifier: verifier,
-    }),
-  });
-  assert.equal(response.status, 200);
-  return (await response.json()).access_token;
-}
-
-async function connect(base, token) {
-  const client = new Client({ name: "two-hats-test", version: "0" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
-  return client;
-}
-
-after(() => {
-  for (const { child, persist } of servers) {
-    try {
-      process.kill(-child.pid);
-    } catch {}
-    rmSync(persist, { recursive: true, force: true });
-  }
-});
+after(stopWorkers);
 
 describe("with a passcode (mock mode)", () => {
   const passcode = randomBytes(24).toString("hex");
@@ -493,132 +365,18 @@ describe("with a passcode (mock mode)", () => {
   });
 });
 
-describe("with Supabase email codes (fake Supabase)", () => {
-  const USERS = {
-    "10000000-0000-4000-8000-000000000010": { church_id: DEMO_CHURCH, person_id: "00000000-0000-4000-8000-000000000010", role: "leader" },
-    "10000000-0000-4000-8000-000000000011": { church_id: DEMO_CHURCH, person_id: "00000000-0000-4000-8000-000000000011", role: "member" },
-  };
-  const LEADER_USER = "10000000-0000-4000-8000-000000000010";
-  const MEMBER_USER = "10000000-0000-4000-8000-000000000011";
-  const CODE = "123456";
-  const seen = { otp: [] };
-  let memberships = { ...USERS };
-  let userForLeaderEmail = LEADER_USER;
-  let fake;
-  let base;
-
-  before(async () => {
-    fake = createServer((req, res) => {
-      let body = "";
-      req.on("data", (d) => (body += d));
-      req.on("end", () => {
-        const url = new URL(req.url, "http://fake");
-        const send = (status, json) => {
-          res.writeHead(status, { "content-type": "application/json" });
-          res.end(JSON.stringify(json));
-        };
-        if (url.pathname === "/auth/v1/otp") {
-          seen.otp.push(JSON.parse(body));
-          return send(200, {});
-        }
-        if (url.pathname === "/auth/v1/verify") {
-          const { token } = JSON.parse(body);
-          if (token !== CODE) return send(403, { code: "otp_expired", msg: "Token has expired or is invalid" });
-          const user = { id: userForLeaderEmail, aud: "authenticated", email: LEADER, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
-          return send(200, { access_token: "fake", token_type: "bearer", expires_in: 3600, refresh_token: "fake", user });
-        }
-        if (url.pathname === "/rest/v1/memberships") {
-          const id = url.searchParams.get("user_id").replace("eq.", "");
-          const row = memberships[id];
-          return send(200, row ? [row] : []);
-        }
-        send(404, {});
-      });
-    }).listen(FAKE_SUPABASE_PORT);
-    base = await startWorker(SUPABASE_PORT, {
+describe("with Supabase secrets but no passcode", () => {
+  test("the sign-in page has no passcode field, and a posted passcode gets nothing", async () => {
+    const base = await startWorker(SUPABASE_PORT, {
       LEADER_EMAIL: LEADER,
-      SUPABASE_URL: `http://localhost:${FAKE_SUPABASE_PORT}`,
+      SUPABASE_URL: "http://localhost:1",
       SUPABASE_SERVICE_ROLE_KEY: randomBytes(16).toString("hex"),
     });
-  }, { timeout: 120_000 });
-  after(() => fake?.close());
-
-  async function requestCode() {
-    const flow = await openSignIn(base);
-    const response = await flow.go(`${base}/authorize`, form({ handle: flow.handle, decision: "approve", email: LEADER }));
-    assert.equal(response.status, 200);
-    const html = await response.text();
-    const action = html.match(/action="([^"]+)"/)[1].replace(/&amp;/g, "&");
-    return { ...flow, action };
-  }
-
-  test("the sign-in page has no passcode field", async () => {
-    const { html } = await openSignIn(base);
+    const { html, go, handle } = await openSignIn(base);
     assert.ok(!html.includes('name="passcode"'));
-  });
-
-  test("a non-leader email sends no code", async () => {
-    const before = seen.otp.length;
-    const { go, handle } = await openSignIn(base);
-    const response = await go(`${base}/authorize`, form({ handle, decision: "approve", email: "someone@example.com" }));
-    assert.equal(response.status, 403);
-    assert.equal(seen.otp.length, before);
-  });
-
-  test("the code request never creates a Supabase user", async () => {
-    await requestCode();
-    assert.equal(seen.otp.at(-1).create_user, false);
-    assert.equal(seen.otp.at(-1).email, LEADER);
-  });
-
-  test("a wrong code gets a fresh form, and the right code then signs in", async () => {
-    const { go, action, client, verifier } = await requestCode();
-    const wrong = await go(`${base}${action}`, form({ code: "000000" }));
-    assert.equal(wrong.status, 401);
-    const retry = (await wrong.text()).match(/action="([^"]+)"/)[1];
-    const right = await go(`${base}${retry}`, form({ code: CODE }));
-    assert.equal(right.status, 302);
-    const token = await exchange(base, client, verifier, right.headers.get("location"));
-    const mcp = await connect(base, token);
-    const { structuredContent } = await mcp.callTool({ name: "show_board", arguments: {} });
-    assert.equal(structuredContent.church.name, "Grace Fellowship (sample)");
-    await mcp.close();
-  });
-
-  test("the code step refuses a browser without the sign-in cookie", async () => {
-    const { action } = await requestCode();
-    const response = await browser()(`${base}${action}`, form({ code: CODE }));
-    assert.equal(response.status, 400);
-  });
-
-  test("a verified sign-in whose membership isn't a leader gets the refusal and no token", async () => {
-    userForLeaderEmail = MEMBER_USER;
-    try {
-      const { go, action } = await requestCode();
-      const response = await go(`${base}${action}`, form({ code: CODE }));
-      assert.equal(response.status, 403);
-      assert.match(await response.text(), /This connector is for church leaders/);
-      assert.equal(response.headers.get("location"), null);
-    } finally {
-      userForLeaderEmail = LEADER_USER;
-    }
-  });
-
-  test("removing the membership cuts access on the next call, with the token still valid", async () => {
-    const { go, action, client, verifier } = await requestCode();
-    const right = await go(`${base}${action}`, form({ code: CODE }));
-    const mcp = await connect(base, await exchange(base, client, verifier, right.headers.get("location")));
-    assert.ok(!(await mcp.callTool({ name: "show_board", arguments: {} })).isError);
-    const saved = memberships;
-    memberships = {};
-    try {
-      const result = await mcp.callTool({ name: "show_board", arguments: {} });
-      assert.equal(result.isError, true);
-      assert.match(result.content[0].text, /church leaders/);
-    } finally {
-      memberships = saved;
-      await mcp.close();
-    }
+    const response = await go(`${base}/authorize`, form({ handle, decision: "passcode", email: LEADER, passcode: "undefined" }));
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get("location"), null);
   });
 });
 

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build:ui": "vite build",
-    "dev": "pnpm build:ui && wrangler dev",
+    "dev": "pnpm build:ui && wrangler dev --local-upstream localhost:8787",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
