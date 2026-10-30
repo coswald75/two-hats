@@ -14,7 +14,7 @@ export const REDIRECT = "http://localhost:9999/callback";
 
 const servers = [];
 
-export async function startWorker(port, vars) {
+export async function startWorker(port, vars, dir = "mcp-server") {
   // A leftover server would answer in place of the one started here, with the wrong secrets.
   const stale = await fetch(`http://localhost:${port}/`).then(() => true, () => false);
   if (stale) throw new Error(`Port ${port} is already in use. Stop whatever is on it, then run the tests again.`);
@@ -25,7 +25,7 @@ export async function startWorker(port, vars) {
   for (const [name, value] of Object.entries({ PUBLIC_URL: `http://localhost:${port}`, ALLOWED_REDIRECT_ORIGINS: "http://localhost:9999", ...vars })) {
     args.push("--var", `${name}:${value}`);
   }
-  const child = spawn("npx", args, { cwd: new URL("../mcp-server/", import.meta.url), stdio: "pipe", detached: true });
+  const child = spawn("npx", args, { cwd: new URL(`../${dir}/`, import.meta.url), stdio: "pipe", detached: true });
   let log = "";
   child.stdout.on("data", (d) => (log += d));
   child.stderr.on("data", (d) => (log += d));

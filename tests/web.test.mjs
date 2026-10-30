@@ -1,0 +1,644 @@
+// The standalone web board, end to end: the real Worker under wrangler dev, with the real browser app
+// in Chromium on the mock data, then the sign-in and tenant rules on the real migrations through the
+// fake PostgREST. Nothing here touches a cloud project.
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { after, before, describe, test } from "node:test";
+import { chromium } from "playwright";
+import { startFakeSupabase } from "./fake-supabase.mjs";
+import { startWorker, stopWorkers } from "./helpers.mjs";
+
+const OUT = new URL("./out/web/", import.meta.url).pathname;
+const LEADER = "sam@example.com";
+const DEMO_CHURCH = "00000000-0000-4000-8000-000000000001";
+const SETUP_CREW = "00000000-0000-4000-8000-000000000021";
+const DAVE = "00000000-0000-4000-8000-000000000011";
+const SEEDED_DRAFT = "00000000-0000-4000-8000-000000000032";
+const NO_AUDIENCE_DRAFT = "00000000-0000-4000-8000-000000000033";
+const OTHER_CHURCH = "00000000-0000-4000-8000-0000000000b1";
+
+after(stopWorkers);
+
+/** A browser's request: same origin, JSON, with the session cookie if there is one. */
+function client(base) {
+  let cookie = "";
+  const send = async (path, init = {}) => {
+    const headers = new Headers(init.headers);
+    if (cookie) headers.set("cookie", cookie);
+    const response = await fetch(`${base}${path}`, { ...init, headers, redirect: "manual" });
+    const set = response.headers.get("set-cookie");
+    if (set) cookie = set.split(";")[0];
+    return response;
+  };
+  return {
+    get: (path) => send(path),
+    post: (path, body = {}, headers = {}) =>
+      send(path, { method: "POST", headers: { origin: base, "content-type": "application/json", ...headers }, body: JSON.stringify(body) }),
+    cookie: () => cookie,
+    setCookie: (value) => (cookie = value),
+  };
+}
+
+describe("on mock data", () => {
+  const passcode = randomBytes(24).toString("hex");
+  let base;
+  let leader;
+
+  const signIn = async (who = client(base)) => {
+    const response = await who.post("/api/sign-in/passcode", { email: LEADER, passcode });
+    assert.equal(response.status, 200);
+    return who;
+  };
+  const board = async (who = leader) => (await who.get("/api/board")).json();
+
+  before(async () => {
+    base = await startWorker(8801, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: passcode }, "web");
+    leader = await signIn();
+  }, { timeout: 120_000 });
+
+  describe("the API", () => {
+    test("says how to sign in, and that nobody is signed in yet", async () => {
+      const session = await (await client(base).get("/api/session")).json();
+      assert.deepEqual(session, { signed_in: false, email: null, sign_in: { email_code: false, passcode: true } });
+    });
+
+    test("nothing is readable or changeable without a session", async () => {
+      const stranger = client(base);
+      assert.equal((await stranger.get("/api/board")).status, 401);
+      for (const action of ["approve", "discard", "edit", "audience"]) {
+        assert.equal((await stranger.post(`/api/drafts/${SEEDED_DRAFT}/${action}`)).status, 401, action);
+      }
+    });
+
+    test("a made-up session cookie gets nothing", async () => {
+      const stranger = client(base);
+      stranger.setCookie(`th_session=${"a".repeat(64)}`);
+      assert.equal((await stranger.get("/api/board")).status, 401);
+    });
+
+    test("a non-leader email and a wrong passcode are both refused, with no session", async () => {
+      const stranger = client(base);
+      assert.equal((await stranger.post("/api/sign-in/passcode", { email: "someone@example.com", passcode })).status, 403);
+      assert.equal((await stranger.post("/api/sign-in/passcode", { email: LEADER, passcode: "wrong" })).status, 401);
+      assert.equal(stranger.cookie(), "");
+    });
+
+    test("email codes are refused when Supabase isn't set up", async () => {
+      assert.equal((await client(base).post("/api/sign-in/code/request", { email: LEADER })).status, 400);
+    });
+
+    test("the session cookie can't be read by scripts or sent from other sites", async () => {
+      const response = await client(base).post("/api/sign-in/passcode", { email: LEADER, passcode });
+      const set = response.headers.get("set-cookie");
+      assert.match(set, /HttpOnly/);
+      assert.match(set, /SameSite=Strict/);
+      assert.ok(!set.includes(passcode));
+    });
+
+    test("another site's page can't post, even with the cookie", async () => {
+      const url = `/api/drafts/${SEEDED_DRAFT}/discard`;
+      assert.equal((await leader.post(url, {}, { origin: "https://attacker.example" })).status, 403);
+      assert.equal((await leader.post(url, {}, { "content-type": "text/plain" })).status, 403);
+      const noOrigin = await fetch(`${base}${url}`, { method: "POST", headers: { cookie: leader.cookie(), "content-type": "application/json" }, body: "{}" });
+      assert.equal(noOrigin.status, 403);
+      assert.ok((await board()).drafts.some((d) => d.id === SEEDED_DRAFT));
+    });
+
+    test("the board is the fake church, with episodes and the Pathway", async () => {
+      const data = await board();
+      assert.equal(data.church.name, "Grace Fellowship (sample)");
+      assert.equal(data.team.length, 4);
+      assert.equal(data.podcasts.length, 3);
+      assert.equal(data.pathway.length, 4);
+      assert.ok(data.pathway.some((p) => p.bible_exam_score === 94 && p.stage === "Candidate"));
+      assert.ok(!JSON.stringify(data).includes(passcode));
+    });
+
+    test("a bad week is refused, and a good one is honored", async () => {
+      assert.equal((await leader.get("/api/board?week_of=soon")).status, 400);
+      const { week_of } = await (await leader.get("/api/board?week_of=2026-11-04")).json();
+      assert.equal(week_of, "2026-11-02");
+    });
+
+    test("church_id and status in a request are ignored", async () => {
+      const response = await leader.post(`/api/drafts/${SEEDED_DRAFT}/edit`, { title: "Walking through the valley", church_id: OTHER_CHURCH, status: "published", approved_by: "x" });
+      assert.equal(response.status, 200);
+      const data = (await response.json()).board;
+      assert.equal(data.church.name, "Grace Fellowship (sample)");
+      assert.equal(data.drafts.find((d) => d.id === SEEDED_DRAFT).status, "draft");
+      assert.ok(!data.this_week.some((i) => i.id === SEEDED_DRAFT));
+    });
+
+    test("editing validates, and an edit never publishes", async () => {
+      const url = `/api/drafts/${NO_AUDIENCE_DRAFT}/edit`;
+      assert.equal((await leader.post(url, { title: "" })).status, 400);
+      assert.equal((await leader.post(url, { due_at: "whenever" })).status, 400);
+      const { board: data } = await (await leader.post(url, { body: "Same place, 8 AM sharp.", scripture_ref: null })).json();
+      const draft = data.drafts.find((d) => d.id === NO_AUDIENCE_DRAFT);
+      assert.equal(draft.body, "Same place, 8 AM sharp.");
+      assert.equal(draft.status, "draft");
+    });
+
+    test("approving needs an audience, and an outside audience is refused", async () => {
+      const response = await leader.post(`/api/drafts/${NO_AUDIENCE_DRAFT}/approve`);
+      assert.equal(response.status, 409);
+      assert.match((await response.json()).error, /no audience/);
+      assert.equal((await leader.post(`/api/drafts/${NO_AUDIENCE_DRAFT}/audience`, { team_ids: [OTHER_CHURCH] })).status, 409);
+      assert.equal((await leader.post(`/api/drafts/${NO_AUDIENCE_DRAFT}/audience`, { nobody: true })).status, 400);
+    });
+
+    test("a made-up draft id is a plain refusal", async () => {
+      const response = await leader.post("/api/drafts/nope/approve");
+      assert.equal(response.status, 409);
+      assert.match((await response.json()).error, /not found/);
+    });
+
+    test("signing out ends the session on the server, not just in the browser", async () => {
+      const second = await signIn();
+      const old = second.cookie();
+      assert.equal((await second.post("/api/sign-out")).status, 200);
+      const replay = client(base);
+      replay.setCookie(old);
+      assert.equal((await replay.get("/api/board")).status, 401);
+    });
+
+    test("the app's pages get security headers, and deep links load the app", async () => {
+      for (const path of ["/", "/drafts", "/pathway"]) {
+        const response = await fetch(`${base}${path}`);
+        assert.equal(response.status, 200, path);
+        assert.match(await response.text(), /<div id="root">/);
+        assert.match(response.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+        assert.equal(response.headers.get("x-frame-options"), "DENY");
+      }
+    });
+
+    test("an unknown API path is a 404 for a leader, and never the app's page", async () => {
+      const response = await leader.get("/api/nope");
+      assert.equal(response.status, 404);
+      assert.match(response.headers.get("content-type"), /json/);
+    });
+  });
+
+  describe("in a browser", () => {
+    let chrome;
+    before(async () => {
+      mkdirSync(OUT, { recursive: true });
+      chrome = await chromium.launch();
+    });
+    after(() => chrome?.close());
+
+    async function open({ width = 1280, height = 900 } = {}) {
+      const context = await chrome.newContext({ viewport: { width, height }, deviceScaleFactor: 2 });
+      const page = await context.newPage();
+      const problems = [];
+      // A refused sign-in is a 401 the browser logs by itself; the tests that expect one check the screen.
+      page.on("console", (m) => m.type() === "error" && !/status of 40[13]/.test(m.text()) && problems.push(m.text()));
+      page.on("pageerror", (e) => problems.push(e.message));
+      await page.goto(base);
+      return { page, context, problems };
+    }
+
+    async function signInOnPage(page) {
+      await page.getByLabel("Email").fill(LEADER);
+      await page.getByLabel("Passcode").fill(passcode);
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await page.getByRole("link", { name: "Team" }).waitFor();
+    }
+
+    const nav = (page, name) => page.getByRole("navigation", { name: "Board" }).getByRole("link", { name });
+
+    test("the sign-in screen is its own, in the Fidelis style", async () => {
+      const { page, context, problems } = await open();
+      await page.getByRole("heading", { name: "Sign in to your board" }).waitFor();
+      assert.equal(await page.getByRole("navigation").count(), 0, "no app furniture before signing in");
+      await page.screenshot({ path: `${OUT}sign-in.png` });
+
+      const style = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const body = getComputedStyle(document.body);
+        const heading = getComputedStyle(document.querySelector("h1"));
+        const button = getComputedStyle(document.querySelector("button.primary"));
+        return {
+          paper: body.backgroundColor,
+          text: body.color,
+          bodyFont: body.fontFamily,
+          headingFont: heading.fontFamily,
+          teal: button.backgroundColor,
+          serifLoaded: document.fonts.check('500 30px "Source Serif 4"'),
+          interLoaded: document.fonts.check('400 16px Inter'),
+          hostTokens: getComputedStyle(document.documentElement).getPropertyValue("--color-background-primary"),
+        };
+      });
+      assert.equal(style.paper, "rgb(251, 248, 241)");
+      assert.equal(style.text, "rgb(34, 39, 43)");
+      assert.equal(style.teal, "rgb(20, 84, 111)");
+      assert.match(style.bodyFont, /^Inter/);
+      assert.match(style.headingFont, /Source Serif 4/);
+      assert.ok(style.serifLoaded && style.interLoaded, "fonts load from the app itself under the CSP");
+      assert.equal(style.hostTokens, "", "no Claude host tokens");
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("a wrong passcode says so and stays on the sign-in screen", async () => {
+      const { page, context } = await open();
+      await page.getByLabel("Email").fill(LEADER);
+      await page.getByLabel("Passcode").fill("wrong");
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await page.getByRole("alert").filter({ hasText: "didn't match" }).waitFor();
+      assert.equal(await page.getByRole("navigation").count(), 0);
+      await context.close();
+      // Clears the failure count this test added.
+      await signIn();
+    });
+
+    test("signing in opens the board, and each tab has its own screen and address", async () => {
+      const { page, context, problems } = await open();
+      await signInOnPage(page);
+
+      await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+      await page.getByText("The Lord is my shepherd").first().waitFor();
+      await page.getByText(/items? this week/).waitFor();
+      await page.screenshot({ path: `${OUT}this-week.png` });
+
+      await nav(page, "Team").click();
+      assert.match(page.url(), /\/team$/);
+      await page.getByText("quiet 9 days").waitFor();
+      assert.equal(await page.locator(".person").count(), 4);
+      await page.screenshot({ path: `${OUT}team.png` });
+
+      await nav(page, "Drafts").click();
+      assert.match(page.url(), /\/drafts$/);
+      await page.getByRole("heading", { name: "Drafts", level: 1 }).waitFor();
+      await page.screenshot({ path: `${OUT}drafts.png` });
+
+      await nav(page, "Podcasts").click();
+      await page.locator(".episode").first().waitFor();
+      assert.equal(await page.locator(".episode").count(), 3);
+      await page.getByText(/played by 3 of 4/).waitFor();
+      await page.screenshot({ path: `${OUT}podcasts.png` });
+
+      await nav(page, "Pathway").click();
+      await page.getByText("A placeholder, with sample data.").waitFor();
+      assert.equal(await page.locator(".pathway-card").count(), 4);
+      await page.getByText("94%").waitFor();
+      await page.getByText("Candidate", { exact: true }).waitFor();
+      await page.getByText("Preach the candidate sermon").waitFor();
+      await page.screenshot({ path: `${OUT}pathway.png` });
+
+      await page.goBack();
+      await page.getByRole("heading", { name: "Podcasts", level: 1 }).waitFor();
+      await page.reload();
+      await page.getByRole("heading", { name: "Podcasts", level: 1 }).waitFor();
+      await page.waitForFunction(() => document.title === "Podcasts · Two Hats");
+
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("a player card plays the episode, and one starting pauses the other", async () => {
+      const { page, context, problems } = await open();
+      await signInOnPage(page);
+      await nav(page, "Podcasts").click();
+      const cards = page.locator(".episode");
+      const first = cards.nth(1);
+      const second = cards.nth(2);
+      await first.getByText("0:30").waitFor();
+
+      await first.getByRole("button", { name: /^Play/ }).click();
+      await first.getByRole("button", { name: /^Pause/ }).waitFor();
+      await page.waitForFunction((el) => el.currentTime > 0.2, await first.locator("audio").elementHandle());
+
+      await second.getByRole("button", { name: /^Play/ }).click();
+      await second.getByRole("button", { name: /^Pause/ }).waitFor();
+      await first.getByRole("button", { name: /^Play/ }).waitFor();
+      assert.equal(await first.locator("audio").evaluate((el) => el.paused), true);
+
+      await second.getByRole("slider").fill("20");
+      assert.ok((await second.locator("audio").evaluate((el) => el.currentTime)) >= 19.9);
+      await second.getByRole("button", { name: /^Pause/ }).click();
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("a draft can be edited, sent to someone, approved, and shows up in This Week", async () => {
+      const { page, context, problems } = await open();
+      await signInOnPage(page);
+      await nav(page, "Drafts").click();
+      const draft = page.locator(".draft").filter({ hasText: "Men's breakfast moves to 8 AM" });
+      await draft.waitFor();
+      assert.equal(await draft.getByRole("button", { name: "Approve & send" }).isDisabled(), true, "no audience yet");
+
+      await draft.getByRole("button", { name: "Edit" }).click();
+      const form = page.locator("form.editor");
+      await form.getByLabel("Title").fill("Men's breakfast moves to 9 AM");
+      await form.getByLabel("Body").fill("Same place, two hours later this Saturday.");
+      await form.getByLabel("Due").fill("2026-11-02T08:00");
+      await form.getByRole("button", { name: "Save changes" }).click();
+      const edited = page.locator(".draft").filter({ hasText: "Men's breakfast moves to 9 AM" });
+      await edited.getByText("two hours later").waitFor();
+      await edited.getByText(/Due Mon 8:00 AM/).waitFor();
+      await page.screenshot({ path: `${OUT}drafts-edited.png` });
+
+      await edited.getByLabel("Goes to").selectOption({ label: "Setup crew (2)" });
+      await page.waitForFunction(() => [...document.querySelectorAll(".draft button.primary")].some((b) => !b.disabled && b.closest(".draft").textContent.includes("9 AM")));
+
+      const reloaded = (await board()).drafts.find((d) => d.title === "Men's breakfast moves to 9 AM");
+      assert.deepEqual(reloaded.audience, { team_ids: [SETUP_CREW] });
+      assert.equal(reloaded.recipient_count, 2);
+      assert.equal(reloaded.due_at, "2026-11-02T14:00:00.000Z", "the field means Chicago time");
+
+      await edited.getByRole("button", { name: "Approve & send" }).click();
+      await edited.waitFor({ state: "detached" });
+      const after = await board();
+      assert.equal(after.drafts.some((d) => d.id === reloaded.id), false);
+      assert.equal(await page.locator(".count").textContent(), String(after.drafts.length));
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("cancelling an edit changes nothing, and discarding asks first", async () => {
+      const { page, context } = await open();
+      await signInOnPage(page);
+      await nav(page, "Drafts").click();
+      const draft = page.locator(".draft").filter({ hasText: "Walking through the valley" }).filter({ hasText: "Devotional" });
+      await draft.waitFor();
+
+      await draft.getByRole("button", { name: "Edit" }).click();
+      await page.locator("form.editor").getByLabel("Title").fill("Should not stick");
+      await page.locator("form.editor").getByRole("button", { name: "Cancel" }).click();
+      await draft.getByRole("heading", { name: "Walking through the valley" }).waitFor();
+      assert.ok(!(await board()).drafts.some((d) => d.title === "Should not stick"));
+
+      await draft.getByRole("button", { name: "Discard" }).click();
+      await draft.getByRole("button", { name: "Keep it" }).click();
+      assert.ok((await board()).drafts.some((d) => d.id === SEEDED_DRAFT), "nothing happens until it's confirmed");
+
+      await draft.getByRole("button", { name: "Discard" }).click();
+      await draft.getByRole("button", { name: "Yes, discard it" }).click();
+      await draft.waitFor({ state: "detached" });
+      assert.ok(!(await board()).drafts.some((d) => d.id === SEEDED_DRAFT));
+      await context.close();
+    });
+
+    test("drafted text can't inject markup", async () => {
+      const title = '<img src=x onerror="document.title=1">';
+      const { drafts } = await board();
+      const target = drafts.find((d) => d.type === "podcast");
+      await leader.post(`/api/drafts/${target.id}/edit`, { title, body: '<script>document.title="2"</script>' });
+      const { page, context } = await open();
+      await signInOnPage(page);
+      await nav(page, "Drafts").click();
+      await page.getByRole("heading", { name: title }).waitFor();
+      assert.equal(await page.locator(".draft img").count(), 0);
+      assert.equal(await page.locator(".draft script").count(), 0);
+      await page.waitForFunction(() => document.title === "Drafts · Two Hats");
+      await context.close();
+    });
+
+    test("on a phone, the tabs sit along the bottom and nothing overflows", async () => {
+      const { page, context, problems } = await open({ width: 390, height: 844 });
+      await page.screenshot({ path: `${OUT}phone-sign-in.png` });
+      await signInOnPage(page);
+      for (const [name, file] of [["This Week", "phone-week"], ["Drafts", "phone-drafts"], ["Podcasts", "phone-podcasts"], ["Pathway", "phone-pathway"], ["Team", "phone-team"]]) {
+        await nav(page, name).click();
+        await page.getByRole("heading", { name, level: 1 }).waitFor();
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert.equal(overflow, 0, `${name} scrolls sideways`);
+        await page.screenshot({ path: `${OUT}${file}.png` });
+      }
+      const bar = await page.getByRole("navigation", { name: "Board" }).boundingBox();
+      assert.ok(bar.y + bar.height >= 843 && bar.width === 390, "a full-width bar on the bottom edge");
+      const link = await nav(page, "Team").boundingBox();
+      assert.ok(link.height >= 44, "tap targets are at least 44pt");
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("a session that ends goes back to sign-in, and Sign out does too", async () => {
+      const { page, context } = await open();
+      await signInOnPage(page);
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await page.getByRole("heading", { name: "Sign in to your board" }).waitFor();
+      await page.reload();
+      await page.getByRole("heading", { name: "Sign in to your board" }).waitFor();
+
+      await signInOnPage(page);
+      await context.clearCookies();
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await page.getByRole("heading", { name: "Sign in to your board" }).waitFor();
+      await context.close();
+    });
+
+    test("the bundle holds nothing secret and no server code", () => {
+      const dist = new URL("../web/dist/assets/", import.meta.url);
+      for (const file of readdirSync(dist).filter((f) => /\.(js|css)$/.test(f))) {
+        const source = readFileSync(new URL(file, dist), "utf8");
+        for (const banned of [passcode, "SERVICE_ROLE", "createClient", "local-preview-only"]) {
+          assert.ok(!source.includes(banned), `${file} contains ${banned === passcode ? "the passcode" : banned}`);
+        }
+      }
+    });
+  });
+
+  test("five wrong passcodes lock the address, even with the right one", async () => {
+    const stranger = client(base);
+    for (let i = 0; i < 5; i++) await stranger.post("/api/sign-in/passcode", { email: LEADER, passcode: "wrong" });
+    assert.equal((await stranger.post("/api/sign-in/passcode", { email: LEADER, passcode })).status, 429);
+  });
+});
+
+describe("with nothing configured", () => {
+  test("sign-in fails closed and the screen says so", async () => {
+    const base = await startWorker(8802, {}, "web");
+    const who = client(base);
+    const session = await (await who.get("/api/session")).json();
+    assert.deepEqual(session.sign_in, { email_code: false, passcode: false });
+    assert.equal((await who.post("/api/sign-in/passcode", { email: "sam@example.com", passcode: "x".repeat(40) })).status, 503);
+    assert.equal((await who.post("/api/sign-in/code/request", { email: "sam@example.com" })).status, 503);
+    assert.equal((await who.get("/api/board")).status, 401);
+  });
+});
+
+describe("with Supabase secrets", () => {
+  const KEY = randomBytes(16).toString("hex");
+  const PASSCODE = randomBytes(24).toString("hex");
+  const SAM = "00000000-0000-4000-8000-000000000010";
+  const SAM_USER = "10000000-0000-4000-8000-000000000010";
+  const DAVE_USER = "10000000-0000-4000-8000-000000000011";
+  const OTHER_LEADER = "00000000-0000-4000-8000-0000000000b2";
+  const OTHER_USER = "10000000-0000-4000-8000-0000000000b2";
+  const OTHER_DRAFT = "00000000-0000-4000-8000-0000000000b4";
+  const EPISODE = "00000000-0000-4000-8000-0000000000e1";
+  let fake;
+  let base;
+
+  async function signInAs(userId) {
+    fake.state.users[LEADER] = userId;
+    const who = client(base);
+    assert.equal((await who.post("/api/sign-in/code/request", { email: LEADER })).status, 200);
+    const response = await who.post("/api/sign-in/code/verify", { email: LEADER, code: fake.state.code });
+    return { who, response };
+  }
+
+  const rows = async (query, params) => (await fake.db.query(query, params)).rows;
+
+  before(async () => {
+    fake = await startFakeSupabase({ port: 8804, key: KEY, users: { [LEADER]: SAM_USER } });
+    await fake.db.exec(`
+      insert into auth.users (id, email) values ('${SAM_USER}', 'sam@example.com'), ('${DAVE_USER}', 'dave@example.com'), ('${OTHER_USER}', 'lee@example.com');
+      update twohats.memberships set user_id = '${SAM_USER}' where person_id = '${SAM}';
+      update twohats.memberships set user_id = '${DAVE_USER}' where person_id = '${DAVE}';
+      insert into twohats.churches (id, name, slug) values ('${OTHER_CHURCH}', 'Other Church (sample)', 'other');
+      insert into twohats.people (id, church_id, first_name, last_name) values ('${OTHER_LEADER}', '${OTHER_CHURCH}', 'Lee', 'Other');
+      insert into twohats.memberships (church_id, person_id, user_id, role) values ('${OTHER_CHURCH}', '${OTHER_LEADER}', '${OTHER_USER}', 'leader');
+      insert into twohats.items (id, church_id, type, title, status, created_by) values ('${OTHER_DRAFT}', '${OTHER_CHURCH}', 'todo', 'Other church draft', 'draft', '${OTHER_LEADER}');
+      insert into twohats.item_targets (item_id, all_members) values ('${OTHER_DRAFT}', true);
+      insert into twohats.items (id, church_id, type, title, status, created_by, approved_by, approved_at, due_at, media_url)
+        values ('${EPISODE}', '${DEMO_CHURCH}', 'podcast', 'An episode due this week', 'published', '${SAM}', '${SAM}', now(), now(), 'https://example.com/episode.mp3');
+      insert into twohats.item_targets (item_id, all_members) values ('${EPISODE}', true);
+    `);
+    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY }, "web");
+  }, { timeout: 120_000 });
+  after(() => fake?.close());
+
+  test("the sign-in offers both ways in", async () => {
+    const session = await (await client(base).get("/api/session")).json();
+    assert.deepEqual(session.sign_in, { email_code: true, passcode: true });
+  });
+
+  test("a non-leader email sends no code, and the request never creates a user", async () => {
+    const count = fake.state.otpRequests.length;
+    assert.equal((await client(base).post("/api/sign-in/code/request", { email: "someone@example.com" })).status, 403);
+    assert.equal(fake.state.otpRequests.length, count);
+    await client(base).post("/api/sign-in/code/request", { email: LEADER });
+    assert.equal(fake.state.otpRequests.at(-1).create_user, false);
+  });
+
+  test("a wrong code gets no session; the right one reads the leader's church from the database", async () => {
+    const who = client(base);
+    await who.post("/api/sign-in/code/request", { email: LEADER });
+    assert.equal((await who.post("/api/sign-in/code/verify", { email: LEADER, code: "000000" })).status, 401);
+    assert.equal(who.cookie(), "");
+    const { who: sam, response } = await signInAs(SAM_USER);
+    assert.equal(response.status, 200);
+    const board = await (await sam.get("/api/board")).json();
+    assert.equal(board.church.name, "Grace Fellowship (sample)");
+    assert.deepEqual(board.pathway, [], "no Pathway table yet, so no made-up progress");
+  });
+
+  test("a verified sign-in that isn't a leader gets no session", async () => {
+    const { who, response } = await signInAs(DAVE_USER);
+    assert.equal(response.status, 403);
+    assert.equal(who.cookie(), "");
+  });
+
+  test("a failed email send says so plainly", async () => {
+    fake.state.failOtp = true;
+    try {
+      const response = await client(base).post("/api/sign-in/code/request", { email: LEADER });
+      assert.equal(response.status, 502);
+      assert.match((await response.json()).error, /couldn't email a code/);
+    } finally {
+      fake.state.failOtp = false;
+    }
+  });
+
+  test("the passcode reaches the demo church and nothing else", async () => {
+    const who = client(base);
+    assert.equal((await who.post("/api/sign-in/passcode", { email: LEADER, passcode: PASSCODE })).status, 200);
+    assert.equal((await (await who.get("/api/board")).json()).church.name, "Grace Fellowship (sample)");
+  });
+
+  test("another church's leader sees only their own, and can't touch this one's drafts", async () => {
+    const { who: lee } = await signInAs(OTHER_USER);
+    const board = await (await lee.get("/api/board")).json();
+    assert.equal(board.church.name, "Other Church (sample)");
+    assert.deepEqual(board.drafts.map((d) => d.id), [OTHER_DRAFT]);
+    for (const [action, body] of [["approve", {}], ["discard", {}], ["edit", { title: "Taken" }], ["audience", { all_members: true }]]) {
+      const response = await lee.post(`/api/drafts/${SEEDED_DRAFT}/${action}`, body);
+      assert.equal(response.status, 409, action);
+      assert.match((await response.json()).error, /not found/);
+    }
+    const [row] = await rows("select title, status from twohats.items where id = $1", [SEEDED_DRAFT]);
+    assert.equal(row.status, "draft");
+    assert.notEqual(row.title, "Taken");
+  });
+
+  test("a church_id in the request can't move a leader into another church", async () => {
+    const { who: sam } = await signInAs(SAM_USER);
+    const response = await sam.post(`/api/drafts/${OTHER_DRAFT}/edit`, { title: "Taken", church_id: OTHER_CHURCH });
+    assert.equal(response.status, 409);
+    const [row] = await rows("select title from twohats.items where id = $1", [OTHER_DRAFT]);
+    assert.equal(row.title, "Other church draft");
+  });
+
+  test("an edit saves to the database as a draft and writes the audit log; clearing works", async () => {
+    const { who: sam } = await signInAs(SAM_USER);
+    const response = await sam.post(`/api/drafts/${SEEDED_DRAFT}/edit`, { title: "Edited on the web", scripture_ref: null, status: "published" });
+    assert.equal(response.status, 200);
+    const [row] = await rows("select title, scripture_ref, status from twohats.items where id = $1", [SEEDED_DRAFT]);
+    assert.deepEqual(row, { title: "Edited on the web", scripture_ref: null, status: "draft" });
+    const [log] = await rows("select actor, action from twohats.audit_log where target = $1 and action = 'edit_draft'", [SEEDED_DRAFT]);
+    assert.deepEqual(log, { actor: SAM, action: "edit_draft" });
+  });
+
+  test("approving from the web publishes and records who, the same as from Claude", async () => {
+    const { who: sam } = await signInAs(SAM_USER);
+    const response = await sam.post(`/api/drafts/${SEEDED_DRAFT}/approve`);
+    assert.equal(response.status, 200);
+    const { board } = await response.json();
+    assert.ok(board.this_week.some((i) => i.id === SEEDED_DRAFT));
+    const [row] = await rows("select status, approved_by from twohats.items where id = $1", [SEEDED_DRAFT]);
+    assert.deepEqual(row, { status: "published", approved_by: SAM });
+    assert.equal((await rows("select 1 from twohats.audit_log where target = $1 and action = 'approve_draft'", [SEEDED_DRAFT])).length, 1);
+    assert.equal((await sam.post(`/api/drafts/${SEEDED_DRAFT}/edit`, { title: "Late" })).status, 409);
+  });
+
+  test("an episode due this week appears once in each place", async () => {
+    const { who: sam } = await signInAs(SAM_USER);
+    const board = await (await sam.get("/api/board")).json();
+    assert.equal(board.podcasts.filter((p) => p.id === EPISODE).length, 1);
+    assert.equal(board.this_week.filter((i) => i.id === EPISODE).length, 1);
+  });
+
+  test("a failed leader check keeps the session and shows no database detail", async () => {
+    const { who: sam } = await signInAs(SAM_USER);
+    fake.state.failTable = "memberships";
+    try {
+      const response = await sam.get("/api/board");
+      assert.equal(response.status, 503);
+      assert.doesNotMatch((await response.json()).error, /Supabase|\d{3}/);
+    } finally {
+      delete fake.state.failTable;
+    }
+    assert.equal((await sam.get("/api/board")).status, 200);
+  });
+
+  test("removing the membership cuts off a live session on the next call", async () => {
+    const { who: sam } = await signInAs(SAM_USER);
+    assert.equal((await sam.get("/api/board")).status, 200);
+    await fake.db.query("update twohats.memberships set user_id = null where person_id = $1", [SAM]);
+    try {
+      assert.equal((await sam.get("/api/board")).status, 401);
+    } finally {
+      await fake.db.query("update twohats.memberships set user_id = $1 where person_id = $2", [SAM_USER, SAM]);
+    }
+  });
+});
+
+test("the web Worker reaches the data only through the shared layer", () => {
+  const worker = readFileSync(new URL("../web/worker/index.ts", import.meta.url), "utf8");
+  assert.ok(!worker.includes("createClient"));
+  assert.ok(!/\.from\(/.test(worker), "no direct queries");
+  assert.ok(!/church_id[^.]*(body|input|searchParams)/.test(worker));
+  assert.equal(worker.match(/actions\.approveDraft/g).length, 1, "one route publishes");
+  assert.ok(!/status:\s*"published"/.test(worker));
+});
+
+test("the web wrangler config has no route, so nothing here claims a domain", () => {
+  const config = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
+  assert.ok(!/"routes"/.test(config));
+  assert.ok(!/"vars"/.test(config));
+});

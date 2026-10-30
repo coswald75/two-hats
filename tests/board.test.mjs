@@ -330,6 +330,33 @@ describe("with a passcode (mock mode)", () => {
       await page.close();
     });
 
+    test("the web board's Podcasts and Pathway views open inside Claude when there's data", async () => {
+      const result = await mcp.callTool({ name: "show_board", arguments: { view: "full" } });
+      const episode = { ...result.structuredContent.this_week[0], type: "podcast", title: "Psalm 23 episode", media_url: null };
+      const row = { person_id: "p1", name: "Ben Okafor", initials: "BO", stage: "Candidate", bible_exam_score: 94, next_assignment: "Preach the candidate sermon" };
+      result.structuredContent = { ...result.structuredContent, podcasts: [episode], pathway: [row] };
+      const { page, card, problems } = await host("light", "ui://two-hats/board", result);
+      await card.getByRole("tab", { name: "Podcasts" }).click();
+      await card.getByRole("heading", { name: "Psalm 23 episode" }).waitFor({ timeout: 10_000 });
+      await card.getByRole("tab", { name: "Pathway" }).click();
+      await card.getByText("94%").waitFor();
+      await page.screenshot({ path: `${OUT}pathway-in-claude.png` });
+      assert.deepEqual(problems, []);
+      await page.close();
+    });
+
+    test("with no such data the card keeps its three tabs, and edits stay in the chat", async () => {
+      const result = await mcp.callTool({ name: "show_board", arguments: { view: "full" } });
+      const { page, card } = await host("light", "ui://two-hats/board", result);
+      await card.getByRole("tab", { name: "This Week" }).waitFor({ timeout: 10_000 });
+      assert.equal(await card.getByRole("tab").count(), 3);
+      await card.getByRole("tab", { name: /Drafts/ }).click();
+      await card.getByText("To change it, tell Claude what to change.").first().waitFor();
+      assert.equal(await card.getByRole("button", { name: "Edit" }).count(), 0);
+      assert.equal(await card.getByRole("combobox").count(), 0);
+      await page.close();
+    });
+
     test("drafted text can't inject markup into the card", async () => {
       const title = '<img src=x onerror="document.title=1">';
       const result = await mcp.callTool({ name: "create_item", arguments: { type: "todo", title } });
