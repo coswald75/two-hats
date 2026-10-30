@@ -1,0 +1,222 @@
+// The web board's shell: its own sign-in, navigation and page furniture around the shared views.
+import type { Audience, BoardData, DraftEdits, ItemView } from "@two-hats/shared/types";
+import { TabView, type DraftActions, type Tab } from "@two-hats/shared/ui/views";
+import type { ComponentChildren } from "preact";
+import { useCallback, useEffect, useState } from "preact/hooks";
+import { api, ApiError, type Session } from "./api";
+import { SignIn } from "./SignIn";
+
+const POLL_MS = 15_000;
+
+const icon = (path: ComponentChildren) => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{path}</svg>
+);
+
+const PAGES: { tab: Tab; path: string; label: string; intro: string; icon: ComponentChildren }[] = [
+  { tab: "week", path: "/this-week", label: "This Week", intro: "What's gone out to the men, and who has done it.", icon: icon(<><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></>) },
+  { tab: "team", path: "/team", label: "Team", intro: "Each man at a glance, and who may need a call.", icon: icon(<><circle cx="9" cy="8" r="3.5" /><path d="M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.900 6 5.500M16 5a3.500 3.500 0 0 1 0 6.500M18 15c1.600.8 2.600 2.500 3 5" /></>) },
+  { tab: "drafts", path: "/drafts", label: "Drafts", intro: "Nothing reaches the men until you approve it here.", icon: icon(<><path d="M5 20l1-4L16.500 5.500a2 2 0 0 1 3 3L9 19z" /><path d="M14.500 7.500l3 3" /></>) },
+  { tab: "podcasts", path: "/podcasts", label: "Podcasts", intro: "Episodes for the men to hear on the way to work.", icon: icon(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>) },
+  { tab: "pathway", path: "/pathway", label: "Pathway", intro: "Each man's road toward ordination.", icon: icon(<><path d="M6 21c0-5 12-4 12-9s-8-4-8-8" /><circle cx="10" cy="4" r="1" /><circle cx="6" cy="21" r="1" /></>) },
+];
+
+const pageFor = (pathname: string) => PAGES.find((p) => p.path === pathname) ?? PAGES[0]!;
+
+function usePage() {
+  const [pathname, setPathname] = useState(window.location.pathname);
+  useEffect(() => {
+    const follow = () => setPathname(window.location.pathname);
+    window.addEventListener("popstate", follow);
+    return () => window.removeEventListener("popstate", follow);
+  }, []);
+  const go = useCallback((path: string) => {
+    window.history.pushState(null, "", path);
+    setPathname(path);
+    window.scrollTo(0, 0);
+  }, []);
+  return [pageFor(pathname), go] as const;
+}
+
+function weekTitle(board: BoardData) {
+  return new Date(`${board.week_of}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+}
+
+function Stats({ board }: { board: BoardData }) {
+  const { items, done, assigned, drafts } = board.stats;
+  const stat = (value: string | number, label: string) => <div class="stat"><span class="stat-value">{value}</span><span class="stat-label">{label}</span></div>;
+  return (
+    <div class="stats">
+      {stat(items, items === 1 ? "item this week" : "items this week")}
+      {stat(`${done}/${assigned}`, "done")}
+      {stat(drafts, drafts === 1 ? "draft waiting" : "drafts waiting")}
+    </div>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div class="loading" aria-busy="true" aria-label="Loading the board">
+      <div class="skeleton heading" />
+      <div class="skeleton line" />
+      <div class="skeleton line short" />
+    </div>
+  );
+}
+
+function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => void }) {
+  const [page, go] = usePage();
+  const [board, setBoard] = useState<BoardData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Any 401 means the session is over, whichever call found out.
+  const failed = useCallback((failure: unknown) => {
+    if (failure instanceof ApiError && failure.status === 401) onSignedOut();
+    return failure instanceof ApiError ? failure.message : "Something went wrong. Please try again.";
+  }, [onSignedOut]);
+
+  const load = useCallback(async () => {
+    try {
+      setBoard(await api.board());
+      setLoadError(null);
+      setStale(false);
+    } catch (failure) {
+      const message = failed(failure);
+      // With a board on screen, keep showing it and say it's out of date.
+      setStale(true);
+      setLoadError(message);
+    }
+  }, [failed]);
+
+  useEffect(() => {
+    load();
+    const refresh = () => document.visibilityState === "visible" && load();
+    const timer = setInterval(refresh, POLL_MS);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [load]);
+
+  useEffect(() => {
+    document.title = `${page.label} · Two Hats`;
+    setActionError(null);
+  }, [page]);
+
+  const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData }>) => {
+    setBusy(item.id);
+    setActionError(null);
+    try {
+      setBoard((await call()).board);
+      return true;
+    } catch (failure) {
+      setActionError(failed(failure));
+      // Often the draft changed elsewhere, such as being approved in Claude, so show where it stands.
+      load();
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  }, [failed, load]);
+
+  const actions: DraftActions | null = board && {
+    busy,
+    error: actionError,
+    decide: (tool, item) => act(item, () => (tool === "approve_draft" ? api.approve(item.id) : api.discard(item.id))),
+    editor: {
+      board,
+      save: (item: ItemView, edits: DraftEdits) => act(item, () => api.edit(item.id, edits)),
+      setAudience: (item: ItemView, audience: Audience) => act(item, () => api.setAudience(item.id, audience)),
+    },
+  };
+
+  const signOut = async () => {
+    await api.signOut().catch(() => {});
+    onSignedOut();
+  };
+
+  return (
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <p class="wordmark">Two Hats</p>
+          {board && <p class="church">{board.church.name}</p>}
+        </div>
+        <nav class="tabs" aria-label="Board">
+          {PAGES.map((p) => (
+            <a
+              class={p === page ? "tab-link active" : "tab-link"}
+              href={p.path}
+              aria-current={p === page ? "page" : undefined}
+              key={p.tab}
+              onClick={(event) => {
+                event.preventDefault();
+                go(p.path);
+              }}
+            >
+              {p.icon}
+              <span>{p.label}</span>
+              {p.tab === "drafts" && board && board.drafts.length > 0 && <span class="count" aria-label={`${board.drafts.length} waiting`}>{board.drafts.length}</span>}
+            </a>
+          ))}
+        </nav>
+        <div class="account">
+          <p class="account-email" title={session.email ?? ""}>{session.email}</p>
+          <button class="text-link" onClick={signOut}>Sign out</button>
+        </div>
+      </aside>
+      <main class="page">
+        <header class="page-head">
+          <p class="eyebrow">{board ? (page.tab === "week" ? `Week of ${weekTitle(board)}` : board.church.name) : " "}</p>
+          <h1>{page.label}</h1>
+          <hr class="rule" />
+          <p class="intro">{page.intro}</p>
+        </header>
+        {stale && board && <p class="hint" role="status">Couldn't refresh just now. Showing the last update.</p>}
+        {actionError && <p class="error" role="alert">{actionError}</p>}
+        {loadError && !board && (
+          <div>
+            <p class="error" role="alert">{loadError}</p>
+            <button class="quiet" onClick={() => { setLoadError(null); load(); }}>Try again</button>
+          </div>
+        )}
+        {!board && !loadError && <Skeleton />}
+        {board && actions && (
+          <>
+            {page.tab === "week" && <Stats board={board} />}
+            <TabView tab={page.tab} board={board} actions={actions} />
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const check = useCallback(() => {
+    setError(null);
+    api.session().then(setSession).catch((failure) => setError(failure instanceof ApiError ? failure.message : "Something went wrong."));
+  }, []);
+  useEffect(check, [check]);
+
+  if (error) {
+    return (
+      <main class="signin">
+        <div class="signin-panel">
+          <p class="wordmark">Two Hats</p>
+          <p class="error" role="alert">{error}</p>
+          <button class="quiet" onClick={check}>Try again</button>
+        </div>
+      </main>
+    );
+  }
+  if (!session) return <main class="signin" aria-busy="true" />;
+  if (!session.signed_in) return <SignIn methods={session.sign_in} onSignedIn={check} />;
+  return <Board session={session} onSignedOut={check} />;
+}

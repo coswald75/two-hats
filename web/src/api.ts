@@ -1,0 +1,41 @@
+// The browser's calls to the Worker. A 401 means the session is gone, and App goes back to sign-in.
+import type { Audience, BoardData, DraftEdits } from "@two-hats/shared/types";
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export interface Session {
+  signed_in: boolean;
+  email: string | null;
+  sign_in: { email_code: boolean; passcode: boolean };
+}
+
+async function call<T>(path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, "Couldn't reach Two Hats. Check your connection and try again.");
+  }
+  const data = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!response.ok) throw new ApiError(response.status, data?.error ?? "Something went wrong. Please try again.");
+  return data as T;
+}
+
+type Changed = { board: BoardData };
+
+export const api = {
+  session: () => call<Session>("/api/session"),
+  signInWithPasscode: (email: string, passcode: string) => call("/api/sign-in/passcode", { email, passcode }),
+  requestCode: (email: string) => call("/api/sign-in/code/request", { email }),
+  verifyCode: (email: string, code: string) => call("/api/sign-in/code/verify", { email, code }),
+  signOut: () => call("/api/sign-out", {}),
+  board: () => call<BoardData>("/api/board"),
+  approve: (id: string) => call<Changed>(`/api/drafts/${encodeURIComponent(id)}/approve`, {}),
+  discard: (id: string) => call<Changed>(`/api/drafts/${encodeURIComponent(id)}/discard`, {}),
+  edit: (id: string, edits: DraftEdits) => call<Changed>(`/api/drafts/${encodeURIComponent(id)}/edit`, edits),
+  setAudience: (id: string, audience: Audience) => call<Changed>(`/api/drafts/${encodeURIComponent(id)}/audience`, audience),
+};
