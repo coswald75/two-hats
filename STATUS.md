@@ -1,5 +1,42 @@
-# Two Hats: Status (Milestone 3)
-Written Fri Oct 30, 2026 (CT). The work is on branch `milestone-3`, off `milestone-2`, and isn't merged. Nothing was deployed, no secret was set, and I wrote nothing to the Supabase project.
+# Two Hats: Status
+
+# Web board
+Written Fri Oct 30, 2026 (CT). The work is on branch `web-board`, off `milestone-3`, and isn't merged. Nothing was deployed, no DNS or secret was changed, and nothing touched the Supabase project.
+
+## See it on your Mac
+```sh
+pnpm install
+pnpm dev:web
+```
+Open http://localhost:8788 and sign in with the details the command prints:
+- **Email:** `sam@example.com`
+- **Passcode:** `local-preview-only-grace-fellowship`
+
+These only work on this local server, which has fake data and no Supabase key. Stop it with Ctrl-C. Your approvals and edits survive a restart; to get the sample data back, delete `web/.wrangler` while it's stopped. The podcast players play 30 seconds of quiet synthesized tones, not a voice.
+
+## What's there
+- **`/web`:** its own product in the Fidelis style, with its own sign-in, a sidebar on a desk and a tab bar on a phone. Each tab has its own address.
+- **This Week and Team:** the same information as the Claude board.
+- **Drafts:** edit in place, choose who it goes to, Approve & send, or Discard (which asks first). I took "send" to mean choosing the audience and then approving. Only the approve route publishes, so a draft can't be sent any other way. There's no "new draft" button: Claude stays the one that drafts.
+- **Podcasts:** player cards showing who has played each episode. One episode plays at a time.
+- **Pathway:** a placeholder, labeled as one, with fake Bible exam scores, stages and next assignments. The stage names are my own stand-ins, so tell me the real ones.
+- **`/packages/shared`:** the data layer, tool logic, sign-in and board views now live here. The MCP tools and the web API call the same functions, and the Claude card renders the same views. Inside Claude, Podcasts and Pathway tabs appear only once there's data for them, and editing stays in the chat.
+- **Sign-in:** the same email code and passcode rules as the connector, including the lockout, the leader check on every request, and a passcode that only reaches the fake church. The church always comes from the session, never from a request.
+
+## Checked
+`pnpm test` passes all 139 tests: 18 RLS, 13 shared, 33 mock board, 32 Supabase and 43 web. All three packages typecheck. The web tests run the real Worker in Chromium, and I looked at the screenshots in `tests/out/web/`. I also ran `pnpm dev:web` itself and signed in with the details above.
+
+## What to watch for
+- **Mock data isn't shared between Claude and the web board.** Each Worker has its own mock store, so a draft Claude makes won't show on the web board until both use Supabase. Even then, the web board isn't deployed yet.
+- **Not tested:** the real Supabase project, real email codes, Safari or a real iPhone (phone layout was checked at phone size in Chromium), and the shared views inside real Claude.
+- **Audio inside Claude won't play yet.** The card's security policy only allows its own origin, so real episodes need their storage origin declared there first (spec §6).
+- **Live data has no episodes or Pathway yet.** With Supabase, Podcasts lists any published or draft `podcast` items. There's no Pathway table, so that tab shows no records rather than made-up progress.
+- **The MCP server changed too, and needs a deploy to pick it up.** The move to the shared package kept every existing MCP test passing. Visible changes: the board's tool result has three more fields, and the no-audience refusal now says "Choose who should get it first."
+- **"Tell Claude what to change" is still limited.** Claude can only change a draft's text when approving it, because there's no edit tool in MCP. It can only make a new draft otherwise. The web board's Edit doesn't have this limit. Adding a tool is a small change, but I left it out of this milestone.
+- **Before deploying:** `web/wrangler.jsonc` has no route yet. `app.twohats.app` and the Worker secrets (`.dev.vars.example` lists the names) still need adding.
+
+# Milestone 3
+Written Fri Oct 30, 2026 (CT). This work is on branch `milestone-3`, off `milestone-2`, and isn't merged. Nothing was deployed, no secret was set, and I wrote nothing to the Supabase project. Everything below still stands, except that the Worker's shared code now lives in `/packages/shared`.
 
 ## What works
 Checked locally: `pnpm test` runs 18 RLS, 31 mock board and 32 Supabase tests, and all pass. The Worker typechecks. All of this ran against a local stand-in, **not your real Supabase project** (see "What isn't verified").
@@ -68,7 +105,7 @@ If it didn't, sign in with the passcode, which reaches the same demo data, and t
 - **The demo data will age.** Its dates were set when the seed ran, so its items leave This Week next week. The seed also has fewer events than the mock, so "quiet 9 days" doesn't appear on it.
 - **Last active only looks back 90 days.** Past that, a man shows no last-active date and no "quiet" signal.
 - **`LEADER_EMAIL` still limits sign-in to one address,** on top of the membership check.
-- **Not started:** `/mobile` beyond the hello screen, `/packages/shared`, gitleaks, and the Dispatch and Settings tabs.
+- **Not started:** `/mobile` beyond the hello screen, gitleaks, and the Dispatch and Settings tabs.
 
 ## How to test
 ```sh
