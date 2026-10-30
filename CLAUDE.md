@@ -29,3 +29,6 @@ Calm, editorial, warm-paper feel. Inside Claude, use host CSS tokens for structu
 - Type: Source Serif 4 (500/600) for headings, Inter (400/500/600) for UI/body
 - Generous whitespace, thin rules, restrained color, no playful/pixel art.
 Dov is out of scope for now: single leader (Chris).
+
+## Update Oct 30 9:30 AM CT (from Chris via Two Hats bot)
+The hackathon build window is OPEN now (opened Oct 30). Ignore any rule about waiting until 11 PM CT; commit work as you go with clear dated messages. Live board is deployed at https://mcp.twohats.app/mcp (Cloudflare account chris@sovgracekc.org, zone twohats.app) and renders "Hello Two Hats" in Claude.
