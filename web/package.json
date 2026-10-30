@@ -1,0 +1,23 @@
+{
+  "name": "@two-hats/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "node scripts/dev.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.2.8",
+    "@fontsource/source-serif-4": "^5.3.1",
+    "@two-hats/shared": "workspace:*",
+    "preact": "^11.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261029.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5",
+    "wrangler": "4.156.0"
+  }
+}

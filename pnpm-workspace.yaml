@@ -1,6 +1,7 @@
 packages:
   - mcp-server
   - mobile
+  - web
   - packages/*
 
 minimumReleaseAgeExclude:

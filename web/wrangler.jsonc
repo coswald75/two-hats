@@ -1,0 +1,19 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "two-hats-web",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // No routes yet: app.twohats.app gets added here when this is deployed. Not deployed so far.
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "MOCK_STORE", "class_name": "MockChurchStore" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MockChurchStore"] }],
+  // No id: wrangler dev uses local storage, and `wrangler deploy` provisions the namespace.
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }]
+}

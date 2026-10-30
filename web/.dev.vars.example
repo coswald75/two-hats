@@ -1,0 +1,13 @@
+# Names only. `pnpm dev:web` needs none of these: it runs on fake data with a local-only sign-in.
+# Copy to .dev.vars (gitignored) only to try other sign-in settings. In production these are secrets:
+# wrangler secret put <NAME>.
+
+# Required. The one address allowed to sign in.
+LEADER_EMAIL=
+
+# A random passcode of 24+ characters (openssl rand -hex 24). It only ever reaches the fake demo church.
+LEADER_PASSCODE=
+
+# With both of these: live data from the twohats schema and an emailed 6-digit code.
+SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
