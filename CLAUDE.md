@@ -32,3 +32,9 @@ Dov is out of scope for now: single leader (Chris).
 
 ## Update Oct 30 9:30 AM CT (from Chris via Two Hats bot)
 The hackathon build window is OPEN now (opened Oct 30). Ignore any rule about waiting until 11 PM CT; commit work as you go with clear dated messages. Live board is deployed at https://mcp.twohats.app/mcp (Cloudflare account chris@sovgracekc.org, zone twohats.app) and renders "Hello Two Hats" in Claude.
+
+## Update Oct 30 11:05 AM CT
+- Supabase: Two Hats lives in schema `twohats` inside Chris's EXISTING shared project ref twbunmbzyqcqzgffdrib (also hosts Sermon Steward corpus + ProvBot). Migrations already applied (see supabase/migrations). `twohats` is exposed in the API. NEVER touch other schemas/tables; read-only use of public corpus tables only later, with Two Hats bot approval.
+- Prototype on the demo seed now; Chris wants live connectors and real data soon. A separate project comes later.
+- Worker secrets set: LEADER_EMAIL, LEADER_PASSCODE, SUPABASE_URL. SUPABASE_SERVICE_ROLE_KEY will be set by Chris; never ask for it in plain text or write it to files.
+- Deploy works: `pnpm build:ui && pnpm exec wrangler deploy` (custom domain pinned in wrangler.jsonc).
