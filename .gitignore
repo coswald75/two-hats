@@ -18,3 +18,4 @@ tests/out/
 *.key
 *.mobileprovision
 claude-run.log
+_export/
