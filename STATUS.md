@@ -49,22 +49,22 @@ Screenshots land in `tests/out/`.
 **To put the mock board in Claude (no Supabase needed):**
 1. Run these from `mcp-server/`. Each `secret put` prompts for the value, so nothing lands in a file:
    ```sh
-   wrangler secret put LEADER_EMAIL      # your email
-   wrangler secret put LEADER_PASSCODE   # paste the output of: openssl rand -hex 24
-   pnpm build:ui && wrangler deploy
+   pnpm exec wrangler secret put LEADER_EMAIL      # your email
+   pnpm exec wrangler secret put LEADER_PASSCODE   # paste the output of: openssl rand -hex 24
+   pnpm build:ui && pnpm exec wrangler deploy
    ```
    The first deploy should create the `OAUTH_KV` namespace (wrangler 4.156 supports this, but I didn't run it). If it asks, say yes.
 2. Check https://mcp.twohats.app/ still loads afterward. The custom domain isn't in `wrangler.jsonc` and I don't know how it was set up, so I left it alone.
 3. In Claude → Settings → Connectors, remove Two Hats and add `https://mcp.twohats.app/mcp` again, because it now needs a sign-in. Sign in with your email and passcode. You'll see the fake church, and approvals will read "Approved by Sam".
 
 **To connect Supabase:**
-4. Create a Supabase project (ask: free tier, or does this need paying for?) and run the three migrations, then `seed/demo.sql` if it's the demo project.
+4. Create a Supabase project and run the three migrations, then `seed/demo.sql` if it's the demo project. I haven't checked whether the free tier is enough, so look at the limits before paying for anything.
 5. Under Authentication → Email Templates → Magic Link, use `{{ .Token }}` in place of the link. Sign-in uses a 6-digit code because a link can open in a different browser from the one Claude started, and that breaks sign-in.
 6. Under Authentication → Users, add your email, then fill in `seed/prod-bootstrap.sql` in the SQL editor. Don't commit the filled-in copy.
 7. Set the secrets. Setting them turns off the passcode:
    ```sh
-   wrangler secret put SUPABASE_URL
-   wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+   pnpm exec wrangler secret put SUPABASE_URL
+   pnpm exec wrangler secret put SUPABASE_SERVICE_ROLE_KEY
    ```
    Don't paste either value into a chat or a file. Once these are set, tell me so I can write the Supabase data layer. Until then the board shows empty for your real church.
 
