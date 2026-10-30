@@ -9,7 +9,9 @@
     "dev:mcp": "pnpm --filter @two-hats/mcp-server dev",
     "dev:mobile": "pnpm --filter @two-hats/mobile start",
     "typecheck": "pnpm --filter @two-hats/mcp-server typecheck",
-    "test:rls": "node --test tests/rls.test.mjs"
+    "test": "pnpm test:rls && pnpm test:board",
+    "test:rls": "node --test tests/rls.test.mjs",
+    "test:board": "pnpm --filter @two-hats/mcp-server build:ui && node --test --test-timeout=300000 tests/board.test.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.13",
