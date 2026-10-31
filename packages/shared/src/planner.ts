@@ -1,6 +1,7 @@
-// The weekly podcast planner's rules, with no storage and no clock of their own. Publishing and
+// The weekly podcast planner's rules, with no storage and no clock of their own. Auto-publish on counts
+// as the leader's approval, so such an episode publishes itself at its deadline. Publishing and
 // regenerating here only change the sample plan: nothing reaches the men, the items table or a voice
-// service, so the rule that only approve_draft publishes still holds.
+// service.
 import { isoToLocalInput, localInputToIso } from "./dates.ts";
 import { BIBLE_FACTS, PLANNED_EPISODES, WEEK_THEME, factSegment, type PlannedSegment, type SegmentKind } from "./planner-content.ts";
 
@@ -20,10 +21,14 @@ export interface PlannerEpisode {
   auto_publish: boolean;
   revision: number;
   notes: string[];
+  /** The welcome and sign-off, which count toward the runtime but aren't a row of their own. */
+  framing_minutes: number;
   segments: PlannerSegment[];
 }
 
 export interface PlannerState {
+  /** The sample's content version: a plan saved under an older one is replaced. */
+  version: number;
   week_of: string;
   theme: string;
   timezone: string;
@@ -49,8 +54,8 @@ export interface PublishWindow {
   text: string;
 }
 
-export type PlannerEpisodeView = PlannerEpisode & { air_label: string; runtime_minutes: number; window: PublishWindow };
-export type PlannerView = Omit<PlannerState, "episodes" | "next_fact"> & { total_minutes: number; episodes: PlannerEpisodeView[] };
+export type PlannerEpisodeView = PlannerEpisode & { approved: boolean; air_label: string; runtime_minutes: number; window: PublishWindow };
+export type PlannerView = Omit<PlannerState, "episodes" | "next_fact" | "version"> & { total_minutes: number; episodes: PlannerEpisodeView[] };
 
 export type PlannerAction =
   | { action: "set_auto"; episode_id: string; on: boolean }
@@ -69,7 +74,8 @@ export interface PlannerStore {
 function moment(iso: string, timezone: string) {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", hour: "numeric", minute: "2-digit", hourCycle: "h12" }).formatToParts(new Date(iso));
   const part = (type: string) => parts.find((p) => p.type === type)!.value;
-  return `${part("weekday")} ${part("hour")}:${part("minute")} ${part("dayPeriod")}`;
+  const minute = part("minute");
+  return `${part("weekday")} ${part("hour")}${minute === "00" ? "" : `:${minute}`} ${part("dayPeriod")}`;
 }
 
 /** When an episode must be published to be ready for its air time, and what its banner says. Turnaround is elapsed hours, so a clock change moves the wall-clock deadline. */
@@ -107,9 +113,13 @@ export function overallEpisodeNumber(weekOf: string, index: number) {
   return weeks * PLANNED_EPISODES.length + index + 1;
 }
 
+/** Raise this when the sample's content changes, so a plan saved earlier can't keep serving the old content. */
+export const PLANNER_VERSION = 2;
+
 export function seedPlanner(now: number, timezone: string): PlannerState {
   const week_of = planningWeek(now, timezone);
   return {
+    version: PLANNER_VERSION,
     week_of,
     theme: WEEK_THEME,
     timezone,
@@ -125,22 +135,43 @@ export function seedPlanner(now: number, timezone: string): PlannerState {
       auto_publish: planned.auto_publish,
       revision: 1,
       notes: [],
+      framing_minutes: planned.framing_minutes,
       segments: planned.segments.map((s) => (s === "bible_fact" ? factSegment(BIBLE_FACTS[index % BIBLE_FACTS.length]!, overallEpisodeNumber(week_of, index)) : s)),
     })),
   };
 }
 
-/** The saved plan, or a new sample once its week has gone by. */
+/** An episode with auto-publish on is approved: it needs no further step from the leader. */
+export function isApproved(episode: PlannerEpisode) {
+  return episode.status === "published" || episode.auto_publish;
+}
+
+function markPublished(episode: PlannerEpisode) {
+  episode.status = "published";
+  episode.auto_publish = false;
+}
+
+/** Publishes every approved episode whose deadline has come. */
+export function publishDue(state: PlannerState, now: number) {
+  for (const episode of state.episodes) {
+    if (episode.status === "draft" && episode.auto_publish && now >= Date.parse(episode.air_at) - state.turnaround_hours * 3_600_000) markPublished(episode);
+  }
+  return state;
+}
+
+/** The saved plan, or a new sample once its week has gone by or its content is out of date. */
 export function currentPlanner(saved: PlannerState | undefined, now: number, timezone: string) {
-  return saved && saved.week_of === planningWeek(now, timezone) ? saved : seedPlanner(now, timezone);
+  const plan = saved && saved.version === PLANNER_VERSION && saved.week_of === planningWeek(now, timezone) ? saved : seedPlanner(now, timezone);
+  return publishDue(plan, now);
 }
 
 export function plannerView(state: PlannerState, now: number): PlannerView {
-  const { next_fact: _, ...rest } = state;
+  const { next_fact: _, version: __, ...rest } = state;
   const episodes = state.episodes.map((episode) => ({
     ...episode,
+    approved: isApproved(episode),
     air_label: new Intl.DateTimeFormat("en-US", { timeZone: state.timezone, weekday: "short", month: "short", day: "numeric" }).format(new Date(episode.air_at)),
-    runtime_minutes: episode.segments.reduce((sum, s) => sum + s.minutes, 0),
+    runtime_minutes: episode.segments.reduce((sum, s) => sum + s.minutes, episode.framing_minutes),
     window: publishWindow({
       air_at: episode.air_at,
       turnaround_hours: state.turnaround_hours,
@@ -184,23 +215,18 @@ export function applyPlannerAction(state: PlannerState, change: PlannerAction): 
     case "set_turnaround":
       state.turnaround_hours = change.hours;
       break;
-    case "publish": {
-      const episode = stillOpen(episodeIn(state, change.episode_id));
-      episode.status = "published";
-      episode.auto_publish = false;
+    case "publish":
+      markPublished(stillOpen(episodeIn(state, change.episode_id)));
       break;
-    }
     case "request_change": {
       const episode = stillOpen(episodeIn(state, change.episode_id));
       episode.notes.push(change.note);
       regenerate(state, episode);
       break;
     }
-    case "fresh_week": {
+    case "fresh_week":
       state.week_notes.push(change.note);
-      for (const episode of state.episodes) if (episode.status !== "published") regenerate(state, episode);
       break;
-    }
   }
   return state;
 }

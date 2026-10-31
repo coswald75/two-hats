@@ -482,21 +482,35 @@ describe("on mock data", () => {
     });
 
     test("the planner shows four aligned columns, scripts, minutes, toggles and banners", async () => {
-      const { page, context, problems } = await open({ width: 1600, height: 1000 });
+      const { page, context, problems } = await open({ width: 1280, height: 960 });
       await signInOnPage(page);
       await nav(page, "Podcasts").click();
       const columns = page.locator(".pl-episode");
       await columns.first().waitFor();
       assert.equal(await columns.count(), 4);
-      await page.getByRole("heading", { name: "The God Who Does Not Change" }).waitFor();
+      await page.getByRole("heading", { name: "This Week's Podcasts", level: 1 }).waitFor();
+      await page.locator(".pl-sub").getByText("The God Who Does Not Change").waitFor();
+      await page.locator(".pl-sub").getByText(/Voicing takes about/).waitFor();
       assert.ok(await page.locator(".episode").count(), "the player cards stay below the plan");
+
+      const labels = await page.locator(".pl-labels > div").allTextContents();
+      assert.deepEqual(labels, ["", "Our People", "Prayer", "Bible Fact", "Leadership", "Theology", "Devotionaltied to Theology", ""]);
+      const labelBox = await page.locator(".pl-labels").boundingBox();
+      assert.ok(labelBox.x + labelBox.width <= (await columns.first().boundingBox()).x + 1, "the labels sit left of the first episode");
+      assert.equal(await page.getByRole("button", { name: "✎ Make a change" }).count(), 4);
+      const fits = await page.locator(".pl-table").evaluate((el) => el.scrollWidth <= el.clientWidth);
+      assert.ok(fits, "all four columns fit at this width");
 
       const first = columns.nth(0);
       const plan = await planned();
+      await first.getByRole("heading", { name: `Ep ${plan.episodes[0].number} · Mon` }).waitFor();
+      await columns.nth(2).getByRole("heading", { name: /· Wed$/ }).waitFor();
       await first.getByText(banner(plan, 0)).waitFor();
       await columns.nth(2).getByText(banner(plan, 2, { auto_publish: true })).waitFor();
-      await first.getByText("25 min", { exact: true }).waitFor();
-      await first.getByText("Draft", { exact: true }).waitFor();
+      await first.getByText("~25 min", { exact: true }).waitFor();
+      await first.getByText("Drafted", { exact: true }).waitFor();
+      await columns.nth(2).getByText("Approved", { exact: true }).waitFor();
+      await first.getByText("Birthdays & Anniversaries").waitFor();
       await first.getByText("Lever", { exact: true }).waitFor();
       await first.getByText("Pink, Attributes of God, ch. 1").waitFor();
 
@@ -509,7 +523,7 @@ describe("on mock data", () => {
 
       const theology = first.locator(".pl-cell[data-kind=theology]");
       assert.equal(await theology.getByText(/modern-English version/).isVisible(), false, "the script starts closed");
-      await theology.getByText("~6 min").waitFor();
+      await theology.getByText("▸ View script · 6 min").waitFor();
 
       // The plan moves on with real time, so the refresher's place comes from each episode's number.
       for (const [index, episode] of plan.episodes.entries()) {
@@ -524,6 +538,7 @@ describe("on mock data", () => {
 
       await theology.getByText("View script").click();
       await theology.getByText(/modern-English version/).waitFor();
+      await theology.getByText("▾ Hide script · 6 min").waitFor();
       await page.screenshot({ path: `${OUT}planner.png`, fullPage: true });
       assert.deepEqual(problems, []);
       await context.close();
@@ -537,17 +552,20 @@ describe("on mock data", () => {
       const columns = page.locator(".pl-episode");
       const fourth = columns.nth(3);
       const plan = await planned();
-      await fourth.getByText(banner(plan, 3)).waitFor();
-
-      await fourth.getByRole("switch", { name: "Auto-publish", exact: true }).check();
       await fourth.getByText(banner(plan, 3, { auto_publish: true })).waitFor();
+
       await fourth.getByRole("switch", { name: "Auto-publish", exact: true }).uncheck();
       await fourth.getByText(banner(plan, 3)).waitFor();
+      await fourth.getByText("Drafted", { exact: true }).waitFor();
+      await fourth.getByRole("switch", { name: "Auto-publish", exact: true }).check();
+      await fourth.getByText("Approved", { exact: true }).waitFor();
+      await fourth.getByText(banner(plan, 3, { auto_publish: true })).waitFor();
 
       const all = page.getByRole("switch", { name: "Auto-publish all" });
-      assert.equal(await all.evaluate((el) => el.indeterminate), true, "one of four is on");
+      assert.equal(await all.evaluate((el) => el.indeterminate), true, "three of four are on");
       await all.check();
-      await columns.nth(1).getByText(banner(plan, 1, { auto_publish: true })).waitFor();
+      await columns.nth(0).getByText(banner(plan, 0, { auto_publish: true })).waitFor();
+      assert.equal(await columns.nth(0).getByRole("button", { name: "Publish", exact: true }).count(), 0, "auto on is already approved, so it needs no Publish button");
       await all.uncheck();
       await columns.nth(2).getByText(banner(plan, 2)).waitFor();
       await columns.nth(2).getByRole("switch", { name: "Auto-publish", exact: true }).check();
@@ -574,9 +592,12 @@ describe("on mock data", () => {
       assert.equal(await page.locator(".planner img").count(), 0, "a note can't inject markup");
       assert.notEqual(await fact.textContent(), oldFact);
 
-      await page.getByLabel("What should this week's episodes cover instead?").fill("Advent instead");
-      await page.getByRole("button", { name: "Regenerate the week" }).click();
-      await second.getByText("Revision 3").waitFor();
+      const addButton = page.getByRole("button", { name: "Add to this week" });
+      assert.equal(await addButton.isDisabled(), true, "an empty box adds nothing");
+      await page.getByLabel("Add fresh content for the week").fill("Mention the men's breakfast moved");
+      await addButton.click();
+      await page.getByRole("list", { name: "Added to this week" }).getByText("Mention the men's breakfast moved").waitFor();
+      assert.equal(await second.getByText("Revision 3").count(), 0, "adding content changes no episode");
 
       await columns.nth(0).getByRole("button", { name: "Publish", exact: true }).click();
       const published = banner(plan, 0, { published: true });
@@ -612,7 +633,8 @@ describe("on mock data", () => {
       assert.equal(await tabs.nth(2).getAttribute("aria-pressed"), "true");
       assert.ok((await tabs.nth(2).boundingBox()).height >= 44);
 
-      const swipe = (fromX, toX, fromY = 400, toY = 400) => page.locator(".pl-columns").evaluate((el, [x1, x2, y1, y2]) => {
+      await columns.nth(2).getByText("Bible Fact", { exact: true }).waitFor();
+      const swipe = (fromX, toX, fromY = 400, toY = 400) => page.locator(".pl-table").evaluate((el, [x1, x2, y1, y2]) => {
         const touch = (x, y) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
         el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [touch(x1, y1)], changedTouches: [touch(x1, y1)] }));
         el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [touch(x2, y2)] }));

@@ -6,7 +6,7 @@ import { centralTime, isoToLocalInput, localInputToIso } from "../packages/share
 import * as memory from "../packages/shared/src/memory.ts";
 import { operations } from "../packages/shared/src/operations.ts";
 import { BIBLE_FACTS, PALACE_ROOMS, bibleFactScript, factSegment, needsPalaceRefresher, palaceRoom } from "../packages/shared/src/planner-content.ts";
-import { applyPlannerAction, currentPlanner, overallEpisodeNumber, planningWeek, plannerView, publishWindow, seedPlanner } from "../packages/shared/src/planner.ts";
+import { PLANNER_VERSION, applyPlannerAction, currentPlanner, isApproved, overallEpisodeNumber, planningWeek, plannerView, publishDue, publishWindow, seedPlanner } from "../packages/shared/src/planner.ts";
 import { approvalEditsSchema, draftEditsSchema, newItemShape, plannerActionSchema } from "../packages/shared/src/schemas.ts";
 import { DEMO_CHURCH_ID, DEMO_LEADER_ID, seedBoardDemo, seedDemo, seedFor } from "../packages/shared/src/seed.ts";
 import { buildBoard } from "../packages/shared/src/views.ts";
@@ -160,19 +160,20 @@ test("the deadline is air time minus a 12-hour default turnaround", () => {
   assert.equal(result.publish_by, "2026-11-02T00:00:00.000Z");
   assert.equal(result.ready_at, MONDAY_6AM);
   assert.equal(result.state, "publish_by");
-  assert.equal(result.text, "Publish by Sun 6:00 PM to be ready Mon 6:00 AM");
+  assert.equal(result.text, "Publish by Sun 6 PM to be ready Mon 6 AM");
 });
 
 test("the turnaround can be changed, including to zero", () => {
-  assert.equal(windowFor({ turnaround_hours: 24 }).text, "Publish by Sun 6:00 AM to be ready Mon 6:00 AM");
+  assert.equal(windowFor({ turnaround_hours: 24 }).text, "Publish by Sun 6 AM to be ready Mon 6 AM");
   assert.equal(windowFor({ turnaround_hours: 1.5 }).publish_by, "2026-11-02T10:30:00.000Z");
+  assert.equal(windowFor({ turnaround_hours: 1.5 }).text, "Publish by Mon 4:30 AM to be ready Mon 6 AM");
   assert.equal(windowFor({ turnaround_hours: 0 }).publish_by, MONDAY_6AM);
 });
 
 test("with auto on, the banner says when it auto-publishes", () => {
   const result = windowFor({ auto_publish: true });
   assert.equal(result.state, "auto");
-  assert.equal(result.text, "Auto-publishes Sun 6:00 PM · ready Mon 6:00 AM");
+  assert.equal(result.text, "Auto-publishes Sun 6 PM · ready Mon 6 AM");
 });
 
 test("published beats auto and late; past the deadline says so, and the exact deadline isn't late", () => {
@@ -180,15 +181,15 @@ test("published beats auto and late; past the deadline says so, and the exact de
   assert.equal(windowFor({ now: deadline }).state, "publish_by");
   const late = windowFor({ now: deadline + 1 });
   assert.equal(late.state, "late");
-  assert.equal(late.text, "Past the Sun 6:00 PM publish time · may not be ready Mon 6:00 AM");
+  assert.equal(late.text, "Past the Sun 6 PM publish time · may not be ready Mon 6 AM");
   assert.equal(windowFor({ now: deadline + 1, auto_publish: true }).state, "late");
-  assert.equal(windowFor({ now: deadline + 1, auto_publish: true, published: true }).text, "Published · ready Mon 6:00 AM");
+  assert.equal(windowFor({ now: deadline + 1, auto_publish: true, published: true }).text, "Published · ready Mon 6 AM");
 });
 
 test("the turnaround counts elapsed hours across the clock change, in the church's timezone", () => {
   // 6 AM CST on Sun Nov 1 less 12 hours crosses the 2 AM change, so it reads 7 PM CDT on Saturday.
-  assert.equal(windowFor({ air_at: "2026-11-01T12:00:00.000Z" }).text, "Publish by Sat 7:00 PM to be ready Sun 6:00 AM");
-  assert.equal(windowFor({ timezone: "Asia/Tokyo" }).text, "Publish by Mon 9:00 AM to be ready Mon 9:00 PM");
+  assert.equal(windowFor({ air_at: "2026-11-01T12:00:00.000Z" }).text, "Publish by Sat 7 PM to be ready Sun 6 AM");
+  assert.equal(windowFor({ timezone: "Asia/Tokyo" }).text, "Publish by Mon 9 AM to be ready Mon 9 PM");
 });
 
 test("a bad air time or turnaround is refused", () => {
@@ -207,8 +208,11 @@ test("the seed plans four episodes of about 25 minutes, with every row in order"
   const view = plannerView(seedPlanner(SATURDAY, CHICAGO), SATURDAY);
   assert.equal(view.episodes.length, 4);
   assert.ok(view.theme);
+  assert.deepEqual(view.episodes.map((e) => e.runtime_minutes), [25, 25, 24, 26]);
+  assert.equal(view.total_minutes, 100);
+  assert.deepEqual(view.episodes.map((e) => e.air_label.split(",")[0]), ["Mon", "Tue", "Wed", "Thu"]);
   for (const episode of view.episodes) {
-    assert.equal(episode.runtime_minutes, 25);
+    assert.deepEqual(episode.segments.map((s) => s.minutes), [3, 2, 2, 4, 6, 5]);
     assert.deepEqual(episode.segments.map((s) => s.kind), ["people", "prayer", "bible_fact", "leadership", "theology", "devotional"]);
     for (const segment of episode.segments) {
       assert.ok(segment.script.length > 40, segment.title);
@@ -217,42 +221,54 @@ test("the seed plans four episodes of about 25 minutes, with every row in order"
     assert.match(episode.segments.find((s) => s.kind === "devotional").script, /Let's pray[\s\S]*Amen\.$/);
     assert.ok(episode.segments.find((s) => s.kind === "theology").chips.some((c) => /^Pink, Attributes of God, ch\. \d+$/.test(c)));
   }
-  assert.deepEqual(view.episodes.map((e) => e.window.state), ["publish_by", "publish_by", "auto", "publish_by"]);
-  assert.equal(view.episodes[0].window.text, "Publish by Sun 6:00 PM to be ready Mon 6:00 AM");
+  assert.deepEqual(view.episodes.map((e) => e.window.state), ["publish_by", "auto", "auto", "auto"]);
+  assert.deepEqual(view.episodes.map((e) => e.window.text), [
+    "Publish by Sun 6 PM to be ready Mon 6 AM",
+    "Auto-publishes Mon 6 PM · ready Tue 6 AM",
+    "Auto-publishes Tue 6 PM · ready Wed 6 AM",
+    "Auto-publishes Wed 6 PM · ready Thu 6 AM",
+  ]);
   assert.equal(view.episodes[0].air_label, "Mon, Nov 2");
 });
 
 test("Our People covers its four topics, one per column; leadership names all four sources", () => {
   const { episodes } = seedPlanner(SATURDAY, CHICAGO);
   const of = (kind) => episodes.map((e) => e.segments.find((s) => s.kind === kind));
-  assert.deepEqual(of("people").map((s) => s.title.split(":")[0]), ["Birthdays and anniversaries", "Servant Spotlight", "New members and guests", "Urgent needs"]);
+  assert.deepEqual(of("people").map((s) => s.topic), ["Birthdays & Anniversaries", "Servant Spotlight", "New & Prospective", "Urgent Needs"]);
   assert.deepEqual(of("leadership").map((s) => s.chips[0]), ["Lever", "Commonplace", "Vesper", "Levered Workout"]);
 });
 
-test("the Bible Facts are a pool of 8, each placed at a spot in a room of the palace", () => {
+test("the Bible Facts are a pool of 8, each at a spot in its own room, with nothing from the exam", () => {
   assert.equal(BIBLE_FACTS.length, 8);
-  assert.equal(new Set(BIBLE_FACTS.map((f) => f.id)).size, 8);
+  assert.equal(new Set(BIBLE_FACTS.map((f) => f.room)).size, 8);
   for (const fact of BIBLE_FACTS) {
-    assert.match(fact.section, /^[A-J]$/, fact.id);
-    assert.ok(fact.spot && fact.image, fact.id);
-    assert.equal(palaceRoom(fact.section).section, fact.section);
+    assert.deepEqual(Object.keys(fact).sort(), ["image", "reading", "room", "spot", "teaching", "title"], fact.title);
+    assert.ok(Object.values(fact).every(Boolean), fact.title);
+    assert.ok(palaceRoom(fact.room), fact.title);
   }
+  assert.ok(!/\bexam\b/i.test(readFileSync(new URL("../packages/shared/src/planner-content.ts", import.meta.url), "utf8")));
+  assert.ok(!/\bexam\b/i.test(JSON.stringify(seedPlanner(SATURDAY, CHICAGO))));
 });
 
-test("the palace has one numbered room for each exam section, A to J", () => {
-  assert.deepEqual(PALACE_ROOMS.map((r) => r.section).join(""), "ABCDEFGHIJ");
+test("the palace is ten numbered house rooms, with the kitchen in Room 3", () => {
   assert.deepEqual(PALACE_ROOMS.map((r) => r.number), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.equal(new Set(PALACE_ROOMS.map((r) => r.name)).size, 10);
-  assert.deepEqual(palaceRoom("C"), { number: 3, section: "C", name: "Kitchen" });
-  assert.throws(() => palaceRoom("Z"), /no room/);
+  assert.equal(palaceRoom(3).name, "Kitchen");
+  assert.throws(() => palaceRoom(11), /no room/);
 });
 
 test("a Bible Fact script walks to its room and spot, and its cell shows the room", () => {
-  const fact = BIBLE_FACTS.find((f) => f.section === "C");
+  const fact = BIBLE_FACTS.find((f) => f.room === 3);
   const script = bibleFactScript(fact, 2);
-  assert.match(script, /^Room 3, the kitchen: on the stove sit two stone tablets/);
-  assert.ok(script.includes(fact.question) && script.includes(fact.answer));
+  assert.match(script, /^Room 3, the kitchen: on the stove sit five pots/);
+  assert.ok(script.includes(fact.teaching));
+  assert.ok(script.includes("read Deuteronomy 31:24–26."));
   assert.deepEqual(factSegment(fact, 2).chips, ["Room 3 · Kitchen"]);
+});
+
+test("the curriculum doc's example is the kitchen fact's real script", () => {
+  const doc = readFileSync(new URL("../docs/bible-knowledge-curriculum.md", import.meta.url), "utf8");
+  for (const paragraph of bibleFactScript(BIBLE_FACTS.find((f) => f.room === 3), 2).split("\n\n")) assert.ok(doc.includes(paragraph), paragraph);
 });
 
 test("the refresher rule: episode 1 and every 10th, by overall number", () => {
@@ -262,7 +278,7 @@ test("the refresher rule: episode 1 and every 10th, by overall number", () => {
 });
 
 test("the refresher opens the script and adds a chip only when it's due", () => {
-  const fact = BIBLE_FACTS[2];
+  const fact = BIBLE_FACTS.find((f) => f.room === 3);
   for (const number of [1, 10, 20, 30]) {
     const segment = factSegment(fact, number);
     assert.match(segment.script, /^First, a quick word on the memory palace, also called the method of loci\./, `episode ${number}`);
@@ -293,7 +309,7 @@ test("episodes number across the series, so the refresher lands by overall numbe
 
 test("regenerating keeps the refresher with the episode, not the fact", () => {
   const plan = seedPlanner(SATURDAY, CHICAGO);
-  applyPlannerAction(plan, { action: "fresh_week", note: "Advent instead" });
+  for (const episode of plan.episodes) applyPlannerAction(plan, { action: "request_change", episode_id: episode.id, note: "Different fact" });
   const facts = plan.episodes.map((e) => e.segments.find((s) => s.kind === "bible_fact"));
   assert.match(facts[0].script, /^First, a quick word on the memory palace/);
   assert.ok(facts[0].chips.includes("Palace refresher"));
@@ -354,9 +370,39 @@ test("auto-publish all skips what's already published; one toggle touches one ep
   assert.deepEqual(plan.episodes.map((e) => e.auto_publish), [false, false, false, false]);
 });
 
+test("auto-publish on counts as approval, and turning it off takes the approval back", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  assert.deepEqual(plannerView(plan, SATURDAY).episodes.map((e) => e.approved), [false, true, true, true]);
+  applyPlannerAction(plan, { action: "set_auto", episode_id: "episode-2", on: false });
+  assert.equal(isApproved(plan.episodes[1]), false);
+  applyPlannerAction(plan, { action: "set_auto", episode_id: "episode-1", on: true });
+  assert.equal(isApproved(plan.episodes[0]), true);
+  assert.equal(plan.episodes[0].status, "draft", "approved, but not published before its deadline");
+});
+
+test("an approved episode publishes itself at its deadline; a draft without auto doesn't", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  const tuesdayDeadline = Date.parse(plan.episodes[1].air_at) - 12 * 3_600_000;
+  publishDue(plan, tuesdayDeadline - 1);
+  assert.deepEqual(plan.episodes.map((e) => e.status), ["draft", "draft", "draft", "draft"]);
+  publishDue(plan, tuesdayDeadline);
+  assert.deepEqual(plan.episodes.map((e) => e.status), ["draft", "published", "draft", "draft"], "Monday's has auto off, so it stays a draft");
+  const view = plannerView(plan, tuesdayDeadline).episodes;
+  assert.equal(view[1].window.text, "Published · ready Tue 6 AM");
+  assert.equal(view[0].window.state, "late");
+  assert.equal(view[0].approved, false);
+  assert.throws(() => applyPlannerAction(plan, { action: "set_auto", episode_id: "episode-2", on: false }), /already published/);
+});
+
+test("reading a saved plan publishes what's due, and a longer turnaround can bring a deadline forward", () => {
+  const saved = applyPlannerAction(seedPlanner(SATURDAY, CHICAGO), { action: "set_turnaround", hours: 72 });
+  const sunday = Date.parse("2026-11-01T18:00:00.000Z");
+  assert.deepEqual(currentPlanner(saved, sunday, CHICAGO).episodes.map((e) => e.status), ["draft", "published", "published", "draft"]);
+});
+
 test("changing the turnaround moves every banner", () => {
   const plan = applyPlannerAction(seedPlanner(SATURDAY, CHICAGO), { action: "set_turnaround", hours: 24 });
-  assert.equal(plannerView(plan, SATURDAY).episodes[0].window.text, "Publish by Sun 6:00 AM to be ready Mon 6:00 AM");
+  assert.equal(plannerView(plan, SATURDAY).episodes[0].window.text, "Publish by Sun 6 AM to be ready Mon 6 AM");
 });
 
 test("a change request keeps the note, rotates the fact, and leaves that episode a draft", () => {
@@ -372,12 +418,13 @@ test("a change request keeps the note, rotates the fact, and leaves that episode
   assert.equal(fact(second), before[1]);
 });
 
-test("fresh content for the week leaves published episodes alone", () => {
+test("fresh content adds to the week's list and changes no episode", () => {
   const plan = seedPlanner(SATURDAY, CHICAGO);
-  applyPlannerAction(plan, { action: "publish", episode_id: "episode-2" });
-  applyPlannerAction(plan, { action: "fresh_week", note: "Advent instead" });
-  assert.deepEqual(plan.week_notes, ["Advent instead"]);
-  assert.deepEqual(plan.episodes.map((e) => e.revision), [2, 1, 2, 2]);
+  const before = JSON.stringify(plan.episodes);
+  applyPlannerAction(plan, { action: "fresh_week", note: "Breakfast moved to Nov 14" });
+  applyPlannerAction(plan, { action: "fresh_week", note: "Elder vote on Sunday" });
+  assert.deepEqual(plan.week_notes, ["Breakfast moved to Nov 14", "Elder vote on Sunday"]);
+  assert.equal(JSON.stringify(plan.episodes), before);
 });
 
 test("a saved plan lasts for its week, then a new sample replaces it", () => {
@@ -387,6 +434,17 @@ test("a saved plan lasts for its week, then a new sample replaces it", () => {
   assert.equal(nextWeek.week_of, "2026-11-09");
   assert.equal(nextWeek.episodes[0].status, "draft");
   assert.equal(currentPlanner(undefined, SATURDAY, CHICAGO).week_of, "2026-11-02");
+});
+
+test("a plan saved before the current content is replaced, so old facts can't come back", () => {
+  const saved = applyPlannerAction(seedPlanner(SATURDAY, CHICAGO), { action: "publish", episode_id: "episode-1" });
+  const { version: _, ...unversioned } = saved;
+  for (const old of [unversioned, { ...saved, version: PLANNER_VERSION - 1 }]) {
+    const fresh = currentPlanner(old, SATURDAY, CHICAGO);
+    assert.notEqual(fresh, old);
+    assert.equal(fresh.episodes[0].status, "draft");
+  }
+  assert.ok(!("version" in plannerView(saved, SATURDAY)));
 });
 
 test("planner input is checked, and any church or status in it is dropped", () => {

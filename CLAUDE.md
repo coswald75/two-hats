@@ -6,7 +6,7 @@ You're building **Two Hats** for Chris Oswald (Providence Community Church, Lene
 ## Rules
 - Commit only work done on or after Oct 30, 2026, 11:00 PM CT (midnight ET), with small dated commits. Pre-existing code goes in `/vendor` in one commit titled "pre-existing import".
 - **Never commit or print secrets.** Use `.dev.vars` / `.env` (gitignored) and `wrangler secret put`. Create `*.example` files with names only. Add gitleaks.
-- Every item the MCP server creates is a **Draft**. Only `approve_draft` publishes.
+- Every item the MCP server creates is a **Draft**. Only `approve_draft` publishes, except that a podcast episode with auto-publish on is approved: it publishes at its deadline with no further step.
 - `church_id` always comes from the OAuth token props, never from tool input.
 - Demo/seed data is fake only. Never put real Providence people in seeds, tests, or screenshots.
 - Use Claude host CSS tokens. Clean ministry dashboard, no pixel art.

@@ -20,7 +20,7 @@ import {
 } from "@two-hats/shared/identity";
 import { MockChurchStore as BaseMockStore } from "@two-hats/shared/mock-store";
 import { operations } from "@two-hats/shared/operations";
-import { applyPlannerAction, currentPlanner, plannerView, type PlannerAction, type PlannerState, type PlannerStore } from "@two-hats/shared/planner";
+import { applyPlannerAction, currentPlanner, plannerView, publishDue, type PlannerAction, type PlannerState, type PlannerStore } from "@two-hats/shared/planner";
 import { audienceSchema, draftEditsSchema, plannerActionSchema } from "@two-hats/shared/schemas";
 import { DEMO_CHURCH_ID, seedBoardDemo, seedFor } from "@two-hats/shared/seed";
 import { supabaseConfigured } from "@two-hats/shared/supabase";
@@ -46,7 +46,7 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
 
   async changePlanner(churchId: string, action: PlannerAction) {
     const now = Date.now();
-    const plan = applyPlannerAction(await this.currentPlan(churchId, now), action);
+    const plan = publishDue(applyPlannerAction(await this.currentPlan(churchId, now), action), now);
     await this.ctx.storage.put("planner", plan);
     return plannerView(plan, now);
   }
