@@ -7,7 +7,7 @@ import { api } from "./api";
 
 const SWIPE_PX = 50;
 
-const ROW_LABELS = ["Our People", "Prayer", "Bible Fact", "Leadership", "Theology", "Devotional"];
+const ROW_LABELS = ["Our People", "Prayer", "Bible Fact", "Leadership", "Theology", "Devotional", "Brotherhood"];
 
 /** Moves as soon as it's clicked, and moves back if the server refuses. */
 function Switch({ label, name, checked, disabled, indeterminate, onToggle }: { label: string; name?: string; checked: boolean; disabled: boolean; indeterminate?: boolean; onToggle: (on: boolean) => Promise<boolean> }) {

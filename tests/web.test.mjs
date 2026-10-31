@@ -494,9 +494,11 @@ describe("on mock data", () => {
       assert.ok(await page.locator(".episode").count(), "the player cards stay below the plan");
 
       const labels = await page.locator(".pl-labels > div").allTextContents();
-      assert.deepEqual(labels, ["", "Our People", "Prayer", "Bible Fact", "Leadership", "Theology", "Devotionaltied to Theology", ""]);
+      assert.deepEqual(labels, ["", "Our People", "Prayer", "Bible Fact", "Leadership", "Theology", "Devotionaltied to Theology", "Brotherhood", ""]);
       const labelBox = await page.locator(".pl-labels").boundingBox();
       assert.ok(labelBox.x + labelBox.width <= (await columns.first().boundingBox()).x + 1, "the labels sit left of the first episode");
+      const overflowing = await page.locator(".pl-labels > div").evaluateAll((cells) => cells.filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent));
+      assert.deepEqual(overflowing, [], "every label fits its column");
       assert.equal(await page.getByRole("button", { name: "✎ Make a change" }).count(), 4);
       const fits = await page.locator(".pl-table").evaluate((el) => el.scrollWidth <= el.clientWidth);
       assert.ok(fits, "all four columns fit at this width");
@@ -507,7 +509,7 @@ describe("on mock data", () => {
       await columns.nth(2).getByRole("heading", { name: /· Wed$/ }).waitFor();
       await first.getByText(banner(plan, 0)).waitFor();
       await columns.nth(2).getByText(banner(plan, 2, { auto_publish: true })).waitFor();
-      await first.getByText("~25 min", { exact: true }).waitFor();
+      await first.getByText("~28 min", { exact: true }).waitFor();
       await first.getByText("Drafted", { exact: true }).waitFor();
       await columns.nth(2).getByText("Approved", { exact: true }).waitFor();
       await first.getByText("Birthdays & Anniversaries").waitFor();
@@ -515,7 +517,7 @@ describe("on mock data", () => {
       await first.getByText("Pink, Attributes of God, ch. 1").waitFor();
 
       // Each row starts level across all the columns.
-      for (const kind of ["people", "theology", "devotional"]) {
+      for (const kind of ["people", "theology", "devotional", "brotherhood"]) {
         const tops = await page.locator(`.pl-cell[data-kind=${kind}]`).evaluateAll((cells) => cells.map((c) => Math.round(c.getBoundingClientRect().top)));
         assert.equal(tops.length, 4);
         assert.equal(new Set(tops).size, 1, `${kind} rows line up`);
@@ -539,6 +541,13 @@ describe("on mock data", () => {
       await theology.getByText("View script").click();
       await theology.getByText(/modern-English version/).waitFor();
       await theology.getByText("▾ Hide script · 6 min").waitFor();
+
+      const brotherhood = first.locator(".pl-cell[data-kind=brotherhood]");
+      await brotherhood.getByText("Name a Brother").waitFor();
+      await brotherhood.getByText("▸ View script · 3 min").click();
+      await brotherhood.getByText(/This morning's brother is Tom Reyes/).waitFor();
+      const lastRow = await first.locator(".pl-cell").evaluateAll((cells) => cells.slice(-2).map((c) => c.dataset.kind ?? "change"));
+      assert.deepEqual(lastRow, ["brotherhood", "change"], "the final row, with the change box under it");
       await page.screenshot({ path: `${OUT}planner.png`, fullPage: true });
       assert.deepEqual(problems, []);
       await context.close();

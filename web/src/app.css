@@ -446,7 +446,7 @@ button.wide {
 
 .pl-table {
   display: grid;
-  grid-template-columns: 105px repeat(4, minmax(190px, 1fr));
+  grid-template-columns: 118px repeat(4, minmax(190px, 1fr));
   overflow-x: auto;
   border: 1px solid var(--th-rule);
   border-radius: 10px;
@@ -456,7 +456,7 @@ button.wide {
 .pl-labels,
 .pl-episode {
   display: grid;
-  grid-row: span 8;
+  grid-row: span 9;
   grid-template-rows: subgrid;
 }
 

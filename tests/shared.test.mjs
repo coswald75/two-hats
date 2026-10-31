@@ -204,16 +204,16 @@ test("the plan is always for the Monday after today, in the church's timezone", 
   assert.equal(planningWeek(Date.parse("2026-11-02T03:00:00.000Z"), CHICAGO), "2026-11-02", "still Sunday night in Chicago");
 });
 
-test("the seed plans four episodes of about 25 minutes, with every row in order", () => {
+test("the seed plans four episodes of about 28 minutes, with every row in order", () => {
   const view = plannerView(seedPlanner(SATURDAY, CHICAGO), SATURDAY);
   assert.equal(view.episodes.length, 4);
   assert.ok(view.theme);
-  assert.deepEqual(view.episodes.map((e) => e.runtime_minutes), [25, 25, 24, 26]);
-  assert.equal(view.total_minutes, 100);
+  assert.deepEqual(view.episodes.map((e) => e.runtime_minutes), [28, 28, 27, 29]);
+  assert.equal(view.total_minutes, 112);
   assert.deepEqual(view.episodes.map((e) => e.air_label.split(",")[0]), ["Mon", "Tue", "Wed", "Thu"]);
   for (const episode of view.episodes) {
-    assert.deepEqual(episode.segments.map((s) => s.minutes), [3, 2, 2, 4, 6, 5]);
-    assert.deepEqual(episode.segments.map((s) => s.kind), ["people", "prayer", "bible_fact", "leadership", "theology", "devotional"]);
+    assert.deepEqual(episode.segments.map((s) => s.minutes), [3, 2, 2, 4, 6, 5, 3]);
+    assert.deepEqual(episode.segments.map((s) => s.kind), ["people", "prayer", "bible_fact", "leadership", "theology", "devotional", "brotherhood"]);
     for (const segment of episode.segments) {
       assert.ok(segment.script.length > 40, segment.title);
       assert.ok(segment.minutes > 0, segment.title);
@@ -236,6 +236,35 @@ test("Our People covers its four topics, one per column; leadership names all fo
   const of = (kind) => episodes.map((e) => e.segments.find((s) => s.kind === kind));
   assert.deepEqual(of("people").map((s) => s.topic), ["Birthdays & Anniversaries", "Servant Spotlight", "New & Prospective", "Urgent Needs"]);
   assert.deepEqual(of("leadership").map((s) => s.chips[0]), ["Lever", "Commonplace", "Vesper", "Levered Workout"]);
+});
+
+test("Brotherhood closes each episode with its own focus for the day", () => {
+  const { episodes } = seedPlanner(SATURDAY, CHICAGO);
+  const rows = episodes.map((e) => e.segments.at(-1));
+  assert.ok(rows.every((s) => s.kind === "brotherhood" && s.label === "Brotherhood" && s.minutes === 3));
+  assert.deepEqual(rows.map((s) => s.topic), ["Name a Brother", "Weld Check", "Carry the Load", "Together This Week"]);
+  const [monday, tuesday, wednesday, thursday] = rows.map((s) => s.script);
+  assert.match(monday, /Thank God for him/);
+  assert.match(monday, /One way to encourage him/);
+  assert.match(tuesday, /keeping score/);
+  assert.match(tuesday, /wouldn't say to his face/);
+  assert.match(tuesday, /beneath me/);
+  assert.ok(!/Dave|Mike|Ben|Tom|Walt|Sam/.test(tuesday), "the weld check names no one");
+  assert.match(wednesday, /asked us to share that much/);
+  assert.match(wednesday, /One way to share the load/);
+  assert.match(thursday, /One small thing to do together/);
+  assert.match(thursday, /hesed/i);
+});
+
+test("a change request and Publish treat Brotherhood like any other row", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  const [first] = plan.episodes;
+  const before = first.segments.at(-1);
+  applyPlannerAction(plan, { action: "request_change", episode_id: first.id, note: "A different brother" });
+  assert.deepEqual(first.notes, ["A different brother"]);
+  assert.deepEqual(first.segments.at(-1), before, "regenerating is still a stand-in, and rewrites no script");
+  applyPlannerAction(plan, { action: "publish", episode_id: first.id });
+  assert.throws(() => applyPlannerAction(plan, { action: "request_change", episode_id: first.id, note: "Too late" }), /already published/);
 });
 
 test("the Bible Facts are a pool of 8, each at a spot in its own room, with nothing from the exam", () => {

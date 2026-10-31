@@ -14,6 +14,7 @@ The planner follows the approved mockup in `_export/mock/`. That folder is gitig
 - **People:** the names are the sample church's, in the mockup's format.
 - **Bible Facts:** the curriculum seed with room chips, not the mockup's four examples.
 - **Air days:** Mon, Tue, Wed and Thu, as Chris decided, not the mockup's Mon, Tue, Thu and Sat.
+- **Brotherhood:** added at Chris's request. The mockup has no such row.
 - **Additions the mockup doesn't show:** a Publish button when auto is off, an editable turnaround inside the "Voicing takes about 12 hours" line, the "Sample plan" note, and the player cards under the plan.
 - **Scripts start closed.** The mockup shows one open, which I took as an illustration of the expander.
 - **On switches stay visible.** The mockup's are teal on the teal header, so only the knob shows. Mine use a lighter blue there.
@@ -22,7 +23,8 @@ The planner follows the approved mockup in `_export/mock/`. That folder is gitig
 Run `pnpm dev:web` and sign in as described under "Web board" below, then open Podcasts. To get the sample plan back, stop the server and delete `web/.wrangler`.
 
 ## What's there
-- **The plan:** a grid with row labels down the side and the coming week's 4 episodes as columns, about 25 minutes each, under one theme. The rows are Our People (a different topic in each column), Prayer, Bible Fact, Leadership, Theology and a Devotional that ends in prayer.
+- **The plan:** a grid with row labels down the side and the coming week's 4 episodes as columns, about 28 minutes each, under one theme. The rows are Our People (a different topic in each column), Prayer, Bible Fact, Leadership, Theology, a Devotional that ends in prayer, and Brotherhood.
+- **Brotherhood:** the final row, about 3 minutes, on the relational welds between the men. Mon names a brother, with thanks to God and one way to encourage him. Tue is a private weld check on score-keeping, gossip and contempt, and names no one. Wed is who's carrying a heavy load and one way to share it, using only what he has shared. Thu is one small shared action and a hesed line. It has the same View script, Make a change and auto-publish rules as the other rows. The men named are the sample church's.
 - **Each segment:** "▸ View script · 3 min", which opens the script and changes to "▾ Hide script".
 - **Each column header:** "Ep 1 · Mon", runtime, status, an Auto toggle and the deadline banner.
 - **Top of the page:** "Auto-publish all", and the turnaround in hours (default 12, limit 72).
@@ -46,7 +48,7 @@ Run `pnpm dev:web` and sign in as described under "Web board" below, then open P
 - **A longer turnaround can publish at once.** It moves deadlines earlier, so an approved episode whose new deadline has passed publishes straight away.
 - **Regenerate leaves Auto on,** so an approved episode stays approved after a change request.
 - **Each new week's sample starts again at Room 1.** It doesn't carry on from the previous week's room yet.
-- **Runtime:** the mockup's segment minutes add up to 22, but its headers say ~24 to ~26. I kept both by adding 2 to 4 minutes per episode for a welcome and sign-off, which has no row of its own.
+- **Runtime:** the mockup's segment minutes add up to 22, but its headers say ~24 to ~26. I kept both by adding 2 to 4 minutes per episode for a welcome and sign-off, which has no row of its own. Brotherhood's 3 minutes bring the segments to 25 and the episodes to ~27 to ~29.
 - **Overall episode numbers:** counted at 4 a week from a placeholder start, `SERIES_START` (Mon Nov 2, 2026), so the column headers now show the series number. That puts the second refresher on the Tuesday of the week of Nov 16.
 - **Tools accessed outside the web demo:** Supabase has no table for this, and the Claude card's mock has no sample uses, so both show "None recorded yet" rather than made-up history. The "quiet 9 days" signal stays, and still comes from item events rather than tool use.
 - **Older saved samples:** `PLANNER_VERSION` replaces a plan saved before this change, so the old facts can't come back from a local server's saved data. Any changes saved to that plan are lost. The Team tab's sample still needs `web/.wrangler` deleted to pick up its tools.
@@ -56,7 +58,7 @@ Run `pnpm dev:web` and sign in as described under "Web board" below, then open P
 - **Theology citations:** Pink's chapter numbers are from memory, and Charnock is cited by book title only. Editions may number differently, so check them before real scripts are written. The text is my placeholder summary, not quotation.
 
 ## Checked
-`pnpm test` passes all 176 tests on the final code: 18 RLS, 44 shared, 33 mock board, 32 Supabase and 49 web. All three packages typecheck. After these follow-ups I looked at the desk screenshot in `tests/out/web/`, but not the phone one. Phone layout was checked at phone size in Chromium, with synthetic touch events for the swipe. **Not tested:** Safari or a real iPhone.
+`pnpm test` passes all 178 tests on the final code: 18 RLS, 46 shared, 33 mock board, 32 Supabase and 49 web. All three packages typecheck. After adding Brotherhood I looked at the desk and phone screenshots in `tests/out/web/`. Phone layout was checked at phone size in Chromium, with synthetic touch events for the swipe. **Not tested:** Safari or a real iPhone.
 
 **Expect a false failure on Sunday evenings.** The web planner test uses the real clock and assumes Monday's 6 PM Sunday deadline is still ahead, so it should fail after that time until midnight. It did before this change too, and I didn't run it at that hour.
 

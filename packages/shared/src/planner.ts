@@ -114,7 +114,7 @@ export function overallEpisodeNumber(weekOf: string, index: number) {
 }
 
 /** Raise this when the sample's content changes, so a plan saved earlier can't keep serving the old content. */
-export const PLANNER_VERSION = 2;
+export const PLANNER_VERSION = 3;
 
 export function seedPlanner(now: number, timezone: string): PlannerState {
   const week_of = planningWeek(now, timezone);

@@ -3,7 +3,7 @@
 // modern-English versions of the public-domain sources they cite. The Bible Facts are a seed of the
 // shared curriculum in docs/bible-knowledge-curriculum.md, written as general knowledge.
 
-export type SegmentKind = "people" | "prayer" | "bible_fact" | "leadership" | "theology" | "devotional";
+export type SegmentKind = "people" | "prayer" | "bible_fact" | "leadership" | "theology" | "devotional" | "brotherhood";
 
 export interface PlannedSegment {
   kind: SegmentKind;
@@ -97,6 +97,7 @@ const prayer = (title: string, script: string) => segment("prayer", "Prayer", ti
 const leadership = (title: string, source: string, script: string) => segment("leadership", "Leadership", title, [source], 4, script);
 const theology = (title: string, chips: string[], script: string) => segment("theology", "Theology", title, chips, 6, script);
 const devotional = (title: string, script: string) => segment("devotional", "Devotional", title, [], 5, script);
+const brotherhood = (topic: string, title: string, script: string): PlannedSegment => ({ ...segment("brotherhood", "Brotherhood", title, [], 3, script), topic });
 
 export const PLANNED_EPISODES: { title: string; day_offset: number; air_time: string; auto_publish: boolean; framing_minutes: number; segments: (PlannedSegment | "bible_fact")[] }[] = [
   {
@@ -112,6 +113,7 @@ export const PLANNED_EPISODES: { title: string; day_offset: number; air_time: st
       leadership("Lead with the lever", "Lever", "Placeholder for a principle from Lever.\n\nA man with two jobs can't do everything well. Each morning, ask which one task moves the most, and do that first. Hand the rest to someone who is ready to grow."),
       theology("God is complete in himself", ["Pink, Attributes of God, ch. 1", "Charnock, Existence and Attributes"], "Placeholder for a modern-English version of Pink's chapter on the solitariness of God, with Charnock on God's existence.\n\nBefore there was a world, God lacked nothing. He didn't make us because he was lonely or short of help. That can sound cold until you see what it means: the God who needs nothing from you still chose to love you."),
       devotional("Acts 17:24–25 · Not short of help → prayer", "Paul tells the men of Athens that God isn't served by human hands, as though he needed anything. He gives us life and breath and everything else.\n\nSo your work today isn't propping God up. You get to serve the one who already holds you up.\n\nLet's pray. Lord, you need nothing from us, and you've given us everything. Let us work today as men who are held. Amen."),
+      brotherhood("Name a Brother", "Tom R.: give thanks, then encourage him", "Let's finish with the welds between us. A weld is where two pieces of steel become one joint, and a team of men holds or breaks at its welds.\n\nThis morning's brother is Tom Reyes. Thank God for him today, by name.\n\nOne way to encourage him: send Tom a two-line text naming one thing you've seen God do in him. Then choose one more brother of your own and do the same."),
     ],
   },
   {
@@ -127,6 +129,7 @@ export const PLANNED_EPISODES: { title: string; day_offset: number; air_time: st
       leadership("Start with the decision", "Commonplace", "Placeholder for a principle from Commonplace.\n\nBefore a meeting or a hard conversation, write down the decision it needs to reach. If you can't name one, you may not need the meeting. Keep those notes in one place, and read back through them once a month."),
       theology("God's unchanging character", ["Pink, Attributes of God, ch. 7", "Charnock, Existence and Attributes"], "Placeholder for a modern-English version of Pink's chapter on the immutability of God, with Charnock on the same attribute.\n\nGod doesn't improve, and he doesn't decline. He doesn't have good days and bad days. Everything else you depend on will shift at some point, which is why this truth carries so much weight on a hard morning."),
       devotional("James 1:17 · No shadow of turning → prayer", "James calls God the Father of lights, with whom there is no variation or shadow due to change. The sun moves and shadows move with it, but God doesn't.\n\nWhatever he has promised you, he hasn't reconsidered overnight.\n\nLet's pray. Father, we change our minds and lose our nerve, and you don't. Steady us today on who you are. Amen."),
+      brotherhood("Weld Check", "Score-keeping, gossip, contempt", "Time for a weld check. This one is between you and God, and no one else needs to hear your answers.\n\nAm I keeping score with a brother, counting what he owes me? Have I said something about a brother that I wouldn't say to his face? Is there a man here I've quietly decided is beneath me?\n\nIf one of those lands, don't leave it cracked. Confess it to God today, and if you've wronged him, go to him."),
     ],
   },
   {
@@ -142,6 +145,7 @@ export const PLANNED_EPISODES: { title: string; day_offset: number; air_time: st
       leadership("Rest is a duty", "Vesper", "Placeholder for a principle from Vesper.\n\nA man who never stops is telling himself the work depends on him. End the day on purpose. Name what's unfinished, hand it to God, and go to bed."),
       theology("God's faithfulness to his promises", ["Pink, Attributes of God, ch. 10", "Charnock, Existence and Attributes"], "Placeholder for a modern-English version of Pink's chapter on the faithfulness of God, with Charnock on God's truth.\n\nGod's faithfulness follows from what we heard last time. Because he doesn't change, his word doesn't expire. He has never needed to walk back a promise, and he won't begin with yours."),
       devotional("Lam 3:22–23 · New every morning → prayer", "Jeremiah wrote this line with Jerusalem in ruins around him: his mercies never come to an end, they are new every morning, great is your faithfulness.\n\nHe wasn't describing a good season. He was remembering who God is in a terrible one.\n\nLet's pray. Lord, your mercies met us again this morning. Help us trust your word before we see how today turns out. Amen."),
+      brotherhood("Carry the Load", "Walt B.: one way to share it", "One brother is in a heavy season. Walt Brenner is recovering from knee surgery, and he has asked us to share that much. So that's all we'll say, and please don't go looking for more.\n\nOne way to share the load: call Walt and offer to rake his leaves this Saturday. If he says no, ask what would help.\n\nCarrying a brother's load means carrying what he's handed you, not passing it around."),
     ],
   },
   {
@@ -157,6 +161,7 @@ export const PLANNED_EPISODES: { title: string; day_offset: number; air_time: st
       leadership("Small reps, compounded", "Levered Workout", "Placeholder for a principle from Levered Workout.\n\nTwenty minutes of hard work a few times a week does more than one heroic Saturday. The same holds for prayer, for reading, and for time with your kids. Put the small reps on the calendar."),
       theology("The patience of God", ["Pink, Attributes of God, ch. 12", "Charnock, Existence and Attributes"], "Placeholder for a modern-English version of Pink's chapter on the patience of God, with Charnock on the same attribute.\n\nGod's patience isn't weakness, and it isn't indifference. He holds back judgment he has every right to bring. Every morning a sinner wakes up is a morning God has chosen to wait."),
       devotional("2 Pet 3:9 · Why he waits → prayer", "Peter says the Lord isn't slow as some count slowness. He's patient, not wishing that any should perish.\n\nThe God who has waited for you can help you wait for your son, your coworker, and the man who hasn't called you back.\n\nLet's pray. Lord, you've been patient with us beyond what we can count. Make us patient with the people you've given us. Amen."),
+      brotherhood("Together This Week", "Ten early on Sunday · a hesed line", "One small thing to do together this week: get to church ten minutes early on Sunday, find another brother, and pray with him for one minute before the service.\n\nHere's your line to carry into the weekend. Hesed is the Old Testament's word for God's loyal, covenant love. He has kept hesed with us, so let's keep it with each other."),
     ],
   },
 ];
