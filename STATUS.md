@@ -1,5 +1,43 @@
 # Two Hats: Status
 
+# Podcast planner
+Written Sat Oct 31, 2026 (CT). The work is on branch `podcast-planner`, off `web-board`, and isn't merged. Nothing was deployed, no DNS or secret was changed, nothing touched the Supabase project, and no voice service was called.
+
+**This isn't finished against the approved mockup.** This session wasn't allowed to read `/tmp/th-mock/`, so I never saw the mockup or the Bible exam bank. I built from the written spec instead:
+- **The layout may differ from the mockup.** It still needs comparing against it.
+- **The 8 Bible Facts are my own stand-ins, not from the exam bank.** Each shows "Exam section not mapped" rather than a made-up section. To replace them, fill in `BIBLE_FACTS` in `packages/shared/src/planner-content.ts`.
+
+To finish both, restart Claude Code with `claude --add-dir /tmp/th-mock`, or copy the files somewhere this session can read them.
+
+## See it on your Mac
+Run `pnpm dev:web` and sign in as described under "Web board" below, then open Podcasts. To get the sample plan back, stop the server and delete `web/.wrangler`.
+
+## What's there
+- **The plan:** the coming week's 4 episodes as columns with their rows lined up, about 25 minutes each, under one theme. The rows are Our People (a different topic in each column), Prayer, Bible Fact, Leadership, Theology and a Devotional that ends in prayer.
+- **Each segment:** a minute estimate and a "View script" expander.
+- **Each column header:** runtime, status, an Auto-publish toggle, a Publish button and the deadline banner.
+- **Top of the page:** "Auto-publish all", and the turnaround in hours (default 12, limit 72).
+- **Changes:** "Make a change" opens a textarea in each column, and there's a "Fresh content for the week" box at the bottom.
+- **On a phone:** one episode at a time, by tabs or swipe.
+- **The deadline:** `publishWindow` in `packages/shared/src/planner.ts` is a pure, unit-tested function.
+- **The older player cards** stay under the plan.
+
+## What's only a stub
+- **Publish** marks the sample episode as published. It creates no item, sends nothing and can't be undone until the sample resets.
+- **Regenerate** keeps your note, adds a revision and rotates the Bible Fact. It rewrites no script.
+- **Auto-publish** is only a setting. It never fires.
+- **Scripts are short placeholders,** so they run well under their minute estimates. The estimates are targets, not counts from the text.
+
+## Choices I made
+- **Air times:** Mon to Thu at 6:00 AM church time, in `PLANNED_EPISODES`.
+- **Which week:** always the Monday after today. Saved changes last for that week, then a new sample replaces them.
+- **A banner the spec didn't ask for:** past the deadline, a draft reads "Past the … publish time · may not be ready …" in rust, because "Publish by" a time already gone would be wrong. A published episode reads "Published · ready …".
+- **Demo church only:** another church gets no plan and no made-up people, even with Supabase connected.
+- **Theology citations:** Pink's chapter numbers are from memory, and Charnock is cited by book title only. Editions may number differently, so check them before real scripts are written. The text is my placeholder summary, not quotation.
+
+## Checked
+All 162 tests pass, with each suite run separately on the final code: 18 RLS, 31 shared, 33 mock board, 32 Supabase and 48 web. All three packages typecheck. I looked at the desk and phone screenshots in `tests/out/web/`. Phone layout was checked at phone size in Chromium, with synthetic touch events for the swipe. **Not tested:** Safari or a real iPhone.
+
 # Web board
 Written Fri Oct 30, 2026 (CT). The work is on branch `web-board`, off `milestone-3`, and isn't merged. Nothing was deployed, no DNS or secret was changed, and nothing touched the Supabase project.
 

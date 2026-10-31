@@ -1,6 +1,7 @@
 // The input rules every surface applies before it reaches the data layer. Nothing here has a church
 // field, and unknown keys are dropped, so church_id can only ever come from the token or session.
 import { z } from "zod";
+import { MAX_TURNAROUND_HOURS } from "./planner.ts";
 import { ITEM_TYPES } from "./types.ts";
 
 export const audienceSchema = z.union([
@@ -34,6 +35,18 @@ export const approvalEditsSchema = z.object({
   scripture_ref: scriptureSchema.optional(),
   due_at: dueAtSchema.optional(),
 });
+
+const plannerNote = z.string().trim().min(1).max(2000);
+
+/** What a leader can do to the podcast planner's sample plan. */
+export const plannerActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("set_auto"), episode_id: z.string().max(64), on: z.boolean() }),
+  z.object({ action: z.literal("set_auto_all"), on: z.boolean() }),
+  z.object({ action: z.literal("set_turnaround"), hours: z.number().min(0).max(MAX_TURNAROUND_HOURS) }),
+  z.object({ action: z.literal("publish"), episode_id: z.string().max(64) }),
+  z.object({ action: z.literal("request_change"), episode_id: z.string().max(64), note: plannerNote }),
+  z.object({ action: z.literal("fresh_week"), note: plannerNote }),
+]);
 
 /** Edits saved on a draft from a form, where an emptied field means clear it. */
 export const draftEditsSchema = z.object({

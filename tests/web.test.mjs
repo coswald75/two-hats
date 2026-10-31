@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { chromium } from "playwright";
+import { publishWindow } from "../packages/shared/src/planner.ts";
 import { startFakeSupabase } from "./fake-supabase.mjs";
 import { startWorker, stopWorkers } from "./helpers.mjs";
 
@@ -115,6 +116,19 @@ describe("on mock data", () => {
       assert.ok(!JSON.stringify(data).includes(passcode));
     });
 
+    test("the planner needs a session, checks its input, and ignores a church in the request", async () => {
+      const stranger = client(base);
+      assert.equal((await stranger.get("/api/planner")).status, 401);
+      assert.equal((await stranger.post("/api/planner", { action: "set_auto_all", on: true })).status, 401);
+      assert.equal((await leader.post("/api/planner", { action: "set_turnaround", hours: 73 })).status, 400);
+      assert.equal((await leader.post("/api/planner", { action: "publish", episode_id: "nope" })).status, 409);
+      assert.equal((await leader.post("/api/planner", { action: "set_auto_all", on: false }, { origin: "https://attacker.example" })).status, 403);
+      const { planner } = await (await leader.post("/api/planner", { action: "set_turnaround", hours: 12, church_id: OTHER_CHURCH })).json();
+      assert.equal(planner.episodes.length, 4);
+      assert.equal(planner.turnaround_hours, 12);
+      assert.ok(!("church_id" in planner));
+    });
+
     test("a bad week is refused, and a good one is honored", async () => {
       assert.equal((await leader.get("/api/board?week_of=soon")).status, 400);
       const { week_of } = await (await leader.get("/api/board?week_of=2026-11-04")).json();
@@ -207,6 +221,11 @@ describe("on mock data", () => {
     }
 
     const nav = (page, name) => page.getByRole("navigation", { name: "Board" }).getByRole("link", { name });
+
+    // Real time drives the plan, so a banner's words depend on the day: these ask the tested function.
+    const planned = async () => (await (await leader.get("/api/planner")).json()).planner;
+    const banner = (plan, index, over = {}) =>
+      publishWindow({ air_at: plan.episodes[index].air_at, turnaround_hours: 12, auto_publish: false, published: false, now: Date.now(), timezone: plan.timezone, ...over }).text;
 
     test("the sign-in screen is its own, in the Fidelis style", async () => {
       const { page, context, problems } = await open();
@@ -431,6 +450,143 @@ describe("on mock data", () => {
       await context.close();
     });
 
+    test("the planner shows four aligned columns, scripts, minutes, toggles and banners", async () => {
+      const { page, context, problems } = await open({ width: 1600, height: 1000 });
+      await signInOnPage(page);
+      await nav(page, "Podcasts").click();
+      const columns = page.locator(".pl-episode");
+      await columns.first().waitFor();
+      assert.equal(await columns.count(), 4);
+      await page.getByRole("heading", { name: "The God Who Does Not Change" }).waitFor();
+      assert.ok(await page.locator(".episode").count(), "the player cards stay below the plan");
+
+      const first = columns.nth(0);
+      const plan = await planned();
+      await first.getByText(banner(plan, 0)).waitFor();
+      await columns.nth(2).getByText(banner(plan, 2, { auto_publish: true })).waitFor();
+      await first.getByText("25 min", { exact: true }).waitFor();
+      await first.getByText("Draft", { exact: true }).waitFor();
+      await first.getByText("Lever", { exact: true }).waitFor();
+      await first.getByText("Pink, Attributes of God, ch. 1").waitFor();
+
+      // Each row starts level across all the columns.
+      for (const kind of ["people", "theology", "devotional"]) {
+        const tops = await page.locator(`.pl-cell[data-kind=${kind}]`).evaluateAll((cells) => cells.map((c) => Math.round(c.getBoundingClientRect().top)));
+        assert.equal(tops.length, 4);
+        assert.equal(new Set(tops).size, 1, `${kind} rows line up`);
+      }
+
+      const theology = first.locator(".pl-cell[data-kind=theology]");
+      assert.equal(await theology.getByText(/modern-English version/).isVisible(), false, "the script starts closed");
+      await theology.getByText("~6 min").waitFor();
+      await theology.getByText("View script").click();
+      await theology.getByText(/modern-English version/).waitFor();
+      await page.screenshot({ path: `${OUT}planner.png`, fullPage: true });
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("the planner's toggles, turnaround, change boxes and Publish work, and nothing reaches the men", async () => {
+      const { page, context, problems } = await open({ width: 1600, height: 1000 });
+      await signInOnPage(page);
+      const before = await board();
+      await nav(page, "Podcasts").click();
+      const columns = page.locator(".pl-episode");
+      const fourth = columns.nth(3);
+      const plan = await planned();
+      await fourth.getByText(banner(plan, 3)).waitFor();
+
+      await fourth.getByRole("switch", { name: "Auto-publish", exact: true }).check();
+      await fourth.getByText(banner(plan, 3, { auto_publish: true })).waitFor();
+      await fourth.getByRole("switch", { name: "Auto-publish", exact: true }).uncheck();
+      await fourth.getByText(banner(plan, 3)).waitFor();
+
+      const all = page.getByRole("switch", { name: "Auto-publish all" });
+      assert.equal(await all.evaluate((el) => el.indeterminate), true, "one of four is on");
+      await all.check();
+      await columns.nth(1).getByText(banner(plan, 1, { auto_publish: true })).waitFor();
+      await all.uncheck();
+      await columns.nth(2).getByText(banner(plan, 2)).waitFor();
+      await columns.nth(2).getByRole("switch", { name: "Auto-publish", exact: true }).check();
+      await columns.nth(2).getByText(banner(plan, 2, { auto_publish: true })).waitFor();
+
+      const turnaround = page.getByLabel("Turnaround (hours)");
+      await turnaround.fill("24");
+      await turnaround.blur();
+      await columns.nth(3).getByText(banner(plan, 3, { turnaround_hours: 24 })).waitFor();
+      await turnaround.fill("12");
+      await turnaround.blur();
+      await columns.nth(3).getByText(banner(plan, 3)).waitFor();
+
+      const second = columns.nth(1);
+      const fact = second.locator(".pl-cell[data-kind=bible_fact] h4");
+      const oldFact = await fact.textContent();
+      await second.getByRole("button", { name: "Make a change" }).click();
+      const box = second.getByRole("textbox");
+      assert.equal(await second.getByRole("button", { name: "Regenerate" }).isDisabled(), true, "an empty note can't regenerate");
+      await box.fill("<img src=x onerror=alert(1)> Shorter prayer");
+      await second.getByRole("button", { name: "Regenerate" }).click();
+      await second.getByText("Revision 2").waitFor();
+      await second.getByText("Your note: <img src=x onerror=alert(1)> Shorter prayer").waitFor();
+      assert.equal(await page.locator(".planner img").count(), 0, "a note can't inject markup");
+      assert.notEqual(await fact.textContent(), oldFact);
+
+      await page.getByLabel("What should this week's episodes cover instead?").fill("Advent instead");
+      await page.getByRole("button", { name: "Regenerate the week" }).click();
+      await second.getByText("Revision 3").waitFor();
+
+      await columns.nth(0).getByRole("button", { name: "Publish", exact: true }).click();
+      const published = banner(plan, 0, { published: true });
+      await columns.nth(0).getByText(published).waitFor();
+      await columns.nth(0).getByText("Published, so this episode can't change.").waitFor();
+      assert.equal(await columns.nth(0).getByRole("switch").isDisabled(), true);
+      await page.reload();
+      await columns.nth(0).getByText(published).waitFor();
+
+      const after = await board();
+      assert.equal(after.stats.items, before.stats.items);
+      assert.equal(after.podcasts.length, before.podcasts.length);
+      assert.equal(after.drafts.length, before.drafts.length);
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("on a phone, the planner shows one episode at a time, by tab or swipe", async () => {
+      const { page, context, problems } = await open({ width: 390, height: 844 });
+      await signInOnPage(page);
+      await nav(page, "Podcasts").click();
+      const columns = page.locator(".pl-episode");
+      await columns.first().waitFor();
+      const visible = () => columns.evaluateAll((all) => all.map((c, i) => (c.checkVisibility() ? i : -1)).filter((i) => i >= 0));
+      assert.deepEqual(await visible(), [0]);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.equal(overflow, 0, "nothing scrolls sideways");
+
+      const tabs = page.getByRole("group", { name: "Choose an episode" }).getByRole("button");
+      assert.equal(await tabs.count(), 4);
+      await tabs.nth(2).click();
+      assert.deepEqual(await visible(), [2]);
+      assert.equal(await tabs.nth(2).getAttribute("aria-pressed"), "true");
+      assert.ok((await tabs.nth(2).boundingBox()).height >= 44);
+
+      const swipe = (fromX, toX, fromY = 400, toY = 400) => page.locator(".pl-columns").evaluate((el, [x1, x2, y1, y2]) => {
+        const touch = (x, y) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+        el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [touch(x1, y1)], changedTouches: [touch(x1, y1)] }));
+        el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [touch(x2, y2)] }));
+      }, [fromX, toX, fromY, toY]);
+      await swipe(300, 100);
+      await page.waitForFunction(() => document.querySelectorAll(".pl-episode")[3].checkVisibility());
+      await swipe(300, 100);
+      assert.deepEqual(await visible(), [3], "the last episode stops the swipe");
+      await swipe(100, 300);
+      await page.waitForFunction(() => document.querySelectorAll(".pl-episode")[2].checkVisibility());
+      await swipe(200, 150, 100, 500);
+      assert.deepEqual(await visible(), [2], "scrolling down isn't a swipe");
+      await page.screenshot({ path: `${OUT}phone-planner.png`, fullPage: true });
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
     test("the bundle holds nothing secret and no server code", () => {
       const dist = new URL("../web/dist/assets/", import.meta.url);
       for (const file of readdirSync(dist).filter((f) => /\.(js|css)$/.test(f))) {
@@ -564,6 +720,17 @@ describe("with Supabase secrets", () => {
     const [row] = await rows("select title, status from twohats.items where id = $1", [SEEDED_DRAFT]);
     assert.equal(row.status, "draft");
     assert.notEqual(row.title, "Taken");
+  });
+
+  test("the sample planner reaches the demo church only, never a real church", async () => {
+    const { who: sam } = await signInAs(SAM_USER);
+    assert.equal((await (await sam.get("/api/planner")).json()).planner.episodes.length, 4);
+    const { who: lee } = await signInAs(OTHER_USER);
+    assert.equal((await (await lee.get("/api/planner")).json()).planner, null);
+    assert.equal((await lee.post("/api/planner", { action: "set_auto_all", on: true })).status, 404);
+    assert.equal((await lee.post("/api/planner", { action: "set_auto_all", on: true, church_id: DEMO_CHURCH })).status, 404);
+    const { planner } = await (await sam.get("/api/planner")).json();
+    assert.ok(planner.episodes.some((e) => !e.auto_publish), "the refused calls changed nothing");
   });
 
   test("a church_id in the request can't move a leader into another church", async () => {

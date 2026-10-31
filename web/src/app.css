@@ -316,6 +316,212 @@ button.wide {
   background: #fff;
 }
 
+/* The podcast planner: rows line up across the four columns through a shared grid */
+.page.wide {
+  max-width: none;
+}
+
+.planner {
+  margin-bottom: 16px;
+}
+
+.planner h2 {
+  margin: 0;
+  font-family: var(--th-serif);
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.planner h4 {
+  margin: 0;
+  font-family: var(--th-serif);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.pl-week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 32px;
+  margin-bottom: 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--th-rule);
+}
+
+.pl-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+.pl-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--th-text-2);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pl-switch input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--th-teal);
+}
+
+.pl-turnaround {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.pl-turnaround > span {
+  margin: 0;
+}
+
+.pl-turnaround input {
+  width: 76px;
+}
+
+.pl-tabs {
+  display: none;
+}
+
+.pl-columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(250px, 1fr));
+  gap: 0 16px;
+  overflow-x: auto;
+}
+
+.pl-episode {
+  display: grid;
+  grid-row: span 8;
+  grid-template-rows: subgrid;
+  border: 1px solid var(--th-rule);
+  border-radius: var(--th-radius);
+  background: var(--th-surface);
+}
+
+.pl-cell {
+  min-width: 0;
+  padding: 14px 16px;
+  border-top: 1px solid var(--th-rule);
+}
+
+.pl-head {
+  border-top: 0;
+}
+
+.pl-head .eyebrow {
+  margin-bottom: 4px;
+}
+
+.pl-head .meta {
+  margin: 6px 0 2px;
+}
+
+.pl-status {
+  margin-top: 0;
+}
+
+.pl-banner {
+  margin: 4px 0 12px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: var(--th-highlight);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pl-banner.auto,
+.pl-banner.published {
+  background: var(--th-tint);
+  color: var(--th-teal);
+}
+
+.pl-banner.late {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--th-rust);
+  color: var(--th-rust);
+}
+
+.pl-note {
+  overflow-wrap: anywhere;
+}
+
+.pl-cell-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.pl-row-label {
+  color: var(--th-teal);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+
+.pl-script {
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+.pl-script summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--th-teal);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.pl-script p {
+  margin-top: 8px;
+  color: var(--th-text-2);
+}
+
+.pl-change .actions {
+  margin-top: 10px;
+}
+
+.pl-change .field:first-child {
+  margin-top: 0;
+}
+
+.pl-fresh {
+  margin-top: 24px;
+  padding: 22px 24px;
+  border: 1px solid var(--th-rule);
+  border-radius: var(--th-radius);
+  background: var(--th-surface);
+}
+
+.pl-recent {
+  margin-top: 40px !important;
+}
+
 .skeleton {
   border-radius: 4px;
   background: var(--th-rule);
@@ -412,6 +618,54 @@ button.wide {
   .episode,
   .pathway-card,
   .person {
+    padding: 18px;
+  }
+
+  .pl-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    gap: 4px;
+    margin-bottom: 12px;
+    padding: 6px 0;
+    background: var(--th-paper);
+  }
+
+  .pl-tabs button {
+    flex: 1 1 0;
+    min-height: 44px;
+    border: 1px solid var(--th-rule);
+    border-radius: var(--th-radius);
+    background: transparent;
+    color: var(--th-text-2);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .pl-tabs button.active {
+    border-color: var(--th-teal);
+    background: var(--th-teal);
+    color: var(--th-on-teal);
+  }
+
+  .pl-columns {
+    display: block;
+    overflow: visible;
+    touch-action: pan-y;
+  }
+
+  .pl-episode {
+    display: none;
+  }
+
+  .pl-episode.active {
+    display: block;
+  }
+
+  .pl-fresh {
     padding: 18px;
   }
 }

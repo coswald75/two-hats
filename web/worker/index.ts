@@ -20,8 +20,9 @@ import {
 } from "@two-hats/shared/identity";
 import { MockChurchStore as BaseMockStore } from "@two-hats/shared/mock-store";
 import { operations } from "@two-hats/shared/operations";
-import { audienceSchema, draftEditsSchema } from "@two-hats/shared/schemas";
-import { seedBoardDemo, seedFor } from "@two-hats/shared/seed";
+import { applyPlannerAction, currentPlanner, plannerView, type PlannerAction, type PlannerState, type PlannerStore } from "@two-hats/shared/planner";
+import { audienceSchema, draftEditsSchema, plannerActionSchema } from "@two-hats/shared/schemas";
+import { DEMO_CHURCH_ID, seedBoardDemo, seedFor } from "@two-hats/shared/seed";
 import { supabaseConfigured } from "@two-hats/shared/supabase";
 import { SupabaseStore } from "@two-hats/shared/supabase-store";
 import type { BoardData, Store } from "@two-hats/shared/types";
@@ -29,9 +30,25 @@ import { z } from "zod";
 import { endSession, readSession, startSession } from "./session";
 
 /** The demo church here also has episodes and the Pathway. */
-export class MockChurchStore extends BaseMockStore {
+export class MockChurchStore extends BaseMockStore implements PlannerStore {
   protected override seed(churchId: string) {
     return seedFor(churchId, Date.now(), seedBoardDemo);
+  }
+
+  private async currentPlan(churchId: string, now: number) {
+    return currentPlanner(await this.ctx.storage.get<PlannerState>("planner"), now, await this.timezone(churchId));
+  }
+
+  async planner(churchId: string) {
+    const now = Date.now();
+    return plannerView(await this.currentPlan(churchId, now), now);
+  }
+
+  async changePlanner(churchId: string, action: PlannerAction) {
+    const now = Date.now();
+    const plan = applyPlannerAction(await this.currentPlan(churchId, now), action);
+    await this.ctx.storage.put("planner", plan);
+    return plannerView(plan, now);
   }
 }
 
@@ -178,6 +195,17 @@ async function route(request: Request, env: Env) {
     const weekOf = z.iso.date().optional().safeParse(url.searchParams.get("week_of") ?? undefined);
     if (!weekOf.success) throw new Refusal(400, "That week wasn't valid.");
     return json(await boardOf(actions, weekOf.data));
+  }
+
+  if (pathname === "/api/planner" && (request.method === "GET" || isPost)) {
+    const change = isPost ? await bodyOf(request, plannerActionSchema) : null;
+    // Sample data for the demo church only, even with Supabase connected: a real church sees no made-up plan.
+    if (props.church_id !== DEMO_CHURCH_ID) {
+      if (change) throw new Refusal(404, "The podcast planner isn't set up for this church yet.");
+      return json({ planner: null });
+    }
+    const store = env.MOCK_STORE.get(env.MOCK_STORE.idFromName(props.church_id)) as unknown as PlannerStore;
+    return json({ planner: await (change ? store.changePlanner(props.church_id, change) : store.planner(props.church_id)) });
   }
 
   const draft = isPost ? pathname.match(DRAFT_ROUTE) : null;

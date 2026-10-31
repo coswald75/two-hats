@@ -4,6 +4,7 @@ import { TabView, type DraftActions, type Tab } from "@two-hats/shared/ui/views"
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { api, ApiError, type Session } from "./api";
+import { Planner } from "./Planner";
 import { SignIn } from "./SignIn";
 
 const POLL_MS = 15_000;
@@ -16,7 +17,7 @@ const PAGES: { tab: Tab; path: string; label: string; intro: string; icon: Compo
   { tab: "week", path: "/this-week", label: "This Week", intro: "What's gone out to the men, and who has done it.", icon: icon(<><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></>) },
   { tab: "team", path: "/team", label: "Team", intro: "Each man at a glance, and who may need a call.", icon: icon(<><circle cx="9" cy="8" r="3.5" /><path d="M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.900 6 5.500M16 5a3.500 3.500 0 0 1 0 6.500M18 15c1.600.8 2.600 2.500 3 5" /></>) },
   { tab: "drafts", path: "/drafts", label: "Drafts", intro: "Nothing reaches the men until you approve it here.", icon: icon(<><path d="M5 20l1-4L16.500 5.500a2 2 0 0 1 3 3L9 19z" /><path d="M14.500 7.500l3 3" /></>) },
-  { tab: "podcasts", path: "/podcasts", label: "Podcasts", intro: "Episodes for the men to hear on the way to work.", icon: icon(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>) },
+  { tab: "podcasts", path: "/podcasts", label: "Podcasts", intro: "Plan the week's episodes for the men to hear on the way to work.", icon: icon(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>) },
   { tab: "pathway", path: "/pathway", label: "Pathway", intro: "Each man's road toward ordination.", icon: icon(<><path d="M6 21c0-5 12-4 12-9s-8-4-8-8" /><circle cx="10" cy="4" r="1" /><circle cx="6" cy="21" r="1" /></>) },
 ];
 
@@ -168,7 +169,7 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
           <button class="text-link" onClick={signOut}>Sign out</button>
         </div>
       </aside>
-      <main class="page">
+      <main class={page.tab === "podcasts" ? "page wide" : "page"}>
         <header class="page-head">
           <p class="eyebrow">{board ? (page.tab === "week" ? `Week of ${weekTitle(board)}` : board.church.name) : " "}</p>
           <h1>{page.label}</h1>
@@ -187,6 +188,7 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
         {board && actions && (
           <>
             {page.tab === "week" && <Stats board={board} />}
+            {page.tab === "podcasts" && <Planner onFailure={failed} />}
             <TabView tab={page.tab} board={board} actions={actions} />
           </>
         )}

@@ -1,4 +1,5 @@
 // The browser's calls to the Worker. A 401 means the session is gone, and App goes back to sign-in.
+import type { PlannerAction, PlannerView } from "@two-hats/shared/planner";
 import type { Audience, BoardData, DraftEdits } from "@two-hats/shared/types";
 
 export class ApiError extends Error {
@@ -26,6 +27,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 }
 
 type Changed = { board: BoardData };
+type Planned = { planner: PlannerView | null };
 
 export const api = {
   session: () => call<Session>("/api/session"),
@@ -38,4 +40,6 @@ export const api = {
   discard: (id: string) => call<Changed>(`/api/drafts/${encodeURIComponent(id)}/discard`, {}),
   edit: (id: string, edits: DraftEdits) => call<Changed>(`/api/drafts/${encodeURIComponent(id)}/edit`, edits),
   setAudience: (id: string, audience: Audience) => call<Changed>(`/api/drafts/${encodeURIComponent(id)}/audience`, audience),
+  planner: () => call<Planned>("/api/planner"),
+  changePlanner: (action: PlannerAction) => call<Planned>("/api/planner", action),
 };
