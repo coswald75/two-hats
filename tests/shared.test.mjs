@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { isoToLocalInput, localInputToIso } from "../packages/shared/src/dates.ts";
+import { centralTime, isoToLocalInput, localInputToIso } from "../packages/shared/src/dates.ts";
 import * as memory from "../packages/shared/src/memory.ts";
 import { operations } from "../packages/shared/src/operations.ts";
-import { BIBLE_FACTS } from "../packages/shared/src/planner-content.ts";
-import { applyPlannerAction, currentPlanner, planningWeek, plannerView, publishWindow, seedPlanner } from "../packages/shared/src/planner.ts";
+import { BIBLE_FACTS, PALACE_ROOMS, bibleFactScript, factSegment, needsPalaceRefresher, palaceRoom } from "../packages/shared/src/planner-content.ts";
+import { applyPlannerAction, currentPlanner, overallEpisodeNumber, planningWeek, plannerView, publishWindow, seedPlanner } from "../packages/shared/src/planner.ts";
 import { approvalEditsSchema, draftEditsSchema, newItemShape, plannerActionSchema } from "../packages/shared/src/schemas.ts";
 import { DEMO_CHURCH_ID, DEMO_LEADER_ID, seedBoardDemo, seedDemo, seedFor } from "../packages/shared/src/seed.ts";
 import { buildBoard } from "../packages/shared/src/views.ts";
@@ -229,10 +229,95 @@ test("Our People covers its four topics, one per column; leadership names all fo
   assert.deepEqual(of("leadership").map((s) => s.chips[0]), ["Lever", "Commonplace", "Vesper", "Levered Workout"]);
 });
 
-test("the Bible Facts are a pool of 8, and any section they claim is one of the exam's", () => {
+test("the Bible Facts are a pool of 8, each placed at a spot in a room of the palace", () => {
   assert.equal(BIBLE_FACTS.length, 8);
   assert.equal(new Set(BIBLE_FACTS.map((f) => f.id)).size, 8);
-  for (const fact of BIBLE_FACTS) assert.ok(fact.section === null || /^[A-J]$/.test(fact.section), fact.id);
+  for (const fact of BIBLE_FACTS) {
+    assert.match(fact.section, /^[A-J]$/, fact.id);
+    assert.ok(fact.spot && fact.image, fact.id);
+    assert.equal(palaceRoom(fact.section).section, fact.section);
+  }
+});
+
+test("the palace has one numbered room for each exam section, A to J", () => {
+  assert.deepEqual(PALACE_ROOMS.map((r) => r.section).join(""), "ABCDEFGHIJ");
+  assert.deepEqual(PALACE_ROOMS.map((r) => r.number), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(new Set(PALACE_ROOMS.map((r) => r.name)).size, 10);
+  assert.deepEqual(palaceRoom("C"), { number: 3, section: "C", name: "Kitchen" });
+  assert.throws(() => palaceRoom("Z"), /no room/);
+});
+
+test("a Bible Fact script walks to its room and spot, and its cell shows the room", () => {
+  const fact = BIBLE_FACTS.find((f) => f.section === "C");
+  const script = bibleFactScript(fact, 2);
+  assert.match(script, /^Room 3, the kitchen: on the stove sit two stone tablets/);
+  assert.ok(script.includes(fact.question) && script.includes(fact.answer));
+  assert.deepEqual(factSegment(fact, 2).chips, ["Room 3 · Kitchen"]);
+});
+
+test("the refresher rule: episode 1 and every 10th, by overall number", () => {
+  const due = Array.from({ length: 41 }, (_, i) => i).filter(needsPalaceRefresher);
+  assert.deepEqual(due, [1, 10, 20, 30, 40]);
+  assert.equal(needsPalaceRefresher(-10), false);
+});
+
+test("the refresher opens the script and adds a chip only when it's due", () => {
+  const fact = BIBLE_FACTS[2];
+  for (const number of [1, 10, 20, 30]) {
+    const segment = factSegment(fact, number);
+    assert.match(segment.script, /^First, a quick word on the memory palace, also called the method of loci\./, `episode ${number}`);
+    assert.match(segment.script, /\n\nRoom 3, the kitchen:/);
+    assert.deepEqual(segment.chips, ["Room 3 · Kitchen", "Palace refresher"]);
+  }
+  for (const number of [2, 9, 11, 21]) {
+    const segment = factSegment(fact, number);
+    assert.ok(!/memory palace/.test(segment.script), `episode ${number}`);
+    assert.deepEqual(segment.chips, ["Room 3 · Kitchen"]);
+  }
+});
+
+test("episodes number across the series, so the refresher lands by overall number", () => {
+  const refreshed = (plan) => plan.episodes.filter((e) => e.segments.find((s) => s.kind === "bible_fact").chips.includes("Palace refresher")).map((e) => e.number);
+  const firstWeek = seedPlanner(SATURDAY, CHICAGO);
+  assert.deepEqual(firstWeek.episodes.map((e) => e.number), [1, 2, 3, 4]);
+  assert.deepEqual(refreshed(firstWeek), [1]);
+  const thirdWeek = seedPlanner(Date.parse("2026-11-14T18:00:00.000Z"), CHICAGO);
+  assert.equal(thirdWeek.week_of, "2026-11-16");
+  assert.deepEqual(thirdWeek.episodes.map((e) => e.number), [9, 10, 11, 12]);
+  assert.deepEqual(refreshed(thirdWeek), [10]);
+  assert.equal(overallEpisodeNumber("2026-11-09", 0), 5);
+  assert.equal(overallEpisodeNumber("2026-10-26", 0), 1, "before the series starts");
+  // Across the March clock change the weeks still count whole.
+  assert.equal(overallEpisodeNumber("2027-03-15", 0), 19 * 4 + 1);
+});
+
+test("regenerating keeps the refresher with the episode, not the fact", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  applyPlannerAction(plan, { action: "fresh_week", note: "Advent instead" });
+  const facts = plan.episodes.map((e) => e.segments.find((s) => s.kind === "bible_fact"));
+  assert.match(facts[0].script, /^First, a quick word on the memory palace/);
+  assert.ok(facts[0].chips.includes("Palace refresher"));
+  assert.ok(facts.slice(1).every((f) => !f.chips.includes("Palace refresher") && /^Room \d+, the /.test(f.script)));
+});
+
+test("Central time reads the same whatever the daylight-saving season", () => {
+  assert.equal(centralTime("2026-10-31T21:12:00.000Z"), "Oct 31, 4:12 PM CT");
+  assert.equal(centralTime("2026-11-02T22:12:00.000Z"), "Nov 2, 4:12 PM CT");
+  assert.equal(centralTime("2026-11-02T06:05:00.000Z"), "Nov 2, 12:05 AM CT");
+});
+
+test("tools accessed come back most recent first, per man, and only for the demo", () => {
+  const db = seedBoardDemo();
+  db.tool_uses.push({ person_id: "nobody", tool: "Bible Exam", at: new Date().toISOString() });
+  const { team } = buildBoard(db);
+  const dave = team.find((p) => p.name === "Dave Turner");
+  assert.equal(dave.tools_accessed.length, 5);
+  assert.deepEqual(Object.keys(dave.tools_accessed[0]), ["tool", "at"]);
+  const times = dave.tools_accessed.map((u) => u.at);
+  assert.deepEqual(times, [...times].sort().reverse());
+  assert.equal(buildBoard(seedDemo()).team[0].tools_accessed.length, 0, "the MCP demo has none");
+  const mike = team.find((p) => p.name === "Mike Alvarez");
+  assert.ok(Date.now() - Date.parse(mike.tools_accessed[0].at) >= 9 * 86_400_000, "still fits his quiet signal");
 });
 
 test("planner sources stay clear of the excluded author, real addresses and links", () => {

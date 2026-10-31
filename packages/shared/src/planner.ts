@@ -98,6 +98,15 @@ export function planningWeek(now: number, timezone: string) {
   return addDays(today, (8 - weekday) % 7 || 7);
 }
 
+/** A placeholder for the Monday the series begins: its first episode is overall episode 1. */
+export const SERIES_START = "2026-11-02";
+
+/** An episode's number across the whole series, counting four a week from SERIES_START. */
+export function overallEpisodeNumber(weekOf: string, index: number) {
+  const weeks = Math.max(0, Math.round((Date.parse(`${weekOf}T12:00:00Z`) - Date.parse(`${SERIES_START}T12:00:00Z`)) / (7 * 86_400_000)));
+  return weeks * PLANNED_EPISODES.length + index + 1;
+}
+
 export function seedPlanner(now: number, timezone: string): PlannerState {
   const week_of = planningWeek(now, timezone);
   return {
@@ -109,14 +118,14 @@ export function seedPlanner(now: number, timezone: string): PlannerState {
     week_notes: [],
     episodes: PLANNED_EPISODES.map((planned, index) => ({
       id: `episode-${index + 1}`,
-      number: index + 1,
+      number: overallEpisodeNumber(week_of, index),
       title: planned.title,
       air_at: localInputToIso(`${addDays(week_of, planned.day_offset)}T${planned.air_time}`, timezone),
       status: "draft",
       auto_publish: planned.auto_publish,
       revision: 1,
       notes: [],
-      segments: planned.segments.map((s) => (s === "bible_fact" ? factSegment(BIBLE_FACTS[index % BIBLE_FACTS.length]!) : s)),
+      segments: planned.segments.map((s) => (s === "bible_fact" ? factSegment(BIBLE_FACTS[index % BIBLE_FACTS.length]!, overallEpisodeNumber(week_of, index)) : s)),
     })),
   };
 }
@@ -159,7 +168,7 @@ function stillOpen(episode: PlannerEpisode) {
 function regenerate(state: PlannerState, episode: PlannerEpisode) {
   const fact = BIBLE_FACTS[state.next_fact % BIBLE_FACTS.length]!;
   state.next_fact = (state.next_fact + 1) % BIBLE_FACTS.length;
-  episode.segments = episode.segments.map((s) => (s.kind === "bible_fact" ? factSegment(fact) : s));
+  episode.segments = episode.segments.map((s) => (s.kind === "bible_fact" ? factSegment(fact, episode.number) : s));
   episode.revision += 1;
 }
 

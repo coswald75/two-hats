@@ -46,6 +46,13 @@ export interface ChurchData {
   events: ItemEvent[];
   /** Absent from rows saved before the Pathway tab, and from the Supabase store for now. */
   pathway?: PathwayRecord[];
+  /** Absent from rows saved before the Tools accessed list, and from the Supabase store for now. */
+  tool_uses?: ToolUse[];
+}
+export interface ToolUse {
+  person_id: string;
+  tool: string;
+  at: string;
 }
 
 const DAY = 86_400_000;
@@ -152,6 +159,10 @@ export function buildBoard(db: ChurchData, weekOf?: string): BoardData {
         initials: initialsOf(person),
         teams: db.teams.filter((t) => t.person_ids.includes(person.id)).map((t) => t.name),
         last_active: lastActive,
+        tools_accessed: (db.tool_uses ?? [])
+          .filter((u) => u.person_id === person.id)
+          .sort((a, b) => b.at.localeCompare(a.at))
+          .map(({ tool, at }) => ({ tool, at })),
         open_items: mine.filter((r) => !r.done).length,
         done_this_week: mine.filter((r) => r.done).length,
         signal: quietDays !== null && quietDays >= QUIET_AFTER_DAYS ? `quiet ${quietDays} days` : null,

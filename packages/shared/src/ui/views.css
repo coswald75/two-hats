@@ -156,6 +156,34 @@
   border-radius: var(--th-radius);
 }
 
+.tools {
+  margin-top: 10px;
+}
+
+.tool-list {
+  margin: 2px 0 0;
+  padding: 0;
+  color: var(--th-text-2);
+  font-size: var(--font-text-sm-size, 14px);
+  list-style: none;
+}
+
+.tools-more summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--th-teal);
+  font-size: var(--font-text-sm-size, 14px);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.tools-more .tool-list {
+  margin-top: 0;
+}
+
 .stack {
   display: flex;
   flex-direction: column;

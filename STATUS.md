@@ -5,7 +5,7 @@ Written Sat Oct 31, 2026 (CT). The work is on branch `podcast-planner`, off `web
 
 **This isn't finished against the approved mockup.** This session wasn't allowed to read `/tmp/th-mock/`, so I never saw the mockup or the Bible exam bank. I built from the written spec instead:
 - **The layout may differ from the mockup.** It still needs comparing against it.
-- **The 8 Bible Facts are my own stand-ins, not from the exam bank.** Each shows "Exam section not mapped" rather than a made-up section. To replace them, fill in `BIBLE_FACTS` in `packages/shared/src/planner-content.ts`.
+- **The 8 Bible Facts are my own stand-ins, not from the exam bank,** and so are the sections that place them in rooms. To replace them, fill in `BIBLE_FACTS` in `packages/shared/src/planner-content.ts`.
 
 To finish both, restart Claude Code with `claude --add-dir /tmp/th-mock`, or copy the files somewhere this session can read them.
 
@@ -20,6 +20,9 @@ Run `pnpm dev:web` and sign in as described under "Web board" below, then open P
 - **Changes:** "Make a change" opens a textarea in each column, and there's a "Fresh content for the week" box at the bottom.
 - **On a phone:** one episode at a time, by tabs or swipe.
 - **The deadline:** `publishWindow` in `packages/shared/src/planner.ts` is a pure, unit-tested function.
+- **The memory palace:** each exam section, A to J, is a room, such as Room 3, the Kitchen. Each Bible Fact sits at a spot in its room, the script walks there, and the cell shows a chip like "Room 3 · Kitchen". The layout is a placeholder in `PALACE_ROOMS`.
+- **The palace refresher:** on episode 1 and every 10th episode, the Bible Fact script opens with a short reminder of the method and why we use it, and the cell shows a "Palace refresher" chip. The rule is `needsPalaceRefresher`, used by `bibleFactScript`.
+- **Team tab:** "Tools accessed" replaces the "Active today" labels. It lists each tool with its date and time in Central time, most recent first, showing 3 with an expander for the rest. The tool names and times are sample data.
 - **The older player cards** stay under the plan.
 
 ## What's only a stub
@@ -30,13 +33,16 @@ Run `pnpm dev:web` and sign in as described under "Web board" below, then open P
 
 ## Choices I made
 - **Air times:** Mon to Thu at 6:00 AM church time, in `PLANNED_EPISODES`.
+- **Overall episode numbers:** counted at 4 a week from a placeholder start, `SERIES_START` (Mon Nov 2, 2026), so the column headers now show the series number. That puts the second refresher on the Tuesday of the week of Nov 16.
+- **Tools accessed outside the web demo:** Supabase has no table for this, and the Claude card's mock has no sample uses, so both show "None recorded yet" rather than made-up history. The "quiet 9 days" signal stays, and still comes from item events rather than tool use.
+- **Older saved samples:** a local server you've already changed things on keeps its saved data, so stop it and delete `web/.wrangler` to see the rooms and tools.
 - **Which week:** always the Monday after today. Saved changes last for that week, then a new sample replaces them.
 - **A banner the spec didn't ask for:** past the deadline, a draft reads "Past the … publish time · may not be ready …" in rust, because "Publish by" a time already gone would be wrong. A published episode reads "Published · ready …".
 - **Demo church only:** another church gets no plan and no made-up people, even with Supabase connected.
 - **Theology citations:** Pink's chapter numbers are from memory, and Charnock is cited by book title only. Editions may number differently, so check them before real scripts are written. The text is my placeholder summary, not quotation.
 
 ## Checked
-All 162 tests pass, with each suite run separately on the final code: 18 RLS, 31 shared, 33 mock board, 32 Supabase and 48 web. All three packages typecheck. I looked at the desk and phone screenshots in `tests/out/web/`. Phone layout was checked at phone size in Chromium, with synthetic touch events for the swipe. **Not tested:** Safari or a real iPhone.
+All 171 tests pass, with each suite run separately on the final code: 18 RLS, 39 shared, 33 mock board, 32 Supabase and 49 web. All three packages typecheck. I looked at the desk and phone screenshots in `tests/out/web/`. Phone layout was checked at phone size in Chromium, with synthetic touch events for the swipe. **Not tested:** Safari or a real iPhone.
 
 # Web board
 Written Fri Oct 30, 2026 (CT). The work is on branch `web-board`, off `milestone-3`, and isn't merged. Nothing was deployed, no DNS or secret was changed, and nothing touched the Supabase project.

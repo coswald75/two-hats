@@ -57,12 +57,19 @@ export interface ItemView {
   progress: PersonProgress[];
 }
 
+export interface ToolAccess {
+  tool: string;
+  at: string;
+}
+
 export interface TeamMemberView {
   person_id: string;
   name: string;
   initials: string;
   teams: string[];
   last_active: string | null;
+  /** Most recent first. Sample data only for now: there's no table behind it yet. */
+  tools_accessed: ToolAccess[];
   open_items: number;
   done_this_week: number;
   /** A gentle prompt such as "quiet 9 days": a suggestion, not a judgment. */

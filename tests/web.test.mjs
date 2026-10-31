@@ -6,7 +6,9 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { chromium } from "playwright";
+import { needsPalaceRefresher } from "../packages/shared/src/planner-content.ts";
 import { publishWindow } from "../packages/shared/src/planner.ts";
+import { centralTime } from "../packages/shared/src/dates.ts";
 import { startFakeSupabase } from "./fake-supabase.mjs";
 import { startWorker, stopWorkers } from "./helpers.mjs";
 
@@ -450,6 +452,35 @@ describe("on mock data", () => {
       await context.close();
     });
 
+    test("the Team tab lists tools accessed in Central time, three at a time, with no vague labels", async () => {
+      const { page, context, problems } = await open();
+      await signInOnPage(page);
+      await nav(page, "Team").click();
+      const dave = page.locator(".person", { hasText: "Dave Turner" });
+      await dave.getByText("Tools accessed").waitFor();
+      assert.equal(await page.getByText(/Active (today|yesterday|\d+ days ago)|No activity yet/).count(), 0);
+
+      const { team } = await board();
+      const uses = team.find((p) => p.name === "Dave Turner").tools_accessed;
+      const line = (use) => `${use.tool} · ${centralTime(use.at)}`;
+      assert.match(line(uses[0]), /^.+ · [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M CT$/);
+      assert.deepEqual(await dave.locator(".tools > .tool-list li").allTextContents(), uses.slice(0, 3).map(line));
+
+      const hidden = dave.locator(".tools-more .tool-list li");
+      assert.equal(await hidden.first().isVisible(), false, "the rest start closed");
+      await dave.getByText("2 more").click();
+      await hidden.first().waitFor();
+      assert.deepEqual(await hidden.allTextContents(), uses.slice(3).map(line));
+
+      const ben = page.locator(".person", { hasText: "Ben Okafor" });
+      assert.equal(await ben.locator(".tools > .tool-list li").count(), 3);
+      assert.equal(await ben.locator(".tools-more").count(), 0, "exactly three needs no expander");
+      assert.equal(await page.locator(".person", { hasText: "Mike Alvarez" }).getByText("quiet 9 days").count(), 1);
+      await page.screenshot({ path: `${OUT}team-tools.png`, fullPage: true });
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
     test("the planner shows four aligned columns, scripts, minutes, toggles and banners", async () => {
       const { page, context, problems } = await open({ width: 1600, height: 1000 });
       await signInOnPage(page);
@@ -479,6 +510,18 @@ describe("on mock data", () => {
       const theology = first.locator(".pl-cell[data-kind=theology]");
       assert.equal(await theology.getByText(/modern-English version/).isVisible(), false, "the script starts closed");
       await theology.getByText("~6 min").waitFor();
+
+      // The plan moves on with real time, so the refresher's place comes from each episode's number.
+      for (const [index, episode] of plan.episodes.entries()) {
+        const fact = columns.nth(index).locator(".pl-cell[data-kind=bible_fact]");
+        const segment = episode.segments.find((s) => s.kind === "bible_fact");
+        await fact.getByText(/^Room \d+ · /).waitFor();
+        assert.equal(await fact.getByText("Palace refresher").count(), needsPalaceRefresher(episode.number) ? 1 : 0, `episode ${episode.number}`);
+        assert.equal(/memory palace/.test(segment.script), needsPalaceRefresher(episode.number));
+        await fact.getByText("View script").click();
+        await fact.getByText(/^Room \d+, the /).waitFor();
+      }
+
       await theology.getByText("View script").click();
       await theology.getByText(/modern-English version/).waitFor();
       await page.screenshot({ path: `${OUT}planner.png`, fullPage: true });

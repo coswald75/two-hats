@@ -13,34 +13,78 @@ export interface PlannedSegment {
   script: string;
 }
 
+export interface PalaceRoom {
+  number: number;
+  /** The Bible exam section this room holds, A to J. */
+  section: string;
+  name: string;
+}
+
+/** A placeholder memory palace: one room per exam section, walked in order. */
+export const PALACE_ROOMS: PalaceRoom[] = ["Front Porch", "Entry Hall", "Kitchen", "Dining Room", "Living Room", "Study", "Stairway", "Bedroom", "Attic", "Garden"].map((name, index) => ({
+  number: index + 1,
+  section: "ABCDEFGHIJ"[index]!,
+  name,
+}));
+
 export interface BibleFact {
   id: string;
-  /** The exam bank's section, A to J. Null until the fact is drawn from the bank itself. */
-  section: string | null;
+  /** Stand-ins: these facts aren't from the exam bank, so their sections only place them in a room. */
+  section: string;
+  /** Where in the room the fact sits, and the picture that holds it there. */
+  spot: string;
+  image: string;
   question: string;
   answer: string;
 }
 
-/** Stand-ins until these are seeded from the Bible exam bank, so none of them claims a section yet. */
+/** Stand-ins until these are seeded from the Bible exam bank. */
 export const BIBLE_FACTS: BibleFact[] = [
-  { id: "fact-1", section: null, question: "How many books are in the Bible?", answer: "Sixty-six: thirty-nine in the Old Testament and twenty-seven in the New." },
-  { id: "fact-2", section: null, question: "What are the first five books of the Bible called?", answer: "The Pentateuch: Genesis, Exodus, Leviticus, Numbers and Deuteronomy." },
-  { id: "fact-3", section: null, question: "Where did God give the Ten Commandments?", answer: "At Mount Sinai, as Exodus 19 and 20 record." },
-  { id: "fact-4", section: null, question: "Who led Israel across the Jordan into Canaan?", answer: "Joshua, after the death of Moses." },
-  { id: "fact-5", section: null, question: "Which prophet named Bethlehem as the Messiah's birthplace?", answer: "Micah, in Micah 5:2." },
-  { id: "fact-6", section: null, question: "What are the four Gospels?", answer: "Matthew, Mark, Luke and John." },
-  { id: "fact-7", section: null, question: "Who wrote the letter to the Romans?", answer: "Paul, with Tertius writing it down, as Romans 16:22 notes." },
-  { id: "fact-8", section: null, question: "What is the last book of the Bible?", answer: "Revelation, given to John on the island of Patmos." },
+  { id: "fact-1", section: "A", spot: "on the welcome mat", image: "lie sixty-six books, thirty-nine stacked on the left and twenty-seven on the right", question: "How many books are in the Bible?", answer: "Sixty-six: thirty-nine in the Old Testament and twenty-seven in the New." },
+  { id: "fact-2", section: "B", spot: "on the coat rack", image: "hang five long scrolls, one for each book of the Pentateuch", question: "What are the first five books of the Bible called?", answer: "The Pentateuch: Genesis, Exodus, Leviticus, Numbers and Deuteronomy." },
+  { id: "fact-3", section: "C", spot: "on the stove", image: "sit two stone tablets, still smoking from Mount Sinai", question: "Where did God give the Ten Commandments?", answer: "At Mount Sinai, as Exodus 19 and 20 record." },
+  { id: "fact-4", section: "D", spot: "on the table", image: "stands Joshua in wet boots, fresh from crossing the Jordan", question: "Who led Israel across the Jordan into Canaan?", answer: "Joshua, after the death of Moses." },
+  { id: "fact-5", section: "E", spot: "on the mantel", image: "sits a small model of Bethlehem with Micah's name carved into it", question: "Which prophet named Bethlehem as the Messiah's birthplace?", answer: "Micah, in Micah 5:2." },
+  { id: "fact-6", section: "F", spot: "on the desk", image: "lie four open books: Matthew, Mark, Luke and John", question: "What are the four Gospels?", answer: "Matthew, Mark, Luke and John." },
+  { id: "fact-7", section: "G", spot: "on the top step", image: "sits Paul, dictating a letter to Rome while Tertius writes it down", question: "Who wrote the letter to the Romans?", answer: "Paul, with Tertius writing it down, as Romans 16:22 notes." },
+  { id: "fact-8", section: "H", spot: "on the nightstand", image: "rests a scroll marked Revelation, with sand from Patmos still on it", question: "What is the last book of the Bible?", answer: "Revelation, given to John on the island of Patmos." },
 ];
 
-export function factSegment(fact: BibleFact): PlannedSegment {
+export const PALACE_REFRESHER_CHIP = "Palace refresher";
+
+const PALACE_REFRESHER = "First, a quick word on the memory palace, also called the method of loci. You picture a building you know well and place each fact at a particular spot in it. To recall a fact, you walk back through the rooms in your mind. We use it because a place is easier to hold onto than a list, and it turns the Bible exam's ten sections into ten rooms you can walk on any drive.";
+
+/** Episode 1 and every 10th episode after it, by overall episode number, remind listeners what the palace is. */
+export function needsPalaceRefresher(episodeNumber: number) {
+  return episodeNumber === 1 || (episodeNumber > 0 && episodeNumber % 10 === 0);
+}
+
+export function palaceRoom(section: string) {
+  const room = PALACE_ROOMS.find((r) => r.section === section);
+  if (!room) throw new Error(`The memory palace has no room for section ${section}.`);
+  return room;
+}
+
+/** The spoken Bible Fact: the refresher when it's due, then the walk to the fact's spot in its room. */
+export function bibleFactScript(fact: BibleFact, episodeNumber: number) {
+  const room = palaceRoom(fact.section);
+  const walk = [
+    `Room ${room.number}, the ${room.name.toLowerCase()}: ${fact.spot} ${fact.image}.`,
+    `That picture answers today's question. ${fact.question} ${fact.answer}`,
+    "Walk back to that spot once more on the drive, then visit it again tomorrow.",
+  ];
+  return [...(needsPalaceRefresher(episodeNumber) ? [PALACE_REFRESHER] : []), ...walk].join("\n\n");
+}
+
+export function factSegment(fact: BibleFact, episodeNumber: number): PlannedSegment {
+  const room = palaceRoom(fact.section);
   return {
     kind: "bible_fact",
     label: "Bible Fact",
     title: fact.question,
-    chips: [fact.section ? `Exam section ${fact.section}` : "Exam section not mapped"],
+    chips: [`Room ${room.number} · ${room.name}`, ...(needsPalaceRefresher(episodeNumber) ? [PALACE_REFRESHER_CHIP] : [])],
     minutes: 2,
-    script: `Here's today's Bible fact, the kind of thing every man preparing for the exam should have at hand.\n\n${fact.question}\n\n${fact.answer}\n\nSay it out loud once on the drive. Then say it again tomorrow.`,
+    script: bibleFactScript(fact, episodeNumber),
   };
 }
 

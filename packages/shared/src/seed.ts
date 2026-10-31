@@ -188,6 +188,20 @@ export function seedBoardDemo(now = Date.now()): MockDb {
     { person_id: TOM, stage: "Study", bible_exam_score: null, next_assignment: "Finish the Pentateuch reading plan" },
     { person_id: MIKE, stage: "Inquiry", bible_exam_score: null, next_assignment: "Meet with Pastor Sam about the calling" },
   ];
+  // Mike's stays older than his "quiet 9 days" signal, and Tom has room to show a short list.
+  db.tool_uses = [
+    { person_id: DAVE, tool: "Bible Exam", at: at(-3) },
+    { person_id: DAVE, tool: "Podcasts", at: at(-7) },
+    { person_id: DAVE, tool: "This Week", at: at(-19) },
+    { person_id: DAVE, tool: "Pathway", at: at(-52) },
+    { person_id: DAVE, tool: "Bible Exam", at: at(-76) },
+    { person_id: MIKE, tool: "This Week", at: at(-24 * 9 - 2) },
+    { person_id: BEN, tool: "This Week", at: at(-5) },
+    { person_id: BEN, tool: "Pathway", at: at(-30) },
+    { person_id: BEN, tool: "Bible Exam", at: at(-54) },
+    { person_id: TOM, tool: "This Week", at: at(-8) },
+    { person_id: TOM, tool: "Podcasts", at: at(-41) },
+  ];
   return db;
 }
 

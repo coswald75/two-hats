@@ -9,6 +9,13 @@ function wallClock(instant: number, timezone: string) {
   return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}:${part("second")}`;
 }
 
+/** An instant in Central time, whatever the church's or browser's timezone: "Oct 31, 4:12 PM CT". */
+export function centralTime(iso: string) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hourCycle: "h12" }).formatToParts(new Date(iso));
+  const part = (type: string) => parts.find((p) => p.type === type)!.value;
+  return `${part("month")} ${part("day")}, ${part("hour")}:${part("minute")} ${part("dayPeriod")} CT`;
+}
+
 /** The value for a date-time field: "2026-11-02T08:00". */
 export function isoToLocalInput(iso: string, timezone: string) {
   return wallClock(Date.parse(iso), timezone).slice(0, 16);

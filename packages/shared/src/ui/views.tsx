@@ -2,8 +2,8 @@
 // both render these: each passes its own DraftActions and brings its own colors through the --th-*
 // variables in views.css.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { isoToLocalInput, localInputToIso } from "../dates.ts";
-import { PATHWAY_STAGES, type Audience, type BoardData, type DraftEdits, type ItemView, type PathwayView as PathwayRow, type PersonProgress, type TeamMemberView } from "../types.ts";
+import { centralTime, isoToLocalInput, localInputToIso } from "../dates.ts";
+import { PATHWAY_STAGES, type Audience, type BoardData, type DraftEdits, type ItemView, type PathwayView as PathwayRow, type PersonProgress, type TeamMemberView, type ToolAccess } from "../types.ts";
 
 export const TYPE_LABEL: Record<ItemView["type"], string> = {
   assignment: "Assignment",
@@ -19,12 +19,6 @@ export function when(iso: string, timezone: string) {
 
 function onDate(iso: string, timezone: string) {
   return new Intl.DateTimeFormat("en-US", { timeZone: timezone, month: "short", day: "numeric" }).format(new Date(iso));
-}
-
-function daysAgo(iso: string | null) {
-  if (!iso) return "No activity yet";
-  const days = Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
-  return days === 0 ? "Active today" : days === 1 ? "Active yesterday" : `Active ${days} days ago`;
 }
 
 /** The label every item carries: a person approved it, or it's still a draft. */
@@ -224,6 +218,29 @@ export function ThisWeekView({ board }: { board: BoardData }) {
   );
 }
 
+const TOOLS_SHOWN = 3;
+
+function ToolList({ uses }: { uses: ToolAccess[] }) {
+  return <ul class="tool-list">{uses.map((use, i) => <li key={i}>{use.tool} · {centralTime(use.at)}</li>)}</ul>;
+}
+
+function ToolsAccessed({ uses }: { uses: ToolAccess[] }) {
+  const more = uses.slice(TOOLS_SHOWN);
+  return (
+    <div class="tools">
+      <p class="label">Tools accessed</p>
+      {uses.length === 0 && <p class="details">None recorded yet.</p>}
+      <ToolList uses={uses.slice(0, TOOLS_SHOWN)} />
+      {more.length > 0 && (
+        <details class="tools-more">
+          <summary>{more.length} more</summary>
+          <ToolList uses={more} />
+        </details>
+      )}
+    </div>
+  );
+}
+
 function TeamCard({ person }: { person: TeamMemberView }) {
   return (
     <li class="person">
@@ -231,7 +248,8 @@ function TeamCard({ person }: { person: TeamMemberView }) {
       <div>
         <h3>{person.name}</h3>
         <p class="details">{person.teams.join(", ") || "No team"}</p>
-        <p class="details">{daysAgo(person.last_active)} · {person.open_items} open · {person.done_this_week} done this week</p>
+        <p class="details">{person.open_items} open · {person.done_this_week} done this week</p>
+        <ToolsAccessed uses={person.tools_accessed ?? []} />
         {person.signal && <span class="chip">{person.signal}</span>}
       </div>
     </li>
