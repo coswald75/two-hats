@@ -6,7 +6,6 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { chromium } from "playwright";
-import { needsPalaceRefresher } from "../packages/shared/src/planner-content.ts";
 import { publishWindow } from "../packages/shared/src/planner.ts";
 import { centralTime } from "../packages/shared/src/dates.ts";
 import { startFakeSupabase } from "./fake-supabase.mjs";
@@ -20,6 +19,9 @@ const DAVE = "00000000-0000-4000-8000-000000000011";
 const SEEDED_DRAFT = "00000000-0000-4000-8000-000000000032";
 const NO_AUDIENCE_DRAFT = "00000000-0000-4000-8000-000000000033";
 const OTHER_CHURCH = "00000000-0000-4000-8000-0000000000b1";
+// The sample planner's clock in these tests: Sat Oct 31, 2026, noon in Chicago, so Monday's deadline is
+// always ahead and the week can't roll over during a run.
+const PLANNER_NOW = "2026-10-31T17:00:00.000Z";
 
 after(stopWorkers);
 
@@ -56,7 +58,7 @@ describe("on mock data", () => {
   const board = async (who = leader) => (await who.get("/api/board")).json();
 
   before(async () => {
-    base = await startWorker(8801, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: passcode }, "web");
+    base = await startWorker(8801, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: passcode, PLANNER_NOW }, "web");
     leader = await signIn();
   }, { timeout: 120_000 });
 
@@ -129,6 +131,15 @@ describe("on mock data", () => {
       assert.equal(planner.episodes.length, 4);
       assert.equal(planner.turnaround_hours, 12);
       assert.ok(!("church_id" in planner));
+    });
+
+    test("the planner runs on the pinned clock, and a need not flagged shareable never reaches the browser", async () => {
+      const { planner } = await (await leader.get("/api/planner")).json();
+      assert.equal(planner.week_of, "2026-11-02");
+      assert.deepEqual(planner.episodes.map((e) => e.number), [1, 2, 3, 4]);
+      assert.equal(planner.episodes[2].segments.find((s) => s.topic === "Carry the Load").title, "Walt B.: one way to share it");
+      const everything = JSON.stringify(planner);
+      for (const name of ["Greg Novak", "Greg N.", "Paul Dunn", "Paul D."]) assert.ok(!everything.includes(name), name);
     });
 
     test("a bad week is refused, and a good one is honored", async () => {
@@ -224,10 +235,10 @@ describe("on mock data", () => {
 
     const nav = (page, name) => page.getByRole("navigation", { name: "Board" }).getByRole("link", { name });
 
-    // Real time drives the plan, so a banner's words depend on the day: these ask the tested function.
+    // These ask the tested function what a banner should say at the pinned time.
     const planned = async () => (await (await leader.get("/api/planner")).json()).planner;
     const banner = (plan, index, over = {}) =>
-      publishWindow({ air_at: plan.episodes[index].air_at, turnaround_hours: 12, auto_publish: false, published: false, now: Date.now(), timezone: plan.timezone, ...over }).text;
+      publishWindow({ air_at: plan.episodes[index].air_at, turnaround_hours: 12, auto_publish: false, published: false, now: Date.parse(PLANNER_NOW), timezone: plan.timezone, ...over }).text;
 
     test("the sign-in screen is its own, in the Fidelis style", async () => {
       const { page, context, problems } = await open();
@@ -494,7 +505,7 @@ describe("on mock data", () => {
       assert.ok(await page.locator(".episode").count(), "the player cards stay below the plan");
 
       const labels = await page.locator(".pl-labels > div").allTextContents();
-      assert.deepEqual(labels, ["", "Our People", "Prayer", "Bible Fact", "Leadership", "Theology", "Devotionaltied to Theology", "Brotherhood", ""]);
+      assert.deepEqual(labels, ["", "Our People", "Prayer", "Bible Fact", "Leadership", "Theology", "Devotionaltied to Theology", "Brotherhood", "Closing Prayer", ""]);
       const labelBox = await page.locator(".pl-labels").boundingBox();
       assert.ok(labelBox.x + labelBox.width <= (await columns.first().boundingBox()).x + 1, "the labels sit left of the first episode");
       const overflowing = await page.locator(".pl-labels > div").evaluateAll((cells) => cells.filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent));
@@ -505,11 +516,11 @@ describe("on mock data", () => {
 
       const first = columns.nth(0);
       const plan = await planned();
-      await first.getByRole("heading", { name: `Ep ${plan.episodes[0].number} · Mon` }).waitFor();
+      await first.getByRole("heading", { name: "Ep 1 · Mon" }).waitFor();
       await columns.nth(2).getByRole("heading", { name: /· Wed$/ }).waitFor();
       await first.getByText(banner(plan, 0)).waitFor();
       await columns.nth(2).getByText(banner(plan, 2, { auto_publish: true })).waitFor();
-      await first.getByText("~28 min", { exact: true }).waitFor();
+      await first.getByText("~29 min", { exact: true }).waitFor();
       await first.getByText("Drafted", { exact: true }).waitFor();
       await columns.nth(2).getByText("Approved", { exact: true }).waitFor();
       await first.getByText("Birthdays & Anniversaries").waitFor();
@@ -517,7 +528,7 @@ describe("on mock data", () => {
       await first.getByText("Pink, Attributes of God, ch. 1").waitFor();
 
       // Each row starts level across all the columns.
-      for (const kind of ["people", "theology", "devotional", "brotherhood"]) {
+      for (const kind of ["people", "theology", "devotional", "brotherhood", "closing_prayer"]) {
         const tops = await page.locator(`.pl-cell[data-kind=${kind}]`).evaluateAll((cells) => cells.map((c) => Math.round(c.getBoundingClientRect().top)));
         assert.equal(tops.length, 4);
         assert.equal(new Set(tops).size, 1, `${kind} rows line up`);
@@ -527,13 +538,12 @@ describe("on mock data", () => {
       assert.equal(await theology.getByText(/modern-English version/).isVisible(), false, "the script starts closed");
       await theology.getByText("▸ View script · 6 min").waitFor();
 
-      // The plan moves on with real time, so the refresher's place comes from each episode's number.
       for (const [index, episode] of plan.episodes.entries()) {
         const fact = columns.nth(index).locator(".pl-cell[data-kind=bible_fact]");
         const segment = episode.segments.find((s) => s.kind === "bible_fact");
         await fact.getByText(/^Room \d+ · /).waitFor();
-        assert.equal(await fact.getByText("Palace refresher").count(), needsPalaceRefresher(episode.number) ? 1 : 0, `episode ${episode.number}`);
-        assert.equal(/memory palace/.test(segment.script), needsPalaceRefresher(episode.number));
+        assert.equal(await fact.getByText("Palace refresher").count(), episode.number === 1 ? 1 : 0, `episode ${episode.number}`);
+        assert.equal(/memory palace/.test(segment.script), episode.number === 1);
         await fact.getByText("View script").click();
         await fact.getByText(/^Room \d+, the /).waitFor();
       }
@@ -547,7 +557,10 @@ describe("on mock data", () => {
       await brotherhood.getByText("▸ View script · 3 min").click();
       await brotherhood.getByText(/This morning's brother is Tom Reyes/).waitFor();
       const lastRow = await first.locator(".pl-cell").evaluateAll((cells) => cells.slice(-2).map((c) => c.dataset.kind ?? "change"));
-      assert.deepEqual(lastRow, ["brotherhood", "change"], "the final row, with the change box under it");
+      assert.deepEqual(lastRow, ["closing_prayer", "change"], "the final row, with the change box under it");
+      const closing = first.locator(".pl-cell[data-kind=closing_prayer]");
+      await closing.getByText("▸ View script · 1 min").click();
+      await closing.getByText(/^Let's close in prayer\./).waitFor();
       await page.screenshot({ path: `${OUT}planner.png`, fullPage: true });
       assert.deepEqual(problems, []);
       await context.close();
@@ -600,6 +613,17 @@ describe("on mock data", () => {
       await second.getByText("Your note: <img src=x onerror=alert(1)> Shorter prayer").waitFor();
       assert.equal(await page.locator(".planner img").count(), 0, "a note can't inject markup");
       assert.notEqual(await fact.textContent(), oldFact);
+
+      // The change took back the approval, so it stays a draft until the leader gives it again.
+      const secondAuto = second.getByRole("switch", { name: "Auto-publish", exact: true });
+      assert.equal(await secondAuto.isChecked(), false);
+      await second.getByText("Drafted", { exact: true }).waitFor();
+      await second.getByText(banner(plan, 1)).waitFor();
+      await second.getByText(/Auto-publish is off until you approve this revision/).waitFor();
+      await second.getByRole("button", { name: "Publish", exact: true }).waitFor();
+      await secondAuto.check();
+      await second.getByText("Approved", { exact: true }).waitFor();
+      assert.equal(await second.getByText(/Auto-publish is off until/).count(), 0);
 
       const addButton = page.getByRole("button", { name: "Add to this week" });
       assert.equal(await addButton.isDisabled(), true, "an empty box adds nothing");

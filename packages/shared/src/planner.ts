@@ -1,7 +1,7 @@
 // The weekly podcast planner's rules, with no storage and no clock of their own. Auto-publish on counts
-// as the leader's approval, so such an episode publishes itself at its deadline. Publishing and
-// regenerating here only change the sample plan: nothing reaches the men, the items table or a voice
-// service.
+// as the leader's approval, so such an episode publishes itself at its deadline. Asking for a change
+// takes that approval back until the leader gives it again. Publishing and regenerating here only
+// change the sample plan: nothing reaches the men, the items table or a voice service.
 import { isoToLocalInput, localInputToIso } from "./dates.ts";
 import { BIBLE_FACTS, PLANNED_EPISODES, WEEK_THEME, factSegment, type PlannedSegment, type SegmentKind } from "./planner-content.ts";
 
@@ -71,6 +71,14 @@ export interface PlannerStore {
   changePlanner(churchId: string, action: PlannerAction): Promise<PlannerView>;
 }
 
+/** The planner's time: the real clock, unless a test has pinned it with PLANNER_NOW. */
+export function plannerNow(pinned: string | undefined, real = Date.now()) {
+  if (!pinned) return real;
+  const at = Date.parse(pinned);
+  if (Number.isNaN(at)) throw new Error("PLANNER_NOW isn't a valid time.");
+  return at;
+}
+
 function moment(iso: string, timezone: string) {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", hour: "numeric", minute: "2-digit", hourCycle: "h12" }).formatToParts(new Date(iso));
   const part = (type: string) => parts.find((p) => p.type === type)!.value;
@@ -114,7 +122,7 @@ export function overallEpisodeNumber(weekOf: string, index: number) {
 }
 
 /** Raise this when the sample's content changes, so a plan saved earlier can't keep serving the old content. */
-export const PLANNER_VERSION = 3;
+export const PLANNER_VERSION = 4;
 
 export function seedPlanner(now: number, timezone: string): PlannerState {
   const week_of = planningWeek(now, timezone);
@@ -221,6 +229,8 @@ export function applyPlannerAction(state: PlannerState, change: PlannerAction): 
     case "request_change": {
       const episode = stillOpen(episodeIn(state, change.episode_id));
       episode.notes.push(change.note);
+      // The leader approved the old version, so this one can't publish itself until they approve again.
+      episode.auto_publish = false;
       regenerate(state, episode);
       break;
     }

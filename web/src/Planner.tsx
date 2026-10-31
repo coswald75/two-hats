@@ -7,7 +7,7 @@ import { api } from "./api";
 
 const SWIPE_PX = 50;
 
-const ROW_LABELS = ["Our People", "Prayer", "Bible Fact", "Leadership", "Theology", "Devotional", "Brotherhood"];
+const ROW_LABELS = ["Our People", "Prayer", "Bible Fact", "Leadership", "Theology", "Devotional", "Brotherhood", "Closing Prayer"];
 
 /** Moves as soon as it's clicked, and moves back if the server refuses. */
 function Switch({ label, name, checked, disabled, indeterminate, onToggle }: { label: string; name?: string; checked: boolean; disabled: boolean; indeterminate?: boolean; onToggle: (on: boolean) => Promise<boolean> }) {
@@ -66,6 +66,7 @@ function ChangeBox({ episode, disabled, onSubmit }: { episode: PlannerEpisodeVie
     <section class="pl-cell pl-change">
       {episode.revision > 1 && <p class="details">Revision {episode.revision}</p>}
       {episode.notes.length > 0 && <p class="details pl-note">Your note: {episode.notes.at(-1)}</p>}
+      {episode.revision > 1 && !episode.approved && <p class="details">Auto-publish is off until you approve this revision: turn Auto on or Publish.</p>}
       {episode.status === "published" && <p class="details">Published, so this episode can't change.</p>}
       {episode.status !== "published" && !open && <button class="pl-change-open" onClick={() => setOpen(true)}>✎ Make a change</button>}
       {episode.status !== "published" && open && (
@@ -229,7 +230,7 @@ export function Planner({ onFailure }: { onFailure: (failure: unknown) => string
         {plan.episodes.map((episode, index) => <Episode episode={episode} active={index === shown} busy={busy} change={change} key={episode.id} />)}
       </div>
       <FreshWeek busy={busy} notes={plan.week_notes} onSubmit={(note) => change({ action: "fresh_week", note })} />
-      <p class="details pl-sample"><strong>Sample plan.</strong> Publish, Regenerate and Add to this week only change this sample: nothing is sent and no audio is made. Turning Auto on approves an episode, and the sample marks it published at its deadline. Regenerate keeps your note and rotates the Bible Fact, but rewrites no script.</p>
+      <p class="details pl-sample"><strong>Sample plan.</strong> Publish, Regenerate and Add to this week only change this sample: nothing is sent and no audio is made. Turning Auto on approves an episode, and the sample marks it published at its deadline. Regenerate keeps your note, rotates the Bible Fact and turns Auto off until you approve again, but rewrites no script.</p>
       <h2 class="pl-recent">Episodes</h2>
     </div>
   );

@@ -11,3 +11,6 @@ LEADER_PASSCODE=
 # With both of these: live data from the twohats schema and an emailed 6-digit code.
 SUPABASE_URL=
 SUPABASE_SERVICE_ROLE_KEY=
+
+# Tests only, and never set in production: pins the sample planner's clock to this ISO time.
+PLANNER_NOW=

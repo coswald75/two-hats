@@ -7,14 +7,14 @@ The planner follows the approved mockup in `_export/mock/`. That folder is gitig
 
 **Bible Facts no longer use the exam.** They are a shared curriculum seed written as general knowledge, described in `docs/bible-knowledge-curriculum.md`. Exam results drive each man's own study plan, not the podcast. Nothing in the code loads an exam key or sends its content to the browser or API. The earlier exam-derived facts remain in this branch's git history, in commit `3fb4c4b`.
 
-**Auto-publish now counts as approval,** and `CLAUDE.md` says so. An episode with Auto on shows "Approved", has no Publish button, and publishes itself at its deadline. Turning Auto off takes the approval back.
+**Auto-publish now counts as approval,** and `CLAUDE.md` and `docs/MCP-App-Spec.md` both say so. An episode with Auto on shows "Approved", has no Publish button, and publishes itself at its deadline. Turning Auto off or asking for a change takes the approval back.
 
 ## Where it differs from the mockup, on purpose
 - **Theology:** the chips cite Pink and Charnock as instructed, so the topics and the theme ("The God Who Does Not Change") differ from the mockup's.
 - **People:** the names are the sample church's, in the mockup's format.
 - **Bible Facts:** the curriculum seed with room chips, not the mockup's four examples.
 - **Air days:** Mon, Tue, Wed and Thu, as Chris decided, not the mockup's Mon, Tue, Thu and Sat.
-- **Brotherhood:** added at Chris's request. The mockup has no such row.
+- **Brotherhood and Closing Prayer:** added at Chris's request. The mockup has neither row.
 - **Additions the mockup doesn't show:** a Publish button when auto is off, an editable turnaround inside the "Voicing takes about 12 hours" line, the "Sample plan" note, and the player cards under the plan.
 - **Scripts start closed.** The mockup shows one open, which I took as an illustration of the expander.
 - **On switches stay visible.** The mockup's are teal on the teal header, so only the knob shows. Mine use a lighter blue there.
@@ -23,12 +23,14 @@ The planner follows the approved mockup in `_export/mock/`. That folder is gitig
 Run `pnpm dev:web` and sign in as described under "Web board" below, then open Podcasts. To get the sample plan back, stop the server and delete `web/.wrangler`.
 
 ## What's there
-- **The plan:** a grid with row labels down the side and the coming week's 4 episodes as columns, about 28 minutes each, under one theme. The rows are Our People (a different topic in each column), Prayer, Bible Fact, Leadership, Theology, a Devotional that ends in prayer, and Brotherhood.
-- **Brotherhood:** the final row, about 3 minutes, on the relational welds between the men. Mon names a brother, with thanks to God and one way to encourage him. Tue is a private weld check on score-keeping, gossip and contempt, and names no one. Wed is who's carrying a heavy load and one way to share it, using only what he has shared. Thu is one small shared action and a hesed line. It has the same View script, Make a change and auto-publish rules as the other rows. The men named are the sample church's.
+- **The plan:** a grid with row labels down the side and the coming week's 4 episodes as columns, about 29 minutes each, under one theme. The rows are Our People (a different topic in each column), Prayer, Bible Fact, Leadership, Theology, a Devotional that ends in prayer, Brotherhood and a Closing Prayer.
+- **Brotherhood:** about 3 minutes, on the relational welds between the men. Mon names a brother, with thanks to God and one way to encourage him. Tue is a private weld check on score-keeping, gossip and contempt, and names no one. Wed is who's carrying a heavy load and one way to share it. Thu is one small shared action and a hesed line. It has the same View script, Make a change and auto-publish rules as the other rows. The men named are the sample church's.
+- **Carry the Load (Wed):** built from `MOCK_NEEDS` in `planner-content.ts` by `carryTheLoad`. Only a need with `shareable: true` is read out. A need marked false or with no flag appears nowhere in the plan or the API. If nothing is shareable, the row names no one. The list is new: until now this row was one hard-coded script. Its needs are all made up, and two are unflagged on purpose so the tests can check them.
+- **Closing Prayer:** the final row, about 1 minute, after Brotherhood. Each day has its own, and none names anyone, so it can't reveal a need.
 - **Each segment:** "▸ View script · 3 min", which opens the script and changes to "▾ Hide script".
 - **Each column header:** "Ep 1 · Mon", runtime, status, an Auto toggle and the deadline banner.
 - **Top of the page:** "Auto-publish all", and the turnaround in hours (default 12, limit 72).
-- **Changes:** "✎ Make a change" opens a textarea in each column. "Add fresh content for the week" adds announcements and updates to a list for the week, and changes no episode.
+- **Changes:** "✎ Make a change" opens a textarea in each column. Regenerating turns that episode's Auto off, so it reads "Drafted" and won't publish itself until the leader approves again by turning Auto on, using "Auto-publish all" or pressing Publish. "Add fresh content for the week" adds announcements and updates to a list for the week, and changes no episode.
 - **On a phone:** one episode at a time, by tabs or swipe.
 - **The deadline:** `publishWindow` in `packages/shared/src/planner.ts` is a pure, unit-tested function.
 - **The memory palace:** ten ordinary house rooms, such as Room 3, the Kitchen. Each Bible Fact sits at a spot in its room, the script walks there, and the cell shows a chip like "Room 3 · Kitchen". The rooms are placeholders in `PALACE_ROOMS`.
@@ -39,16 +41,16 @@ Run `pnpm dev:web` and sign in as described under "Web board" below, then open P
 
 ## What's only a stub
 - **Publish** marks the sample episode as published. It creates no item, sends nothing and can't be undone until the sample resets.
-- **Regenerate** keeps your note, adds a revision and rotates the Bible Fact. It rewrites no script.
+- **Regenerate** keeps your note, adds a revision, rotates the Bible Fact and turns Auto off. It rewrites no script.
 - **Auto-publish** only changes the sample. Past the deadline, the episode is marked published the next time the plan is read or changed. No timer runs, and nothing is sent.
 - **Scripts are short placeholders,** so they run well under their minute estimates. The estimates are targets, not counts from the text.
 
 ## Choices I made
 - **Air times:** Mon, Tue, Wed and Thu at 6 AM church time, in `PLANNED_EPISODES`.
 - **A longer turnaround can publish at once.** It moves deadlines earlier, so an approved episode whose new deadline has passed publishes straight away.
-- **Regenerate leaves Auto on,** so an approved episode stays approved after a change request.
+- **"Auto-publish all" counts as re-approving,** including an episode with a change request, since the leader is choosing it on purpose.
 - **Each new week's sample starts again at Room 1.** It doesn't carry on from the previous week's room yet.
-- **Runtime:** the mockup's segment minutes add up to 22, but its headers say ~24 to ~26. I kept both by adding 2 to 4 minutes per episode for a welcome and sign-off, which has no row of its own. Brotherhood's 3 minutes bring the segments to 25 and the episodes to ~27 to ~29.
+- **Runtime:** the mockup's segment minutes add up to 22, but its headers say ~24 to ~26. I kept both by adding 2 to 4 minutes per episode for a welcome and sign-off, which has no row of its own. Brotherhood's 3 minutes and the Closing Prayer's 1 bring the segments to 26 and the episodes to ~28 to ~30.
 - **Overall episode numbers:** counted at 4 a week from a placeholder start, `SERIES_START` (Mon Nov 2, 2026), so the column headers now show the series number. That puts the second refresher on the Tuesday of the week of Nov 16.
 - **Tools accessed outside the web demo:** Supabase has no table for this, and the Claude card's mock has no sample uses, so both show "None recorded yet" rather than made-up history. The "quiet 9 days" signal stays, and still comes from item events rather than tool use.
 - **Older saved samples:** `PLANNER_VERSION` replaces a plan saved before this change, so the old facts can't come back from a local server's saved data. Any changes saved to that plan are lost. The Team tab's sample still needs `web/.wrangler` deleted to pick up its tools.
@@ -58,9 +60,15 @@ Run `pnpm dev:web` and sign in as described under "Web board" below, then open P
 - **Theology citations:** Pink's chapter numbers are from memory, and Charnock is cited by book title only. Editions may number differently, so check them before real scripts are written. The text is my placeholder summary, not quotation.
 
 ## Checked
-`pnpm test` passes all 178 tests on the final code: 18 RLS, 46 shared, 33 mock board, 32 Supabase and 49 web. All three packages typecheck. After adding Brotherhood I looked at the desk and phone screenshots in `tests/out/web/`. Phone layout was checked at phone size in Chromium, with synthetic touch events for the swipe. **Not tested:** Safari or a real iPhone.
+`pnpm test` passes all 185 tests on the final code: 18 RLS, 52 shared, 33 mock board, 32 Supabase and 50 web. All three packages typecheck. After adding the Closing Prayer I looked at the desk screenshot in `tests/out/web/`. Phone layout was checked at phone size in Chromium, with synthetic touch events for the swipe. **Not tested:** Safari or a real iPhone.
 
-**Expect a false failure on Sunday evenings.** The web planner test uses the real clock and assumes Monday's 6 PM Sunday deadline is still ahead, so it should fail after that time until midnight. It did before this change too, and I didn't run it at that hour.
+**The Sunday evening false failure is fixed.** The web tests pin the sample planner's clock to Sat Oct 31, 2026, noon CT through a `PLANNER_NOW` Worker variable. It's read only by the sample planner, and without it the planner uses the real clock. It must stay unset in production. To check the pin reaches the Worker, I temporarily set it to Sunday 7 PM CT, and the same planner test failed as expected.
+
+## Open questions
+- **Thursday's Urgent Needs doesn't use the flag.** That row and its prayer are still fixed text, and they name Walt's surgery and Lena's job loss. The `shareable` rule only covers Wednesday's Carry the Load, as instructed.
+- **`docs/Final-Build-Plan.md` still says "Nothing reaches another person without a tap."** That conflicts with auto-publish. I changed only the spec, as instructed.
+- **Spec wording I added beyond the rule:** Claude never turns auto-publish on, and a publish at the deadline writes `audit_log`. The sample doesn't do either yet, because it has no Claude tool for auto-publish and no audit log.
+- **The sample starts with Auto on for Tue, Wed and Thu.** That follows the mockup, but it means they start out approved. Real episodes should probably start with it off.
 
 # Web board
 Written Fri Oct 30, 2026 (CT). The work is on branch `web-board`, off `milestone-3`, and isn't merged. Nothing was deployed, no DNS or secret was changed, and nothing touched the Supabase project.

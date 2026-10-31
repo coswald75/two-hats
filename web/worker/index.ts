@@ -20,7 +20,7 @@ import {
 } from "@two-hats/shared/identity";
 import { MockChurchStore as BaseMockStore } from "@two-hats/shared/mock-store";
 import { operations } from "@two-hats/shared/operations";
-import { applyPlannerAction, currentPlanner, plannerView, publishDue, type PlannerAction, type PlannerState, type PlannerStore } from "@two-hats/shared/planner";
+import { applyPlannerAction, currentPlanner, plannerNow, plannerView, publishDue, type PlannerAction, type PlannerState, type PlannerStore } from "@two-hats/shared/planner";
 import { audienceSchema, draftEditsSchema, plannerActionSchema } from "@two-hats/shared/schemas";
 import { DEMO_CHURCH_ID, seedBoardDemo, seedFor } from "@two-hats/shared/seed";
 import { supabaseConfigured } from "@two-hats/shared/supabase";
@@ -35,17 +35,21 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
     return seedFor(churchId, Date.now(), seedBoardDemo);
   }
 
+  private now() {
+    return plannerNow((this.env as { PLANNER_NOW?: string }).PLANNER_NOW);
+  }
+
   private async currentPlan(churchId: string, now: number) {
     return currentPlanner(await this.ctx.storage.get<PlannerState>("planner"), now, await this.timezone(churchId));
   }
 
   async planner(churchId: string) {
-    const now = Date.now();
+    const now = this.now();
     return plannerView(await this.currentPlan(churchId, now), now);
   }
 
   async changePlanner(churchId: string, action: PlannerAction) {
-    const now = Date.now();
+    const now = this.now();
     const plan = publishDue(applyPlannerAction(await this.currentPlan(churchId, now), action), now);
     await this.ctx.storage.put("planner", plan);
     return plannerView(plan, now);

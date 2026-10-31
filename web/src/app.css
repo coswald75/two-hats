@@ -456,7 +456,7 @@ button.wide {
 .pl-labels,
 .pl-episode {
   display: grid;
-  grid-row: span 9;
+  grid-row: span 10;
   grid-template-rows: subgrid;
 }
 

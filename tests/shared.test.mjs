@@ -5,8 +5,8 @@ import { test } from "node:test";
 import { centralTime, isoToLocalInput, localInputToIso } from "../packages/shared/src/dates.ts";
 import * as memory from "../packages/shared/src/memory.ts";
 import { operations } from "../packages/shared/src/operations.ts";
-import { BIBLE_FACTS, PALACE_ROOMS, bibleFactScript, factSegment, needsPalaceRefresher, palaceRoom } from "../packages/shared/src/planner-content.ts";
-import { PLANNER_VERSION, applyPlannerAction, currentPlanner, isApproved, overallEpisodeNumber, planningWeek, plannerView, publishDue, publishWindow, seedPlanner } from "../packages/shared/src/planner.ts";
+import { BIBLE_FACTS, MOCK_NEEDS, PALACE_ROOMS, bibleFactScript, carryTheLoad, factSegment, needsPalaceRefresher, palaceRoom } from "../packages/shared/src/planner-content.ts";
+import { PLANNER_VERSION, applyPlannerAction, currentPlanner, isApproved, overallEpisodeNumber, plannerNow, planningWeek, plannerView, publishDue, publishWindow, seedPlanner } from "../packages/shared/src/planner.ts";
 import { approvalEditsSchema, draftEditsSchema, newItemShape, plannerActionSchema } from "../packages/shared/src/schemas.ts";
 import { DEMO_CHURCH_ID, DEMO_LEADER_ID, seedBoardDemo, seedDemo, seedFor } from "../packages/shared/src/seed.ts";
 import { buildBoard } from "../packages/shared/src/views.ts";
@@ -204,16 +204,16 @@ test("the plan is always for the Monday after today, in the church's timezone", 
   assert.equal(planningWeek(Date.parse("2026-11-02T03:00:00.000Z"), CHICAGO), "2026-11-02", "still Sunday night in Chicago");
 });
 
-test("the seed plans four episodes of about 28 minutes, with every row in order", () => {
+test("the seed plans four episodes of about 29 minutes, with every row in order", () => {
   const view = plannerView(seedPlanner(SATURDAY, CHICAGO), SATURDAY);
   assert.equal(view.episodes.length, 4);
   assert.ok(view.theme);
-  assert.deepEqual(view.episodes.map((e) => e.runtime_minutes), [28, 28, 27, 29]);
-  assert.equal(view.total_minutes, 112);
+  assert.deepEqual(view.episodes.map((e) => e.runtime_minutes), [29, 29, 28, 30]);
+  assert.equal(view.total_minutes, 116);
   assert.deepEqual(view.episodes.map((e) => e.air_label.split(",")[0]), ["Mon", "Tue", "Wed", "Thu"]);
   for (const episode of view.episodes) {
-    assert.deepEqual(episode.segments.map((s) => s.minutes), [3, 2, 2, 4, 6, 5, 3]);
-    assert.deepEqual(episode.segments.map((s) => s.kind), ["people", "prayer", "bible_fact", "leadership", "theology", "devotional", "brotherhood"]);
+    assert.deepEqual(episode.segments.map((s) => s.minutes), [3, 2, 2, 4, 6, 5, 3, 1]);
+    assert.deepEqual(episode.segments.map((s) => s.kind), ["people", "prayer", "bible_fact", "leadership", "theology", "devotional", "brotherhood", "closing_prayer"]);
     for (const segment of episode.segments) {
       assert.ok(segment.script.length > 40, segment.title);
       assert.ok(segment.minutes > 0, segment.title);
@@ -238,9 +238,20 @@ test("Our People covers its four topics, one per column; leadership names all fo
   assert.deepEqual(of("leadership").map((s) => s.chips[0]), ["Lever", "Commonplace", "Vesper", "Levered Workout"]);
 });
 
-test("Brotherhood closes each episode with its own focus for the day", () => {
+test("each episode ends with a short closing prayer after Brotherhood", () => {
   const { episodes } = seedPlanner(SATURDAY, CHICAGO);
   const rows = episodes.map((e) => e.segments.at(-1));
+  assert.ok(episodes.every((e) => e.segments.at(-2).kind === "brotherhood"));
+  assert.ok(rows.every((s) => s.kind === "closing_prayer" && s.label === "Closing Prayer" && s.minutes === 1));
+  for (const { script } of rows) assert.match(script, /^Let's close in prayer\.[\s\S]*Amen\.$/);
+  assert.equal(new Set(rows.map((s) => s.script)).size, 4, "each is written for its own day");
+  const named = ["Dave", "Mike", "Ben", "Tom", "Walt", "Lena", "Greg", "Paul"];
+  for (const { script } of rows) assert.ok(!named.some((name) => script.includes(name)), "a closing prayer names no one");
+});
+
+test("Brotherhood gives each episode its own focus for the day", () => {
+  const { episodes } = seedPlanner(SATURDAY, CHICAGO);
+  const rows = episodes.map((e) => e.segments.find((s) => s.kind === "brotherhood"));
   assert.ok(rows.every((s) => s.kind === "brotherhood" && s.label === "Brotherhood" && s.minutes === 3));
   assert.deepEqual(rows.map((s) => s.topic), ["Name a Brother", "Weld Check", "Carry the Load", "Together This Week"]);
   const [monday, tuesday, wednesday, thursday] = rows.map((s) => s.script);
@@ -256,13 +267,43 @@ test("Brotherhood closes each episode with its own focus for the day", () => {
   assert.match(thursday, /hesed/i);
 });
 
+test("Carry the Load includes only needs flagged shareable; unflagged needs never appear", () => {
+  const hidden = MOCK_NEEDS.filter((n) => n.shareable !== true);
+  assert.ok(MOCK_NEEDS.some((n) => n.shareable === true), "the sample has a shareable need");
+  assert.ok(MOCK_NEEDS.some((n) => n.shareable === false), "and one marked false");
+  assert.ok(MOCK_NEEDS.some((n) => !("shareable" in n)), "and one with no flag at all");
+
+  const row = seedPlanner(SATURDAY, CHICAGO).episodes[2].segments.find((s) => s.topic === "Carry the Load");
+  assert.equal(row.title, "Walt B.: one way to share it");
+  assert.match(row.script, /Walt Brenner is recovering from knee surgery/);
+
+  // Nowhere in the plan: not the name, the need or the way to help, even after every change request.
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  for (const episode of plan.episodes) applyPlannerAction(plan, { action: "request_change", episode_id: episode.id, note: "Different fact" });
+  const everything = JSON.stringify(plannerView(plan, SATURDAY));
+  for (const need of hidden) {
+    for (const text of [need.person, need.short_name, need.need, need.help]) assert.ok(!everything.includes(text), text);
+  }
+
+  const shared = { person: "Al Fake", short_name: "Al F.", need: "is moving house", help: "bring a truck", shareable: true };
+  const both = carryTheLoad([shared, { ...shared, person: "Bo Fake", short_name: "Bo F.", need: "is between jobs", help: "send him a lead" }]);
+  assert.equal(both.title, "Al F. & Bo F.: ways to share it");
+  assert.match(both.script, /^Some brothers are in a heavy season\. Al Fake is moving house, .* Bo Fake is between jobs,/);
+
+  // The flag has to be exactly true, and with nothing shareable the row names no one.
+  const none = carryTheLoad([{ ...shared, shareable: false }, { ...shared, shareable: undefined }, { ...shared, shareable: "true" }]);
+  assert.equal(none.title, "No shared needs this week");
+  assert.ok(!/Al Fake|Al F\.|moving house|bring a truck/.test(`${none.title} ${none.script}`));
+});
+
 test("a change request and Publish treat Brotherhood like any other row", () => {
   const plan = seedPlanner(SATURDAY, CHICAGO);
   const [first] = plan.episodes;
-  const before = first.segments.at(-1);
+  const row = () => first.segments.find((s) => s.kind === "brotherhood");
+  const before = row();
   applyPlannerAction(plan, { action: "request_change", episode_id: first.id, note: "A different brother" });
   assert.deepEqual(first.notes, ["A different brother"]);
-  assert.deepEqual(first.segments.at(-1), before, "regenerating is still a stand-in, and rewrites no script");
+  assert.deepEqual(row(), before, "regenerating is still a stand-in, and rewrites no script");
   applyPlannerAction(plan, { action: "publish", episode_id: first.id });
   assert.throws(() => applyPlannerAction(plan, { action: "request_change", episode_id: first.id, note: "Too late" }), /already published/);
 });
@@ -432,6 +473,53 @@ test("reading a saved plan publishes what's due, and a longer turnaround can bri
 test("changing the turnaround moves every banner", () => {
   const plan = applyPlannerAction(seedPlanner(SATURDAY, CHICAGO), { action: "set_turnaround", hours: 24 });
   assert.equal(plannerView(plan, SATURDAY).episodes[0].window.text, "Publish by Sun 6 AM to be ready Mon 6 AM");
+});
+
+test("a change request turns that episode's auto-publish off until the leader re-approves", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  const second = plan.episodes[1];
+  const deadline = Date.parse(second.air_at) - 12 * 3_600_000;
+  assert.equal(isApproved(second), true);
+  applyPlannerAction(plan, { action: "request_change", episode_id: second.id, note: "Shorter prayer" });
+  const view = plannerView(plan, SATURDAY).episodes;
+  assert.equal(second.auto_publish, false);
+  assert.equal(view[1].approved, false);
+  assert.equal(view[1].window.text, "Publish by Mon 6 PM to be ready Tue 6 AM");
+  assert.deepEqual(view.map((e) => e.approved), [false, false, true, true], "the other episodes keep their approval");
+
+  publishDue(plan, deadline + 3_600_000);
+  assert.equal(second.status, "draft", "it doesn't publish itself at its deadline");
+
+  const changed = () => applyPlannerAction(seedPlanner(SATURDAY, CHICAGO), { action: "request_change", episode_id: "episode-2", note: "Shorter prayer" });
+  for (const reapproval of [{ action: "set_auto", episode_id: "episode-2", on: true }, { action: "set_auto_all", on: true }]) {
+    const fresh = applyPlannerAction(changed(), reapproval);
+    assert.equal(isApproved(fresh.episodes[1]), true, reapproval.action);
+    publishDue(fresh, deadline);
+    assert.equal(fresh.episodes[1].status, "published", reapproval.action);
+  }
+  assert.equal(applyPlannerAction(changed(), { action: "publish", episode_id: "episode-2" }).episodes[1].status, "published");
+});
+
+test("a change request on an episode with auto already off leaves it off", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  applyPlannerAction(plan, { action: "request_change", episode_id: "episode-1", note: "Shorter prayer" });
+  assert.equal(plan.episodes[0].auto_publish, false);
+});
+
+test("the planner's clock is the real one unless a test pins it, and a bad pin is refused", () => {
+  assert.equal(plannerNow(undefined, 123), 123);
+  assert.equal(plannerNow("", 123), 123);
+  assert.equal(plannerNow("2026-10-31T17:00:00.000Z", 123), SATURDAY);
+  assert.throws(() => plannerNow("soon"), /PLANNER_NOW/);
+});
+
+test("on a Sunday evening, past Monday's deadline, the plan reads late and Auto publishes at once", () => {
+  const sundayEvening = Date.parse("2026-11-02T01:00:00.000Z");
+  const plan = currentPlanner(undefined, sundayEvening, CHICAGO);
+  assert.equal(plan.week_of, "2026-11-02");
+  assert.equal(plannerView(plan, sundayEvening).episodes[0].window.state, "late");
+  publishDue(applyPlannerAction(plan, { action: "set_auto_all", on: true }), sundayEvening);
+  assert.deepEqual(plan.episodes.map((e) => e.status), ["published", "draft", "draft", "draft"]);
 });
 
 test("a change request keeps the note, rotates the fact, and leaves that episode a draft", () => {
