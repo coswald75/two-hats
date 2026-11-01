@@ -50,7 +50,7 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
 
   async changePlanner(churchId: string, action: PlannerAction) {
     const now = this.now();
-    const plan = publishDue(applyPlannerAction(await this.currentPlan(churchId, now), action), now);
+    const plan = publishDue(applyPlannerAction(await this.currentPlan(churchId, now), action, now), now);
     await this.ctx.storage.put("planner", plan);
     return plannerView(plan, now);
   }

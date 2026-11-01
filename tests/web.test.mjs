@@ -690,6 +690,35 @@ describe("on mock data", () => {
       await context.close();
     });
 
+    test("the Elder Household Prayer's details are editable in its row, each with an as-of date", async () => {
+      const { page, context, problems } = await open({ width: 1280, height: 960 });
+      await signInOnPage(page);
+      await nav(page, "Podcasts").click();
+      const row = page.locator(".pl-episode").nth(1).locator(".pl-cell[data-kind=elder_prayer]");
+      await row.getByRole("button", { name: "✎ Edit Elder Household Prayer" }).click();
+      assert.equal(await row.getByLabel("Wife's name").inputValue(), "Ruth");
+      assert.equal(await row.getByLabel("Child 1's name").inputValue(), "Naomi");
+      await row.getByText("as of 2026-09-28").waitFor();
+      await row.getByText(/out of date, so a general prayer is used · was as of 2025-12-01/).waitFor();
+      assert.equal(await row.getByLabel("Extended family").inputValue(), "", "an out-of-date value's words don't come to the browser");
+      await row.getByLabel("Extended family").fill("Simon's sister has a new job");
+      await row.getByRole("button", { name: "Add a child" }).click();
+      assert.equal(await row.getByRole("button", { name: "Save" }).isDisabled(), true, "a new child needs a name and a birth date");
+      await row.getByLabel("Child 2's name").fill("Tobias");
+      await row.getByLabel("Child 2's birth date").fill("2016-05-05");
+      await row.getByRole("button", { name: "Save" }).click();
+      await row.getByRole("button", { name: "✎ Edit Elder Household Prayer" }).waitFor();
+      await row.getByText("▸ View script · 3 min").click();
+      await row.getByText(/Simon's sister has a new job/).waitFor();
+      await row.getByText(/family: Ruth and the children\./).waitFor();
+      await page.screenshot({ path: `${OUT}planner-household.png`, fullPage: true });
+      const second = (await planned()).episodes[1];
+      assert.equal(second.auto_publish, false, "changing the row takes back its approval");
+      assert.equal(second.segments.find((s) => s.kind === "elder_prayer").household.fields.find((f) => f.area === "extended_family").as_of, "2026-10-31", "dated today, by the pinned clock");
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
     test("the Elder Household Prayer sits right after Prayer, with its areas and silences", async () => {
       const { page, context, problems } = await open({ width: 1280, height: 960 });
       await signInOnPage(page);
@@ -700,14 +729,13 @@ describe("on mock data", () => {
       assert.equal(kinds.indexOf("elder_prayer"), kinds.indexOf("prayer") + 1);
       const row = second.locator(".pl-cell[data-kind=elder_prayer]");
       await row.getByText("Simon P. and his household").waitFor();
-      await row.locator(".chip", { hasText: "Health and rest" }).waitFor();
+      await row.locator(".chip", { hasText: "Neighbors and friends" }).waitFor();
       await row.getByText("▸ View script · 3 min").click();
       await row.getByText("[Silence: 20 seconds]").first().waitFor();
-      assert.equal(await row.getByRole("button", { name: /Edit/ }).count(), 0, "a kickoff or row editor doesn't touch this row");
+      await row.getByText(/^Today we pray for Simon Prescott's family: Ruth and /).waitFor();
       const { planner } = await (await leader.get("/api/planner")).json();
       const everything = JSON.stringify(planner);
       assert.ok(!everything.includes("move across town"), "Caleb's stale detail, due this week, never reaches the browser");
-      assert.ok(!everything.includes("as_of"));
       for (const episode of planner.episodes) assert.ok(episode.runtime_minutes >= 25 && episode.runtime_minutes <= 30, episode.id);
       assert.deepEqual(problems, []);
       await context.close();
@@ -734,12 +762,15 @@ describe("on mock data", () => {
       const match = page.getByRole("button", { name: "Match segments" });
       assert.equal(await match.isDisabled(), true, "nothing to match yet");
       await page.getByText(/The segment library \(\d+\)/).click();
-      await page.locator(".kickoff-library").getByRole("cell", { name: "Lead by going last" }).waitFor();
-      await page.locator(".kickoff-library").getByRole("cell", { name: "Mark 10:42–45" }).waitFor();
+      await page.locator(".kickoff-library").getByRole("cell", { name: "A steward who longs for the King" }).waitFor();
+      await page.locator(".kickoff-library").getByRole("cell", { name: "1 Peter 5:1–4" }).waitFor();
+      await page.getByText("Let's build this week's episodes.", { exact: false }).waitFor();
       await page.screenshot({ path: `${OUT}kickoff.png`, fullPage: true });
 
-      await page.getByLabel("What are your priorities for the men this week?").fill("Humility <img src=x onerror=alert(1)>");
-      await page.getByLabel("What issues are you seeing?").fill("Some friction and criticism on the team");
+      await page.getByLabel("What priorities do you have for your team?").fill("Humility <img src=x onerror=alert(1)>");
+      await page.getByLabel("Any issues you're seeing?").fill("Some friction and criticism on the team");
+      await page.getByLabel("Simon Prescott: area").selectOption({ label: "Neighbors and friends" });
+      await page.getByLabel("Simon Prescott: what's new").fill("Simon and the fake neighbor had a good talk");
       await match.click();
       await page.getByRole("heading", { name: "This Week's Podcasts", level: 1 }).waitFor();
       assert.equal(new URL(page.url()).pathname, "/podcasts");
@@ -752,6 +783,7 @@ describe("on mock data", () => {
         assert.ok(await page.locator(`.pl-cell[data-kind=${kind}] .pl-matched`).count() > 0, kind);
       }
       assert.equal(await page.locator(".pl-cell[data-kind=elder_prayer] .pl-matched").count(), 0);
+      assert.match(JSON.stringify((await planned()).episodes[1].segments.find((s) => s.kind === "elder_prayer").script), /the fake neighbor/, "a household detail reaches his prayer");
       await page.getByRole("list", { name: "Added to this week" }).getByText("Issues: Some friction and criticism on the team").waitFor();
       assert.equal(await page.locator(".planner img").count(), 0, "an answer can't inject markup");
       await columns.nth(1).getByText("Drafted", { exact: true }).waitFor();
@@ -765,8 +797,8 @@ describe("on mock data", () => {
       await leadership.getByRole("heading", { name: /My own leadership title/ }).waitFor();
       const devotional = columns.nth(1).locator(".pl-cell[data-kind=devotional]");
       await devotional.getByRole("button", { name: "✎ Edit Devotional" }).click();
-      await devotional.getByLabel("Use a segment").selectOption({ label: "John 15:4–5 · The branch and the vine → prayer (5 min)" });
-      await devotional.getByRole("heading", { name: /The branch and the vine/ }).waitFor();
+      await devotional.getByLabel("Use a segment").selectOption({ label: "Gal 6:7–8 · Walking with you pulling weeds → prayer (3 min)" });
+      await devotional.getByRole("heading", { name: /Walking with you pulling weeds/ }).waitFor();
       assert.equal(await devotional.locator(".pl-matched").count(), 0, "the leader chose this one");
       await page.reload();
       await leadership.getByRole("heading", { name: /My own leadership title/ }).waitFor();
@@ -774,13 +806,13 @@ describe("on mock data", () => {
 
       // The answers come back to change, and Skip then uses the defaults for everything not edited by hand.
       await page.getByRole("link", { name: "Change the weekly kickoff" }).click();
-      const answer = page.getByLabel("What issues are you seeing?");
+      const answer = page.getByLabel("Any issues you're seeing?");
       await page.waitForFunction(() => document.querySelectorAll("textarea")[1]?.value.includes("friction"));
       assert.equal(await answer.inputValue(), "Some friction and criticism on the team");
       await page.getByRole("button", { name: "Skip this week" }).click();
       await page.locator(".pl-kickoff").getByText("Kickoff skipped: this week uses the scope-and-sequence defaults.").waitFor();
       await leadership.getByRole("heading", { name: /My own leadership title/ }).waitFor();
-      await devotional.getByRole("heading", { name: /The branch and the vine/ }).waitFor();
+      await devotional.getByRole("heading", { name: /Walking with you pulling weeds/ }).waitFor();
       assert.equal(await page.getByRole("list", { name: "Added to this week" }).getByText("Issues: Some friction").count(), 0);
       const skipped = await planned();
       assert.equal(skipped.episodes.flatMap((e) => e.segments).filter((s) => s.matched_issues && !s.edited).length, 0);

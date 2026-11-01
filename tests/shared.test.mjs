@@ -7,8 +7,8 @@ import * as memory from "../packages/shared/src/memory.ts";
 import { operations } from "../packages/shared/src/operations.ts";
 import { BIBLE_FACTS, MOCK_NEEDS, PALACE_ROOMS, bibleFactScript, carryTheLoad, factSegment, needsPalaceRefresher, palaceRoom } from "../packages/shared/src/planner-content.ts";
 import { MAX_RUNTIME_MINUTES, MIN_RUNTIME_MINUTES, PLANNER_VERSION, applyPlannerAction, currentPlanner, fitRuntime, isApproved, overallEpisodeNumber, plannerNow, planningWeek, plannerView, publishDue, publishWindow, seedPlanner } from "../packages/shared/src/planner.ts";
-import { ELDER_PROFILES, FOCUS_AREAS, STALE_AFTER_DAYS, currentDetail, elderForEpisode, elderPrayerSegment, focusAreasFor } from "../packages/shared/src/elder-prayer.ts";
-import { ISSUE_LABELS, LIBRARY_ROWS, LIBRARY_SUMMARY, SEGMENT_LIBRARY, matchesForRow, placedSegment, tagsFromAnswers } from "../packages/shared/src/segment-library.ts";
+import { ELDER_PROFILES, FOCUS_AREAS, STALE_AFTER_DAYS, ageOn, childPrayer, currentDetail, editedProfile, elderForEpisode, elderPrayerSegment, focusAreasFor } from "../packages/shared/src/elder-prayer.ts";
+import { ISSUE_LABELS, LIBRARY_ROWS, LIBRARY_SUMMARY, SEGMENT_LIBRARY, matchesForRow, placedSegment, sourceLabel, tagsFromAnswers } from "../packages/shared/src/segment-library.ts";
 import { approvalEditsSchema, draftEditsSchema, newItemShape, plannerActionSchema } from "../packages/shared/src/schemas.ts";
 import { DEMO_CHURCH_ID, DEMO_LEADER_ID, seedBoardDemo, seedDemo, seedFor } from "../packages/shared/src/seed.ts";
 import { buildBoard } from "../packages/shared/src/views.ts";
@@ -578,32 +578,101 @@ test("planner input is checked, and any church or status in it is dropped", () =
 });
 
 // The segment library and the weekly kickoff.
-const BROAD = "Humility and pride, deference, mutual submission, team dynamics, criticism, friction between men, spiritual thinness, gossip and overwork.";
+const BROAD = "Humility and pride, deference, mutual submission, team dynamics, criticism, friction between men, spiritual thinness, gossip, overwork, faithfulness, envy, forgiveness, conflict, and we need to love one another.";
 const rowOf = (episode, kind) => episode.segments.find((s) => s.kind === kind);
 const runtime = (episode) => episode.segments.reduce((sum, s) => sum + s.minutes, episode.framing_minutes);
 const kickoff = (plan, priorities = "", issues = "") => applyPlannerAction(plan, { action: "kickoff", priorities, issues });
 
-test("the library holds 12 to 20 fully tagged segments, covering every row and issue", () => {
-  assert.ok(SEGMENT_LIBRARY.length >= 12 && SEGMENT_LIBRARY.length <= 20);
+test("the library holds 12 to 19 fully tagged segments, each with a real source", () => {
+  assert.ok(SEGMENT_LIBRARY.length >= 12 && SEGMENT_LIBRARY.length <= 19);
   assert.equal(new Set(SEGMENT_LIBRARY.map((s) => s.id)).size, SEGMENT_LIBRARY.length);
+  assert.equal(new Set(SEGMENT_LIBRARY.map((s) => s.source.row_id)).size, SEGMENT_LIBRARY.length, "one segment per passage");
   for (const item of SEGMENT_LIBRARY) {
     assert.ok(item.issues.length > 0 && item.issues.every((i) => ISSUE_LABELS[i]), item.id);
     assert.match(item.scripture, /\d+:\d+/, item.id);
-    assert.ok(item.minutes >= 2 && item.minutes <= 5, item.id);
+    assert.ok(["source", "passage", "added"].includes(item.scripture_basis), item.id);
     assert.ok(LIBRARY_ROWS.includes(item.row), item.id);
-    assert.match(item.source, /^Sample: /, item.id);
-    assert.ok(item.script.length > 40, item.id);
-    if (item.row === "devotional") assert.match(item.script, /Let's pray[\s\S]*Amen\.$/, item.id);
+    assert.ok(item.source.sermon_title && item.source.speaker, item.id);
+    assert.equal(item.source.table, "public.units", item.id);
+    assert.match(item.source.row_id, /^[0-9a-f-]{36}$/, item.id);
+    assert.ok(item.source.date === null || /^\d{4}-\d{2}-\d{2}$/.test(item.source.date), item.id);
+    assert.ok(item.adaptation_note, item.id);
+    if (item.row === "devotional") assert.match(item.script, /Let's pray[\s\S]*(Amen|amen)\.$/, item.id);
   }
-  for (const row of LIBRARY_ROWS) assert.ok(SEGMENT_LIBRARY.filter((s) => s.row === row).length >= 4, row);
-  for (const issue of Object.keys(ISSUE_LABELS)) assert.ok(SEGMENT_LIBRARY.some((s) => s.issues.includes(issue)), issue);
-  for (const issue of ["humility", "deference", "mutual_submission", "team_dynamics", "handling_criticism", "relational_welds", "spiritual_thinness"]) assert.ok(ISSUE_LABELS[issue], issue);
-  assert.ok(LIBRARY_SUMMARY.every((s) => !("script" in s) && s.issue_labels.length > 0), "scripts stay on the server until placed");
+  assert.ok(LIBRARY_SUMMARY.every((s) => !("script" in s) && !("passage" in s) && s.issue_labels.length > 0 && s.source_label), "scripts and passages stay on the server until placed");
+});
+
+test("every script runs 2 to 4 spoken minutes, and its estimate matches its words", () => {
+  for (const item of SEGMENT_LIBRARY) {
+    const words = item.script.split(/\s+/).length;
+    assert.ok(words >= 300 && words <= 550, `${item.id} has ${words} words`);
+    assert.equal(item.minutes, Math.round(words / 150), item.id);
+    assert.ok(item.minutes >= 2 && item.minutes <= 4, item.id);
+  }
+});
+
+test("every quotation in a script is verbatim from its passage, and its speaker is named", () => {
+  const plain = (text) => text.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  let quotes = 0;
+  for (const item of SEGMENT_LIBRARY) {
+    assert.ok(item.script.includes(item.source.speaker), `${item.id} names ${item.source.speaker}`);
+    assert.equal((item.script.match(/"/g) ?? []).length % 2, 0, `${item.id} has balanced quotation marks`);
+    const passage = plain(item.passage);
+    for (const [, quote] of item.script.matchAll(/"([^"]+)"/g)) {
+      assert.ok(passage.includes(plain(quote)), `${item.id} misquotes: ${quote}`);
+      quotes++;
+    }
+    assert.ok([...item.script.matchAll(/"/g)].length >= 2, `${item.id} quotes its source`);
+  }
+  assert.ok(quotes > 100, `checked ${quotes} quotations`);
+});
+
+test("a script doesn't name the congregation it came from", () => {
+  for (const { id, script } of SEGMENT_LIBRARY) assert.ok(!/Providence/.test(script), id);
+});
+
+test("a source that doesn't say what its tag suggests says so in its script", () => {
+  const scriptOf = (id) => SEGMENT_LIBRARY.find((s) => s.id === id).script;
+  assert.match(scriptOf("dev-spirit-filled-submission"), /you shouldn't borrow his name/, "Baucham reads verse 21 as submission to authority");
+  assert.match(scriptOf("lead-derived-authority"), /elders in different churches/, "this passage is about elders across churches");
+  assert.match(scriptOf("dev-yoke-and-weeds"), /He's not talking here about a heavy calendar/, "this passage is about the consequences of sin");
+  assert.match(scriptOf("lead-get-used-to-this"), /Notice that's a question/, "Exodus doesn't report what Moses thought");
+  assert.ok(!SEGMENT_LIBRARY.find((s) => s.id === "lead-get-used-to-this").issues.includes("team_dynamics"), "the Moses passage isn't about team dynamics");
+});
+
+const ASKED_FOR = {
+  humility: "We need humility.",
+  deference: "Men insist on their own way and don't defer.",
+  mutual_submission: "Mutual submission is missing.",
+  team_dynamics: "Our team dynamics are off.",
+  handling_criticism: "Handling criticism.",
+  relational_welds: "Friction in the relational welds.",
+  spiritual_thinness: "Spiritual thinness.",
+  gossip: "There's gossip.",
+  weariness: "We're weary.",
+  faithfulness: "Faithfulness.",
+  envy: "Some envy.",
+  forgiveness: "Unforgiveness and bitterness.",
+  peacemaking: "Conflict and quarrels, and we need peacemakers.",
+  love_one_another: "We need to love one another.",
+};
+
+test("every issue can be asked for in words and finds a segment, and every row has matches", () => {
+  assert.deepEqual(Object.keys(ASKED_FOR).sort(), Object.keys(ISSUE_LABELS).sort());
+  for (const [issue, words] of Object.entries(ASKED_FOR)) {
+    assert.ok(tagsFromAnswers(words).includes(issue), `"${words}" reads as ${issue}`);
+    assert.ok(LIBRARY_ROWS.some((row) => matchesForRow(row, [issue]).some((m) => m.issues.includes(issue))), `${issue} finds a segment`);
+  }
+  for (const row of LIBRARY_ROWS) {
+    const segments = SEGMENT_LIBRARY.filter((s) => s.row === row);
+    assert.ok(segments.length >= 4, row);
+    assert.ok(segments.every((s) => matchesForRow(row, s.issues).includes(s)), `${row} segments can all be matched`);
+  }
 });
 
 test("answers map to tags by whole words, and unrelated words map to none", () => {
   assert.deepEqual(tagsFromAnswers("We need humility.", "He got defensive about the complaint"), ["humility", "handling_criticism"]);
-  assert.deepEqual(tagsFromAnswers("THE TEAM IS TIRED"), ["team_dynamics", "overwork"]);
+  assert.deepEqual(tagsFromAnswers("THE TEAM IS TIRED"), ["team_dynamics", "weariness"]);
   assert.deepEqual(tagsFromAnswers("Everything on this thing is the breakfast"), [], "'thing' isn't 'thin'");
   assert.deepEqual(tagsFromAnswers(""), []);
   assert.deepEqual(tagsFromAnswers(BROAD).sort(), Object.keys(ISSUE_LABELS).sort());
@@ -611,13 +680,16 @@ test("answers map to tags by whole words, and unrelated words map to none", () =
 
 test("matches come from the right row, with the most shared tags first", () => {
   const matches = matchesForRow("leadership", ["humility", "team_dynamics"]);
-  assert.equal(matches[0].id, "lead-going-last", "shares both tags");
+  assert.ok(matches[0].issues.includes("humility") || matches[0].issues.includes("team_dynamics"));
+  const both = matchesForRow("leadership", ["deference", "team_dynamics"]);
+  assert.equal(both[0].id, "lead-race-to-honor", "shares both tags");
   assert.ok(matches.length > 1 && matches.every((m) => m.row === "leadership" && m.issues.some((i) => ["humility", "team_dynamics"].includes(i))));
   assert.deepEqual(matchesForRow("devotional", []), []);
   const placed = placedSegment(matches[0], ["humility"]);
   assert.deepEqual(placed.matched_issues, ["Humility"]);
   assert.equal(placed.label, "Leadership");
-  assert.ok(placed.chips.includes(matches[0].source) && placed.chips.includes(matches[0].scripture));
+  assert.ok(placed.chips.includes(sourceLabel(matches[0])) && placed.chips.includes(matches[0].scripture));
+  assert.ok(!("passage" in placed), "a placed row carries only its script");
 });
 
 test("a kickoff places matching segments in Leadership, Devotional and Brotherhood, each once, and tags them", () => {
@@ -638,10 +710,10 @@ test("a narrow kickoff fills only what matches, and everything else stays on its
   const seed = seedPlanner(SATURDAY, CHICAGO);
   const plan = kickoff(seedPlanner(SATURDAY, CHICAGO), "", "He got defensive at the criticism");
   const leadership = plan.episodes.map((e) => rowOf(e, "leadership"));
-  assert.equal(leadership[0].library_id, "lead-read-complaint");
+  assert.equal(leadership[0].library_id, "lead-pain-of-criticism");
   assert.deepEqual(leadership.slice(1).map((s) => s.title), seed.episodes.slice(1).map((e) => rowOf(e, "leadership").title));
-  assert.equal(rowOf(plan.episodes[0], "devotional").library_id, "dev-when-reviled");
-  assert.equal(rowOf(plan.episodes[0], "brotherhood").library_id, "bro-ask-what-he-sees");
+  assert.equal(rowOf(plan.episodes[0], "devotional").library_id, "dev-what-happens-in-prayer");
+  assert.equal(rowOf(plan.episodes[0], "brotherhood").library_id, "bro-stand-with-him");
 });
 
 test("what the leader typed reaches the fresh content list, and never a script", () => {
@@ -701,7 +773,7 @@ test("Carry the Load keeps its shared needs through any kickoff", () => {
 test("rows are editable in the grid, and a later kickoff keeps what the leader changed", () => {
   const plan = kickoff(seedPlanner(SATURDAY, CHICAGO), BROAD);
   const [, second, third] = plan.episodes;
-  const swapTo = SEGMENT_LIBRARY.find((s) => s.id === "dev-builds-up");
+  const swapTo = SEGMENT_LIBRARY.find((s) => s.id === "dev-yoke-and-weeds");
   applyPlannerAction(plan, { action: "set_segment", episode_id: "episode-2", kind: "devotional", library_id: swapTo.id });
   assert.equal(rowOf(second, "devotional").title, swapTo.title);
   assert.equal(rowOf(second, "devotional").matched_issues, undefined, "the leader chose it, so it didn't match");
@@ -734,6 +806,10 @@ test("kickoff and row-edit input is checked, and only the three library rows can
   assert.equal(plannerActionSchema.safeParse({ action: "set_segment", episode_id: "episode-1", kind: "elder_prayer", library_id: null }).success, false);
   assert.equal(plannerActionSchema.safeParse({ action: "edit_segment", episode_id: "episode-1", kind: "theology", title: "T", script: "S" }).success, false);
   assert.equal(plannerActionSchema.safeParse({ action: "edit_segment", episode_id: "episode-1", kind: "leadership", title: "  ", script: "S" }).success, false);
+  assert.equal(plannerActionSchema.safeParse({ action: "edit_household", episode_id: "episode-1", details: [{ area: "walk", detail: "x" }] }).success, false, "only the spec's areas");
+  assert.equal(plannerActionSchema.safeParse({ action: "edit_household", episode_id: "episode-1", children: [{ name: "A", born: "soon" }] }).success, false);
+  assert.equal(plannerActionSchema.safeParse({ action: "kickoff", priorities: "", issues: "", household: [{ episode_id: "episode-1", area: "work", detail: "  " }] }).success, false);
+  assert.deepEqual(plannerActionSchema.parse({ action: "edit_household", episode_id: "episode-1", details: [{ area: "work", detail: " New " }], church_id: "other", as_of: "2020-01-01" }), { action: "edit_household", episode_id: "episode-1", details: [{ area: "work", detail: "New" }] });
 });
 
 // The Elder Household Prayer.
@@ -759,6 +835,132 @@ test("the row rotates through every elder in order, across weeks", () => {
   const weekOne = seedPlanner(SATURDAY, CHICAGO).episodes.map((e) => rowOf(e, "elder_prayer").title);
   assert.deepEqual(weekOne, ["Aaron W. and his household", "Simon P. and his household", "Caleb O. and his household", "Nathan G. and his household"]);
   assert.equal(rowOf(seedPlanner(SATURDAY + 7 * 86_400_000, CHICAGO).episodes[0], "elder_prayer").title, "Isaac H. and his household", "next week carries on");
+});
+
+test("the focus areas are exactly the spec's eight, in its order", () => {
+  assert.deepEqual(FOCUS_AREAS.map((a) => a.label), ["Marriage and children", "Health", "Work", "Extended family", "Neighbors and friends", "Finances, home and rest", "Ministry load and two hats", "Thanksgiving"]);
+});
+
+test("each sample field carries its own as-of date", () => {
+  for (const { wife, children = [], areas } of ELDER_PROFILES) {
+    if (wife) assert.ok(wife.as_of);
+    for (const child of children) assert.ok(child.as_of && (!child.request || child.request.as_of));
+    for (const entry of Object.values(areas)) assert.ok(entry.as_of);
+  }
+});
+
+test("the script follows the spec: the family named with thanks, each prompt then silence, closing in thanksgiving", () => {
+  const { script, pauses_seconds } = elderPrayerSegment(1, AIRED);
+  const parts = script.split("\n\n");
+  assert.match(parts[0], /^Today we pray for Aaron Whitfield's family: Hannah and the children\. We thank God for them, and we celebrate the evidence of grace we see in them\./);
+  assert.match(script, /Now for Hannah\. /);
+  assert.match(script, /Now for each of Aaron's children by name\. For Eli, who's 14: .*For Micah, who's 7: .*Micah has just started at a new school/);
+  assert.match(script, /Let's pray for Aaron's work\. /);
+  assert.equal(pauses_seconds.length, 4, "Hannah, the children, health and work");
+  assert.ok(parts.at(-1).startsWith("Father, we give you thanks for Aaron"));
+  for (let i = 1; i < parts.length - 1; i += 2) assert.match(parts[i + 1], /^\[Silence: \d+ seconds\]$/, "every prompt has its pause");
+});
+
+test("a child's prayer fits the child's age, and birth dates count whole years", () => {
+  const on = Date.parse("2026-11-02T12:00:00Z");
+  assert.equal(ageOn("2019-11-02", on), 7);
+  assert.equal(ageOn("2019-11-03", on), 6);
+  assert.equal(ageOn("not a date", on), null);
+  assert.equal(ageOn("2030-01-01", on), null);
+  assert.match(childPrayer("Ann", 3), /keep Ann safe/);
+  assert.match(childPrayer("Ann", 0), /^For Ann: /);
+  assert.match(childPrayer("Ann", 9), /who's 9.*faith.*school.*friends/);
+  assert.match(childPrayer("Ann", 15), /who's 15.*faith.*school.*friends/);
+  assert.match(childPrayer("Ann", 22), /who's 22.*walking with you/);
+  assert.ok(!/school/.test(childPrayer("Ann", 22)) && !/school/.test(childPrayer("Ann", null)));
+});
+
+test("a stale wife or child isn't named, and the opening falls back to his household", () => {
+  const elder = (fields) => [{ person: "Elder Fake", short_name: "Elder F.", areas: {}, ...fields }];
+  const old = "2025-01-01";
+  const now = "2026-10-30";
+  const stale = elderPrayerSegment(1, AIRED, elder({ wife: { name: "Oldwife", as_of: old }, children: [{ name: "Oldchild", born: "2015-01-01", as_of: old }] }));
+  assert.ok(!stale.script.includes("Oldwife") && !stale.script.includes("Oldchild"));
+  assert.match(stale.script, /^Today we pray for Elder Fake and his household\./);
+  assert.ok(stale.script.includes(FOCUS_AREAS[0].general));
+  const blank = elderPrayerSegment(1, AIRED, elder({ wife: { name: "  ", as_of: now }, children: [{ name: "", born: "2015-01-01", as_of: now }] }));
+  assert.match(blank.script, /^Today we pray for Elder Fake and his household\./);
+  assert.match(elderPrayerSegment(1, AIRED, elder({ wife: { name: "Joy", as_of: now } })).script, /^Today we pray for Elder Fake and Joy\./);
+  assert.match(elderPrayerSegment(1, AIRED, elder({ wife: { name: "Joy", as_of: now }, children: [{ name: "Sam", born: "2015-01-01", as_of: now }] })).script, /family: Joy and Sam\./);
+});
+
+test("thanksgiving is drawn last, and gives thanks rather than asking", () => {
+  const areas = focusAreasFor(3, 0);
+  assert.deepEqual(areas.map((a) => a.area), ["ministry_load", "marriage_children", "thanksgiving"]);
+  const { script } = elderPrayerSegment(3, AIRED, [{ person: "A B", short_name: "A.", areas: {} }, { person: "C D", short_name: "C.", areas: {} }, { person: "Elder Fake", short_name: "E.", areas: { thanksgiving: { detail: "a fake grace", as_of: "2026-10-30" } } }]);
+  assert.match(script, /Father, we thank you: a fake grace\./);
+});
+
+test("the row's editor gets current values and dates, and never an out-of-date value's words", () => {
+  const { household } = elderPrayerSegment(3, AIRED);
+  assert.equal(household.person, "Caleb Ostrander");
+  assert.equal(household.wife, "", "Dana's as-of date has passed");
+  assert.deepEqual(household.children, []);
+  const marriage = household.fields.find((f) => f.area === "marriage_children");
+  assert.deepEqual(marriage, { area: "marriage_children", label: "Marriage and children", detail: "", as_of: "2025-03-01", state: "stale" });
+  const aaron = elderPrayerSegment(1, AIRED).household;
+  assert.equal(aaron.wife, "Hannah");
+  assert.deepEqual(aaron.children.map((c) => c.name), ["Eli", "Micah"]);
+  assert.equal(aaron.fields[0].state, "current");
+  const nathan = elderPrayerSegment(4, AIRED).household;
+  assert.deepEqual(nathan.fields.map((f) => [f.state, f.as_of]), nathan.fields.map(() => ["empty", null]));
+});
+
+test("editing a household dates only what changed, and keeps a child's request by name", () => {
+  const aaron = ELDER_PROFILES[0];
+  const edited = editedProfile(aaron, { details: [{ area: "work", detail: "New work" }], children: [{ name: "Micah", born: "2019-08-21" }] }, "2026-11-01");
+  assert.deepEqual(edited.areas.work, { detail: "New work", as_of: "2026-11-01" });
+  assert.deepEqual(edited.areas.health, aaron.areas.health);
+  assert.deepEqual(edited.wife, aaron.wife);
+  assert.deepEqual(edited.children, [{ name: "Micah", born: "2019-08-21", as_of: "2026-11-01", request: aaron.children[1].request }]);
+  assert.equal(aaron.areas.work.detail, "Aaron's shop is in its busiest season", "the original isn't touched");
+});
+
+test("the household is editable in the grid row, dated today, and taking back only the changed episodes' approval", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  applyPlannerAction(plan, { action: "set_auto", episode_id: "episode-1", on: true });
+  applyPlannerAction(plan, { action: "edit_household", episode_id: "episode-1", wife: "Hanna", details: [{ area: "work", detail: "the fake new work detail" }] }, SATURDAY);
+  const row = rowOf(plan.episodes[0], "elder_prayer");
+  assert.match(row.script, /the fake new work detail/);
+  assert.match(row.script, /Now for Hanna\./);
+  assert.ok(!row.script.includes("Aaron's shop"));
+  assert.equal(row.household.fields.find((f) => f.area === "work").as_of, "2026-10-31", "today, in the church's timezone");
+  assert.equal(plan.episodes[0].auto_publish, false);
+  assert.equal(plan.episodes[0].revision, 2);
+  assert.equal(plan.episodes[1].revision, 1, "other men's episodes didn't change");
+  assert.equal(ELDER_PROFILES[0].wife.name, "Hannah", "the sample itself isn't touched");
+  assert.equal(seedPlanner(SATURDAY, CHICAGO).household_updates.Aaron, undefined);
+
+  applyPlannerAction(plan, { action: "publish", episode_id: "episode-2" });
+  assert.throws(() => applyPlannerAction(plan, { action: "edit_household", episode_id: "episode-2", wife: "Late" }, SATURDAY), /already published/);
+});
+
+test("a kickoff's household details reach only that man's prayer, and its priorities and issues still reach no script", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  applyPlannerAction(plan, { action: "kickoff", priorities: "zebra-priority", issues: "", household: [{ episode_id: "episode-2", area: "neighbors", detail: "the fake kickoff detail" }] }, SATURDAY);
+  assert.match(rowOf(plan.episodes[1], "elder_prayer").script, /the fake kickoff detail/);
+  assert.ok(!JSON.stringify(plan.episodes).includes("zebra"));
+  for (const index of [0, 2, 3]) assert.ok(!rowOf(plan.episodes[index], "elder_prayer").script.includes("the fake kickoff detail"));
+  assert.equal(plan.episodes[1].auto_publish, false, "a changed episode needs approving again");
+  assert.equal(plan.episodes[3].revision, 1);
+  assert.ok(!plan.week_notes.some((note) => note.includes("the fake kickoff detail")), "a household detail stays off the fresh content list");
+
+  const skipped = applyPlannerAction(plan, { action: "skip_kickoff" }, SATURDAY);
+  assert.match(rowOf(skipped.episodes[1], "elder_prayer").script, /the fake kickoff detail/, "it's his profile, not the kickoff's answer");
+
+  const alone = seedPlanner(SATURDAY, CHICAGO);
+  applyPlannerAction(alone, { action: "kickoff", priorities: "", issues: "", household: [{ episode_id: "episode-1", area: "work", detail: "the fake lone detail" }] }, SATURDAY);
+  assert.match(rowOf(alone.episodes[0], "elder_prayer").script, /the fake lone detail/);
+
+  const published = seedPlanner(SATURDAY, CHICAGO);
+  applyPlannerAction(published, { action: "publish", episode_id: "episode-1" });
+  assert.throws(() => applyPlannerAction(published, { action: "kickoff", priorities: "Humility", issues: "", household: [{ episode_id: "episode-1", area: "work", detail: "Late" }] }, SATURDAY), /already published/);
+  assert.equal(published.kickoff, null, "a refused kickoff changes nothing");
 });
 
 test("each prayer draws 3 or 4 areas, with a different combination each time for the same man", () => {
@@ -787,7 +989,7 @@ test("the rotation holds with one elder, who prays on every episode", () => {
 test("each area is followed by 15 to 20 seconds of silence, in the script and the data", () => {
   for (let number = 1; number <= 40; number++) {
     const { chips, pauses_seconds, script } = elderPrayerSegment(number, AIRED);
-    assert.equal(pauses_seconds.length, chips.length);
+    assert.ok(pauses_seconds.length >= chips.length && pauses_seconds.length <= chips.length + 1, "the wife and the children each get their own");
     assert.ok(pauses_seconds.every((s) => s >= 15 && s <= 20));
     const marked = [...script.matchAll(/\[Silence: (\d+) seconds\]/g)].map((m) => Number(m[1]));
     assert.deepEqual(marked, pauses_seconds);
@@ -819,11 +1021,15 @@ test("a current detail is prayed for; a stale, blank, undated or missing one get
 
 test("with an empty profile the prayer is only general words, and invents nothing", () => {
   const { script } = elderPrayerSegment(1, AIRED, fakeElder({}));
-  const prayers = script.split("\n\n").filter((p) => windowAreas.some((a) => p.startsWith(`${a.label}. `)));
-  assert.deepEqual(prayers, windowAreas.map((a) => `${a.label}. ${a.general}`));
+  const prayers = script.split("\n\n").filter((p) => windowAreas.some((a) => p.startsWith(a.prompt("Elder"))));
+  assert.deepEqual(prayers, windowAreas.map((a) => `${a.prompt("Elder")} ${a.general}`));
   assert.ok(!script.includes("you know this about their home"));
   // A general prayer can't assume a wife, a child or a job he may not have.
-  for (const { general } of FOCUS_AREAS) assert.ok(!/\b(wife|husband|spouse|son|daughter|kids|children|marriage|boss|job)\b/i.test(general), general);
+  const ASSUMES = /\b(wife|husband|spouse|son|daughter|kids|children|marriage|boss|job)\b/i;
+  for (const { general, prompt } of FOCUS_AREAS) {
+    assert.ok(!ASSUMES.test(general), general);
+    assert.ok(!ASSUMES.test(prompt("Elder")), prompt("Elder"));
+  }
 });
 
 test("the sample covers each case, and no out-of-date detail reaches the plan", () => {
@@ -835,12 +1041,15 @@ test("the sample covers each case, and no out-of-date detail reaches the plan", 
   assert.match(everything, /Aaron and Hannah/, "a current detail is used");
   for (const { detail } of Object.values(stale.areas)) assert.ok(!everything.includes(detail), detail);
   const caleb = rowOf(seedPlanner(SATURDAY, CHICAGO).episodes[2], "elder_prayer");
-  assert.ok(caleb.chips.includes("Marriage and home"), "his stale marriage detail was due this week, so the fallback really ran");
-  assert.ok(caleb.script.includes(FOCUS_AREAS.find((a) => a.area === "marriage").general));
-  const simon = ELDER_PROFILES.find((p) => p.person === "Simon Prescott").areas;
-  assert.ok(everything.includes(simon.health.detail));
-  assert.ok(!everything.includes(simon.children.detail) && !everything.includes(simon.work.detail));
-  assert.ok(!/as_of/.test(everything), "the profile itself stays on the server");
+  assert.ok(caleb.chips.includes("Marriage and children"), "his stale marriage detail was due this week, so the fallback really ran");
+  assert.ok(caleb.script.includes(FOCUS_AREAS.find((a) => a.area === "marriage_children").general));
+  assert.ok(!everything.includes("Dana") && !everything.includes("Jonah"), "and his family isn't named from stale fields");
+  const simon = ELDER_PROFILES.find((p) => p.person === "Simon Prescott");
+  const simonRow = rowOf(seedPlanner(SATURDAY, CHICAGO).episodes[1], "elder_prayer").chips;
+  assert.ok(simonRow.includes("Neighbors and friends") && simonRow.includes("Extended family"), "both a current and a stale field were due");
+  assert.ok(everything.includes(simon.areas.neighbors.detail));
+  assert.ok(!everything.includes(simon.areas.extended_family.detail));
+  assert.ok(!everything.includes(simon.children[0].request.detail) && !everything.includes(simon.areas.work.detail));
 });
 
 // Runtime.
@@ -865,19 +1074,25 @@ test("every combination of library segments in every episode stays within 25 to 
       checked++;
     }
   }
-  assert.equal(checked, 4 * 6 * 6 * 6);
+  assert.equal(checked, 4 * rows.leadership.length * rows.devotional.length * rows.brotherhood.length);
 });
 
 test("long segments trim Theology, then Our People, and the time comes back when they go", () => {
   const plan = seedPlanner(SATURDAY, CHICAGO);
   const thursday = plan.episodes[3];
   assert.equal(runtime(thursday), 30);
-  applyPlannerAction(plan, { action: "set_segment", episode_id: thursday.id, kind: "leadership", library_id: "lead-stand-together" });
+  // A long fake segment for each row, so this doesn't lean on the seed's lengths.
+  const long = (kind, minutes) => {
+    const row = rowOf(thursday, kind);
+    thursday.segments = thursday.segments.map((s) => (s === row ? { ...s, minutes } : s));
+    fitRuntime(thursday);
+  };
+  long("leadership", 4);
   assert.equal(rowOf(thursday, "theology").minutes, 4);
   assert.equal(rowOf(thursday, "people").minutes, 3);
-  applyPlannerAction(plan, { action: "set_segment", episode_id: thursday.id, kind: "devotional", library_id: "dev-vine" });
+  long("devotional", 5);
   assert.equal(rowOf(thursday, "theology").minutes, 3);
-  applyPlannerAction(plan, { action: "set_segment", episode_id: thursday.id, kind: "brotherhood", library_id: "bro-find-the-crack" });
+  long("brotherhood", 4);
   assert.equal(rowOf(thursday, "people").minutes, 2);
   assert.equal(runtime(thursday), 30);
   for (const kind of LIBRARY_ROWS) applyPlannerAction(plan, { action: "set_segment", episode_id: thursday.id, kind, library_id: null });

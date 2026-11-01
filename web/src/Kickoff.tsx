@@ -1,7 +1,9 @@
 // The weekly kickoff: the leader says what matters this week, and matching library segments go into that
-// week's rows. Only the tags read from the answers choose segments. The words themselves stay on the
-// leader's own list, and nothing here is sent or voiced.
-import type { PlannerAction, PlannerView } from "@two-hats/shared/planner";
+// week's rows. Only the tags read from the answers choose segments. Those words stay on the leader's own
+// list. Household details are separate: entered on purpose for a man's prayer, they do reach that script.
+// Nothing here is sent or voiced.
+import type { FocusArea } from "@two-hats/shared/elder-prayer";
+import type { KickoffHouseholdDetail, PlannerAction, PlannerView } from "@two-hats/shared/planner";
 import { useEffect, useState } from "preact/hooks";
 import { api } from "./api";
 
@@ -15,6 +17,7 @@ export function Kickoff({ onFailure, go }: { onFailure: (failure: unknown) => st
   const [error, setError] = useState<string | null>(null);
   const [priorities, setPriorities] = useState("");
   const [issues, setIssues] = useState("");
+  const [household, setHousehold] = useState<Record<string, { area?: FocusArea; detail: string }>>({});
 
   useEffect(() => {
     api.planner()
@@ -39,9 +42,19 @@ export function Kickoff({ onFailure, go }: { onFailure: (failure: unknown) => st
     }
   };
 
+  const elders = (plan?.episodes ?? []).filter((e) => e.status !== "published").flatMap((episode) => {
+    const row = episode.segments.find((s) => s.kind === "elder_prayer");
+    return row?.household ? [{ episode, profile: row.household }] : [];
+  });
+  const householdDetails: KickoffHouseholdDetail[] = elders.flatMap(({ episode, profile }) => {
+    const entry = household[episode.id];
+    const detail = entry?.detail.trim();
+    return detail ? [{ episode_id: episode.id, area: entry!.area ?? profile.fields[0]!.area, detail }] : [];
+  });
+
   const submit = (event: Event) => {
     event.preventDefault();
-    send({ action: "kickoff", priorities: priorities.trim(), issues: issues.trim() });
+    send({ action: "kickoff", priorities: priorities.trim(), issues: issues.trim(), ...(householdDetails.length ? { household: householdDetails } : {}) });
   };
 
   return (
@@ -53,20 +66,40 @@ export function Kickoff({ onFailure, go }: { onFailure: (failure: unknown) => st
       {plan && (
         <>
           <p class="pl-sub">
-            Week of {new Date(`${plan.week_of}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })} · Your answers choose segments for Leadership, Devotional and Brotherhood. You can change any of them in the grid.
+            Week of {new Date(`${plan.week_of}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })} · Let's build this week's episodes. Your answers choose segments for Leadership, Devotional and Brotherhood. You can change any of them in the grid.
           </p>
           <form class="kickoff-form" onSubmit={submit}>
             <label class="field">
-              <span>What are your priorities for the men this week?</span>
+              <span>What priorities do you have for your team?</span>
               <textarea rows={4} maxLength={2000} placeholder={'e.g. "Growing in humility, and working better as a team."'} value={priorities} onInput={(e) => setPriorities(e.currentTarget.value)} />
             </label>
             <label class="field">
-              <span>What issues are you seeing?</span>
+              <span>Any issues you're seeing?</span>
               <textarea rows={4} maxLength={2000} placeholder={'e.g. "Some friction after last week\'s criticism."'} value={issues} onInput={(e) => setIssues(e.currentTarget.value)} />
             </label>
             <p class="details">Describe the issue rather than the man. Your words go on this week's fresh content list on the Podcasts tab, and only their topics are used to choose segments. Changing an episode's rows turns its Auto off until you approve it again.</p>
+            {elders.length > 0 && (
+              <fieldset class="kickoff-household">
+                <legend>Anything new in this week's elder households? (optional)</legend>
+                <p class="details">These words are read to all the men in that episode's prayer, dated today. Add only what the man has agreed to share.</p>
+                {elders.map(({ episode, profile }) => (
+                  <div class="kickoff-household-row" key={episode.id}>
+                    <label class="field">
+                      <span>{profile.person}: area</span>
+                      <select value={household[episode.id]?.area ?? profile.fields[0]!.area} onChange={(e) => setHousehold({ ...household, [episode.id]: { detail: household[episode.id]?.detail ?? "", area: e.currentTarget.value as FocusArea } })}>
+                        {profile.fields.map((field) => <option value={field.area} key={field.area}>{field.label}</option>)}
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span>{profile.person}: what's new</span>
+                      <input maxLength={500} value={household[episode.id]?.detail ?? ""} onInput={(e) => setHousehold({ ...household, [episode.id]: { ...household[episode.id], detail: e.currentTarget.value } })} />
+                    </label>
+                  </div>
+                ))}
+              </fieldset>
+            )}
             <div class="actions">
-              <button class="primary" disabled={busy || (!priorities.trim() && !issues.trim())}>Match segments</button>
+              <button class="primary" disabled={busy || (!priorities.trim() && !issues.trim() && householdDetails.length === 0)}>Match segments</button>
               <button type="button" class="quiet" disabled={busy} onClick={() => send({ action: "skip_kickoff" })}>Skip this week</button>
             </div>
           </form>
@@ -82,7 +115,7 @@ export function Kickoff({ onFailure, go }: { onFailure: (failure: unknown) => st
                     <td>{item.issue_labels.join(", ")}</td>
                     <td>{item.scripture}</td>
                     <td>{item.minutes} min</td>
-                    <td>{item.source}</td>
+                    <td>{item.source_label}{item.source.date ? `, ${item.source.date}` : ""}</td>
                   </tr>
                 ))}
               </tbody>

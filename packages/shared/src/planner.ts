@@ -3,7 +3,7 @@
 // takes that approval back until the leader gives it again. Publishing and regenerating here only
 // change the sample plan: nothing reaches the men, the items table or a voice service.
 import { isoToLocalInput, localInputToIso } from "./dates.ts";
-import { elderPrayerSegment } from "./elder-prayer.ts";
+import { ELDER_PROFILES, editedProfile, elderForEpisode, elderPrayerSegment, type ElderProfile, type FocusArea, type HouseholdEdit } from "./elder-prayer.ts";
 import { BIBLE_FACTS, PLANNED_EPISODES, WEEK_THEME, factSegment, type PlannedSegment, type SegmentKind } from "./planner-content.ts";
 import { ISSUE_LABELS, LIBRARY_ROWS, LIBRARY_SUMMARY, SEGMENT_LIBRARY, matchesForRow, placedSegment, tagsFromAnswers, type IssueTag, type LibraryRow, type LibrarySummary } from "./segment-library.ts";
 
@@ -48,6 +48,8 @@ export interface PlannerState {
   next_fact: number;
   week_notes: string[];
   kickoff: Kickoff | null;
+  /** Household profiles the leader changed this week, by person. The sample keeps them with the plan, so they end with the week. */
+  household_updates: Record<string, ElderProfile>;
   episodes: PlannerEpisode[];
 }
 
@@ -67,7 +69,14 @@ export interface PublishWindow {
   text: string;
 }
 
-export type PlannerEpisodeView = PlannerEpisode & { approved: boolean; air_label: string; runtime_minutes: number; window: PublishWindow };
+/** One household detail from the kickoff, for the elder of the named episode. */
+export interface KickoffHouseholdDetail {
+  episode_id: string;
+  area: FocusArea;
+  detail: string;
+}
+
+export type PlannerEpisodeView =PlannerEpisode & { approved: boolean; air_label: string; runtime_minutes: number; window: PublishWindow };
 export type PlannerView = Omit<PlannerState, "episodes" | "next_fact" | "version"> & { total_minutes: number; episodes: PlannerEpisodeView[]; library: LibrarySummary[]; kickoff_labels: string[] };
 
 export type PlannerAction =
@@ -77,10 +86,11 @@ export type PlannerAction =
   | { action: "publish"; episode_id: string }
   | { action: "request_change"; episode_id: string; note: string }
   | { action: "fresh_week"; note: string }
-  | { action: "kickoff"; priorities: string; issues: string }
+  | { action: "kickoff"; priorities: string; issues: string; household?: KickoffHouseholdDetail[] }
   | { action: "skip_kickoff" }
   | { action: "set_segment"; episode_id: string; kind: LibraryRow; library_id: string | null }
-  | { action: "edit_segment"; episode_id: string; kind: LibraryRow; title: string; script: string };
+  | { action: "edit_segment"; episode_id: string; kind: LibraryRow; title: string; script: string }
+  | ({ action: "edit_household"; episode_id: string } & HouseholdEdit);
 
 /** The server's data layer for the planner: sample data, one plan per church. */
 export interface PlannerStore {
@@ -139,7 +149,7 @@ export function overallEpisodeNumber(weekOf: string, index: number) {
 }
 
 /** Raise this when the sample's content changes, so a plan saved earlier can't keep serving the old content. */
-export const PLANNER_VERSION = 5;
+export const PLANNER_VERSION = 6;
 
 export function seedPlanner(now: number, timezone: string): PlannerState {
   const week_of = planningWeek(now, timezone);
@@ -152,6 +162,7 @@ export function seedPlanner(now: number, timezone: string): PlannerState {
     next_fact: PLANNED_EPISODES.length % BIBLE_FACTS.length,
     week_notes: [],
     kickoff: null,
+    household_updates: {},
     episodes: PLANNED_EPISODES.map((planned, index) => {
       const number = overallEpisodeNumber(week_of, index);
       const air_at = localInputToIso(`${addDays(week_of, planned.day_offset)}T${planned.air_time}`, timezone);
@@ -282,6 +293,22 @@ function takeBackApproval(episode: PlannerEpisode) {
   episode.revision += 1;
 }
 
+const profilesIn = (state: PlannerState) => ELDER_PROFILES.map((profile) => state.household_updates[profile.person] ?? profile);
+
+/** The date in the church's timezone, for a detail's "as of". */
+const todayIn = (state: PlannerState, now: number) => isoToLocalInput(new Date(now).toISOString(), state.timezone).slice(0, 10);
+
+/** Saves a change to the household prayed for in this episode, and rewrites the rows that pray for him. */
+function editHousehold(state: PlannerState, episode: PlannerEpisode, edit: HouseholdEdit, now: number) {
+  const profile = elderForEpisode(episode.number, profilesIn(state));
+  state.household_updates[profile.person] = editedProfile(profile, edit, todayIn(state, now));
+  const profiles = profilesIn(state);
+  for (const open of state.episodes) {
+    if (open.status === "published") continue;
+    open.segments = open.segments.map((s) => (s.kind === "elder_prayer" ? elderPrayerSegment(open.number, open.air_at, profiles) : s));
+  }
+}
+
 const kickoffNotes = (kickoff: Kickoff | null) => [
   ...(kickoff?.priorities ? [`Priorities: ${kickoff.priorities}`] : []),
   ...(kickoff?.issues ? [`Issues: ${kickoff.issues}`] : []),
@@ -290,14 +317,17 @@ const kickoffNotes = (kickoff: Kickoff | null) => [
 /**
  * Records the week's kickoff and rebuilds the rows it placed. A published episode, a row the leader
  * changed by hand, and Carry the Load, which holds the week's shared needs, all stay as they are. With
- * no tags, every other row goes back to its default.
+ * no tags, every other row goes back to its default. Household details are the one thing typed here that
+ * a script may use, because the leader entered them for that purpose.
  */
-function placeKickoff(state: PlannerState, kickoff: Kickoff) {
+function placeKickoff(state: PlannerState, kickoff: Kickoff, household: KickoffHouseholdDetail[] = [], now = Date.now()) {
+  const targets = household.map((item) => ({ item, episode: stillOpen(episodeIn(state, item.episode_id)) }));
   const previous = kickoffNotes(state.kickoff);
   state.week_notes = [...state.week_notes.filter((note) => !previous.includes(note)), ...kickoffNotes(kickoff)];
   state.kickoff = kickoff;
   const open = state.episodes.filter((e) => e.status !== "published");
   const before = new Map(open.map((e) => [e.id, JSON.stringify(e.segments)]));
+  for (const { item, episode } of targets) editHousehold(state, episode, { details: [{ area: item.area, detail: item.detail }] }, now);
   for (const kind of LIBRARY_ROWS) {
     const rowOf = (episode: PlannerEpisode) => episode.segments.find((s) => s.kind === kind)!;
     const free = open.filter((e) => !rowOf(e).edited && rowOf(e).topic !== CARRY_THE_LOAD);
@@ -316,7 +346,7 @@ function placeKickoff(state: PlannerState, kickoff: Kickoff) {
 }
 
 /** Applies one action to the plan in place. */
-export function applyPlannerAction(state: PlannerState, change: PlannerAction): PlannerState {
+export function applyPlannerAction(state: PlannerState, change: PlannerAction, now = Date.now()): PlannerState {
   switch (change.action) {
     case "set_auto":
       stillOpen(episodeIn(state, change.episode_id)).auto_publish = change.on;
@@ -342,8 +372,8 @@ export function applyPlannerAction(state: PlannerState, change: PlannerAction): 
       state.week_notes.push(change.note);
       break;
     case "kickoff":
-      if (!change.priorities && !change.issues) throw new Error("Add a priority or an issue, or skip the kickoff.");
-      placeKickoff(state, { status: "answered", priorities: change.priorities, issues: change.issues, tags: tagsFromAnswers(change.priorities, change.issues) });
+      if (!change.priorities && !change.issues && !change.household?.length) throw new Error("Add a priority or an issue, or skip the kickoff.");
+      placeKickoff(state, { status: "answered", priorities: change.priorities, issues: change.issues, tags: tagsFromAnswers(change.priorities, change.issues) }, change.household, now);
       break;
     case "skip_kickoff":
       placeKickoff(state, { status: "skipped", priorities: "", issues: "", tags: [] });
@@ -363,6 +393,15 @@ export function applyPlannerAction(state: PlannerState, change: PlannerAction): 
       const row = episode.segments.find((s) => s.kind === change.kind)!;
       setRow(episode, change.kind, { ...row, title: change.title, script: change.script, edited: true });
       takeBackApproval(episode);
+      break;
+    }
+    case "edit_household": {
+      const episode = stillOpen(episodeIn(state, change.episode_id));
+      const { action: _, episode_id: __, ...edit } = change;
+      const open = state.episodes.filter((e) => e.status !== "published");
+      const before = new Map(open.map((e) => [e.id, JSON.stringify(e.segments)]));
+      editHousehold(state, episode, edit, now);
+      for (const e of open) if (before.get(e.id) !== JSON.stringify(e.segments)) takeBackApproval(e);
       break;
     }
   }

@@ -1,9 +1,36 @@
 # Two Hats: Status
 
+# Real segment library, and the kickoff and household prayer checked against the spec
+Written Sun Nov 1, 2026 (CT), on branch `podcast-planner`. Nothing was pushed or deployed. This replaces the next section wherever they differ. Voice cloning wasn't built.
+
+## Real segment library
+- **The seed:** `packages/shared/src/data/segment-library.json` holds 19 segments from 19 sermon corpus passages, none skipped: 7 Leadership, 6 Devotional and 6 Brotherhood. The same text is in `Segment Library.md` in the Sermon Vault. The elders and households stay fake.
+- **Quotations are checked.** Each segment keeps its source passage, and a test requires every double-quoted span in a script to be verbatim from it, apart from punctuation and capitals. Scripture outside the passage is paraphrased, without quotation marks.
+- **Tags follow the passage, not the topic it was pulled under.** The Moses passage is tagged humility, not team dynamics. `scripture_basis` says whether a Scripture tag came from the source row, the passage, or an editor. `adaptation_note` records each segment's limits.
+- **Scripts admit a source's limits out loud:** Baucham's reading of Ephesians 5:21 isn't mutual submission, The Local Church passage is about elders across churches, and the Galatians passage is about the consequences of sin rather than a heavy calendar.
+- **New issue tags:** faithfulness, envy, forgiveness, peacemaking and love one another. "Overwork" became "Weariness", and the same words still match it.
+- **Length:** minutes are words divided by 150, not a voiced timing.
+
+## Gaps fixed against `Spec.md`
+- **Focus areas:** exactly the spec's 8, with Thanksgiving last whenever it's drawn.
+- **As-of dates:** on every field, including the wife's name and each child. A stale or blank name isn't spoken.
+- **Prayer script:** opens by naming the family with thanks, gives each prompt its own silence, gives the wife and the children separate silences, and closes in thanksgiving. A child's prayer fits the child's age on the air date.
+- **Editable in the grid row:** "✎ Edit Elder Household Prayer" covers the wife, children and that episode's areas, showing each as-of date. Only what changes gets today's date. Saving takes back that episode's approval.
+- **Kickoff:** uses the spec's questions, and takes one optional household detail per man. Those details are the only typed words that reach a script. Priorities and issues still don't.
+
+## Not built
+- **Voice answers in the kickoff.** It's text only, though phone dictation works in its fields.
+- **The monthly check-in from each man.** It needs his own sign-in and a message to him.
+- **Pink, Charnock and Plurality Playbook segments.** The spec lists them as sources, but this seed is sermons only.
+- **Household changes lasting past the week.** The sample saves them with the plan, which is replaced each week.
+
+## Checked
+`pnpm test` passes all 227 tests: 18 RLS, 90 shared, 33 mock board, 32 Supabase and 54 web. All three packages typecheck. I looked at the desk kickoff, phone kickoff and household screenshots. A search of the built browser files found no script text. **Not tested:** Safari or a real iPhone, and the Scripture paraphrases and tags, which are from memory, against a Bible text.
+
 # Segment library, weekly kickoff and Elder Household Prayer
 Written Sun Nov 1, 2026 (CT), on branch `podcast-planner`. Nothing was pushed or deployed, and no network service was called. All the people, households and sources are made up.
 
-**Not checked against the written spec.** This session had no permission to read `Spec.md` in the Sermon Vault, so this was built from Chris's instructions alone. Please compare it with these sections: "Segment Library and Weekly Kickoff Interview", "Elder Household Prayer segment" and "Household Prayer variety". Voice cloning wasn't built.
+**Not checked against the written spec.** This session had no permission to read `Spec.md` in the Sermon Vault, so this was built from Chris's instructions alone. The section above covers that comparison.
 
 ## See it
 Run `pnpm dev:web`, sign in, and open Podcasts, then "Start the weekly kickoff", or go straight to `/podcasts/kickoff`. If a plan saved earlier doesn't show the new rows, `PLANNER_VERSION` was raised to replace it, so reload.
@@ -33,7 +60,7 @@ Run `pnpm dev:web`, sign in, and open Podcasts, then "Start the weekly kickoff",
 - **Keyword matching is simple.** It ignores negation, so "no pride issue" still tags humility. A model could read the answers later.
 
 ## Privacy notes
-These belong in `Security Log.md` in the Sermon Vault, which this session couldn't write to, so please copy them over.
+These are now in `Security Log.md` in the Sermon Vault, under "Nov 1 2026 (run 9)", with the new ones.
 - **Household details are read to all the men, with no consent flag.** Carry the Load requires `shareable: true`, but household profiles have only an "as of" date, so a health or marriage detail would air unless it's stale. Real profiles should need the elder's explicit agreement.
 - **Kickoff answers may name people or pastoral matters.** They're saved with the plan and shown on the fresh content list. The screen asks the leader to describe the issue rather than the man, but nothing enforces it. Fresh content that later feeds real scripts needs a check here.
 - **A plan's saved answers have no separate deletion.** They last until the plan is replaced for a new week, or until skipped or re-answered.

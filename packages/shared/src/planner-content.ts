@@ -3,6 +3,8 @@
 // modern-English versions of the public-domain sources they cite. The Bible Facts are a seed of the
 // shared curriculum in docs/bible-knowledge-curriculum.md, written as general knowledge.
 
+import type { HouseholdView } from "./elder-prayer.ts";
+
 export type SegmentKind = "people" | "prayer" | "elder_prayer" | "bible_fact" | "leadership" | "theology" | "devotional" | "brotherhood" | "closing_prayer";
 
 export interface PlannedSegment {
@@ -20,6 +22,8 @@ export interface PlannedSegment {
   matched_issues?: string[];
   /** The leader changed this row by hand, so a later kickoff leaves it alone. */
   edited?: boolean;
+  /** The Elder Household Prayer's profile fields for its editor, current values only. */
+  household?: HouseholdView;
   /** The silences in the Elder Household Prayer, in order. */
   pauses_seconds?: number[];
 }

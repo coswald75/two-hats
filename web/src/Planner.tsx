@@ -1,6 +1,7 @@
 // The week's podcast episodes as a grid: row labels down the side, one column per episode, and one
 // column at a time on a phone. Everything here acts on the sample plan: nothing is sent and no audio
 // is made.
+import type { HouseholdEdit, HouseholdView } from "@two-hats/shared/elder-prayer";
 import type { PlannerAction, PlannerEpisodeView, PlannerSegment, PlannerView } from "@two-hats/shared/planner";
 import type { LibraryRow, LibrarySummary } from "@two-hats/shared/segment-library";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -66,6 +67,61 @@ function RowEditor({ segment, kind, library, disabled, onSwap, onSave, onClose }
   );
 }
 
+const AS_OF_TEXT = { current: "as of", stale: "out of date, so a general prayer is used · was as of", empty: "empty, so a general prayer is used" };
+
+/** The Elder Household Prayer's own editor. Only what's changed gets today's "as of" date. */
+function HouseholdEditor({ household, disabled, onSave, onClose }: { household: HouseholdView; disabled: boolean; onSave: (edit: HouseholdEdit) => Promise<boolean>; onClose: () => void }) {
+  const [wife, setWife] = useState(household.wife);
+  const [children, setChildren] = useState(household.children);
+  const [details, setDetails] = useState(Object.fromEntries(household.fields.map((f) => [f.area, f.detail])));
+  const childrenValid = children.every((c) => c.name.trim() && /^\d{4}-\d{2}-\d{2}$/.test(c.born));
+  const submit = async (event: Event) => {
+    event.preventDefault();
+    const trimmed = children.map((c) => ({ name: c.name.trim(), born: c.born }));
+    const changed = household.fields.filter((f) => (details[f.area] ?? "").trim() !== f.detail);
+    const edit: HouseholdEdit = {
+      ...(wife.trim() !== household.wife ? { wife: wife.trim() } : {}),
+      ...(JSON.stringify(trimmed) !== JSON.stringify(household.children) ? { children: trimmed } : {}),
+      ...(changed.length ? { details: changed.map((f) => ({ area: f.area, detail: (details[f.area] ?? "").trim() })) } : {}),
+    };
+    if (Object.keys(edit).length === 0 || (await onSave(edit))) onClose();
+  };
+  return (
+    <form class="pl-row-edit" onSubmit={submit}>
+      <p class="details">{household.person}'s household. These words are read to all the men, so add only what he has agreed to share.</p>
+      <label class="field">
+        <span>Wife's name</span>
+        <input maxLength={100} value={wife} onInput={(e) => setWife(e.currentTarget.value)} />
+      </label>
+      {children.map((child, index) => (
+        <div class="pl-child" key={index}>
+          <label class="field">
+            <span>Child {index + 1}'s name</span>
+            <input maxLength={100} value={child.name} onInput={(e) => setChildren(children.map((c, i) => (i === index ? { ...c, name: e.currentTarget.value } : c)))} />
+          </label>
+          <label class="field">
+            <span>Child {index + 1}'s birth date</span>
+            <input type="date" value={child.born} onInput={(e) => setChildren(children.map((c, i) => (i === index ? { ...c, born: e.currentTarget.value } : c)))} />
+          </label>
+          <button type="button" class="quiet" onClick={() => setChildren(children.filter((_, i) => i !== index))}>Remove child {index + 1}</button>
+        </div>
+      ))}
+      <button type="button" class="quiet" onClick={() => setChildren([...children, { name: "", born: "" }])}>Add a child</button>
+      {household.fields.map((field) => (
+        <label class="field" key={field.area}>
+          <span>{field.label}</span>
+          <textarea rows={2} maxLength={500} value={details[field.area] ?? ""} onInput={(e) => setDetails({ ...details, [field.area]: e.currentTarget.value })} />
+          <small class="pl-as-of">{AS_OF_TEXT[field.state]}{field.as_of ? ` ${field.as_of}` : ""}</small>
+        </label>
+      ))}
+      <div class="actions">
+        <button class="primary" disabled={disabled || !childrenValid}>Save</button>
+        <button type="button" class="quiet" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 function Segment({ segment, episode, library, busy, change }: { segment: PlannerSegment; episode: PlannerEpisodeView; library: LibrarySummary[]; busy: boolean; change: (action: PlannerAction) => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -79,7 +135,7 @@ function Segment({ segment, episode, library, busy, change }: { segment: Planner
         {segment.title}
         {segment.chips.map((c) => <span class="chip" key={c}>{c}</span>)}
       </h4>
-      {kind && episode.status !== "published" && !editing && <button class="pl-edit-open" onClick={() => setEditing(true)}>✎ Edit {segment.label}</button>}
+      {(kind || segment.household) && episode.status !== "published" && !editing && <button class="pl-edit-open" onClick={() => setEditing(true)}>✎ Edit {segment.label}</button>}
       {kind && editing && (
         <RowEditor
           segment={segment}
@@ -88,6 +144,14 @@ function Segment({ segment, episode, library, busy, change }: { segment: Planner
           disabled={busy}
           onSwap={(library_id) => change({ action: "set_segment", episode_id: episode.id, kind, library_id })}
           onSave={(title, script) => change({ action: "edit_segment", episode_id: episode.id, kind, title, script })}
+          onClose={() => setEditing(false)}
+        />
+      )}
+      {segment.household && editing && (
+        <HouseholdEditor
+          household={segment.household}
+          disabled={busy}
+          onSave={(edit) => change({ action: "edit_household", episode_id: episode.id, ...edit })}
           onClose={() => setEditing(false)}
         />
       )}
