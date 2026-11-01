@@ -456,7 +456,7 @@ button.wide {
 .pl-labels,
 .pl-episode {
   display: grid;
-  grid-row: span 10;
+  grid-row: span 11;
   grid-template-rows: subgrid;
 }
 
@@ -705,6 +705,102 @@ button.wide {
   margin-top: 12px;
 }
 
+.pl-kickoff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--th-rule);
+  border-radius: 10px;
+  background: #e6eff2;
+  font-size: 14px;
+}
+
+.pl-kickoff p {
+  margin: 0;
+}
+
+.pl-kickoff a {
+  color: var(--th-teal);
+  font-weight: 600;
+}
+
+.pl-matched {
+  margin: 0 0 2px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #f6ecd0;
+  color: var(--th-text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.pl-edit-open {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--th-rust);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pl-row-edit {
+  margin-top: 6px;
+}
+
+.pl-row-edit .field {
+  margin: 0 0 6px;
+}
+
+.pl-row-edit select,
+.pl-row-edit input {
+  width: 100%;
+  min-width: 0;
+}
+
+.pl-row-edit .actions {
+  gap: 6px;
+}
+
+.kickoff-form {
+  max-width: 640px;
+}
+
+.kickoff-library {
+  margin-top: 24px;
+  overflow-x: auto;
+}
+
+.kickoff-library summary {
+  color: var(--th-teal);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kickoff-library table {
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.kickoff-library th,
+.kickoff-library td {
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid var(--th-rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.kickoff-row {
+  text-transform: capitalize;
+}
+
 .skeleton {
   border-radius: 4px;
   background: var(--th-rule);
@@ -887,6 +983,8 @@ button.wide {
   }
 
   .pl-change-open,
+  .pl-edit-open,
+  .pl-kickoff a,
   .pl-publish,
   .pl-fresh button.primary {
     min-height: 44px;

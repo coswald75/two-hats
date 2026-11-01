@@ -3,7 +3,7 @@
 // modern-English versions of the public-domain sources they cite. The Bible Facts are a seed of the
 // shared curriculum in docs/bible-knowledge-curriculum.md, written as general knowledge.
 
-export type SegmentKind = "people" | "prayer" | "bible_fact" | "leadership" | "theology" | "devotional" | "brotherhood" | "closing_prayer";
+export type SegmentKind = "people" | "prayer" | "elder_prayer" | "bible_fact" | "leadership" | "theology" | "devotional" | "brotherhood" | "closing_prayer";
 
 export interface PlannedSegment {
   kind: SegmentKind;
@@ -14,6 +14,14 @@ export interface PlannedSegment {
   chips: string[];
   minutes: number;
   script: string;
+  /** The library segment this row came from. */
+  library_id?: string;
+  /** The issues from the leader's kickoff that placed this row here. */
+  matched_issues?: string[];
+  /** The leader changed this row by hand, so a later kickoff leaves it alone. */
+  edited?: boolean;
+  /** The silences in the Elder Household Prayer, in order. */
+  pauses_seconds?: number[];
 }
 
 export interface PalaceRoom {
@@ -94,9 +102,9 @@ export const WEEK_THEME = "The God Who Does Not Change";
 const segment = (kind: SegmentKind, label: string, title: string, chips: string[], minutes: number, script: string): PlannedSegment => ({ kind, label, title, chips, minutes, script });
 const people = (topic: string, title: string, script: string): PlannedSegment => ({ ...segment("people", "Our People", title, [], 3, script), topic });
 const prayer = (title: string, script: string) => segment("prayer", "Prayer", title, [], 2, script);
-const leadership = (title: string, source: string, script: string) => segment("leadership", "Leadership", title, [source], 4, script);
-const theology = (title: string, chips: string[], script: string) => segment("theology", "Theology", title, chips, 6, script);
-const devotional = (title: string, script: string) => segment("devotional", "Devotional", title, [], 5, script);
+const leadership = (title: string, source: string, script: string) => segment("leadership", "Leadership", title, [source], 3, script);
+const theology = (title: string, chips: string[], script: string) => segment("theology", "Theology", title, chips, 5, script);
+const devotional = (title: string, script: string) => segment("devotional", "Devotional", title, [], 4, script);
 const brotherhood = (topic: string, title: string, script: string): PlannedSegment => ({ ...segment("brotherhood", "Brotherhood", title, [], 3, script), topic });
 
 const closingPrayer = (title: string, script: string) => segment("closing_prayer", "Closing Prayer", title, [], 1, script);
@@ -134,7 +142,7 @@ export function carryTheLoad(needs: BrotherNeed[] = MOCK_NEEDS): PlannedSegment 
   );
 }
 
-export const PLANNED_EPISODES: { title: string; day_offset: number; air_time: string; auto_publish: boolean; framing_minutes: number; segments: (PlannedSegment | "bible_fact")[] }[] = [
+export const PLANNED_EPISODES: { title: string; day_offset: number; air_time: string; auto_publish: boolean; framing_minutes: number; segments: (PlannedSegment | "bible_fact" | "elder_prayer")[] }[] = [
   {
     title: "God Needs Nothing",
     day_offset: 0,
@@ -144,6 +152,7 @@ export const PLANNED_EPISODES: { title: string; day_offset: number; air_time: st
     segments: [
       people("Birthdays & Anniversaries", "Dave T. turns 51 · Ben & Grace 20 yrs", "Good morning, men. Let's start with our own people this week.\n\nDave Turner turns fifty-one on Tuesday, so find him on Sunday and shake his hand. Ben and Grace Okafor mark twenty years of marriage on Thursday. Twenty years of keeping promises is worth a word of thanks from you."),
       prayer("For Dave, Ben & Grace", "Let's pray for them by name.\n\nFather, thank you for another year of Dave's life. Keep him strong in the work you've given him. Thank you for twenty years of Ben and Grace's marriage, and keep them tender toward each other. Amen."),
+      "elder_prayer",
       "bible_fact",
       leadership("Lead with the lever", "Lever", "Placeholder for a principle from Lever.\n\nA man with two jobs can't do everything well. Each morning, ask which one task moves the most, and do that first. Hand the rest to someone who is ready to grow."),
       theology("God is complete in himself", ["Pink, Attributes of God, ch. 1", "Charnock, Existence and Attributes"], "Placeholder for a modern-English version of Pink's chapter on the solitariness of God, with Charnock on God's existence.\n\nBefore there was a world, God lacked nothing. He didn't make us because he was lonely or short of help. That can sound cold until you see what it means: the God who needs nothing from you still chose to love you."),
@@ -161,6 +170,7 @@ export const PLANNED_EPISODES: { title: string; day_offset: number; air_time: st
     segments: [
       people("Servant Spotlight", "Mike A., opening the building", "This week's Servant Spotlight is Mike Alvarez.\n\nMike has unlocked the building before the early service for three years, and most of you have never seen him do it. Last month he also fixed the nursery door on his own Saturday, without being asked.\n\nThat's the kind of faithfulness that never makes the announcements. So let's announce it."),
       prayer("For Mike and those who serve unseen", "Father, thank you for Mike and for every man who serves where no one is looking. Keep them from growing tired, and let them know you see it all. Make us men who notice and give thanks. Amen."),
+      "elder_prayer",
       "bible_fact",
       leadership("Start with the decision", "Commonplace", "Placeholder for a principle from Commonplace.\n\nBefore a meeting or a hard conversation, write down the decision it needs to reach. If you can't name one, you may not need the meeting. Keep those notes in one place, and read back through them once a month."),
       theology("God's unchanging character", ["Pink, Attributes of God, ch. 7", "Charnock, Existence and Attributes"], "Placeholder for a modern-English version of Pink's chapter on the immutability of God, with Charnock on the same attribute.\n\nGod doesn't improve, and he doesn't decline. He doesn't have good days and bad days. Everything else you depend on will shift at some point, which is why this truth carries so much weight on a hard morning."),
@@ -178,6 +188,7 @@ export const PLANNED_EPISODES: { title: string; day_offset: number; air_time: st
     segments: [
       people("New & Prospective", "Guest cards: Whitaker family · Hollises joining", "Three names to know this week.\n\nThe Hollis family finished the membership class and will join on Sunday. Nate Pruitt has come to the class twice and has good questions. And we received a guest card from Carl and Joan Whitaker, who just moved here for work and sat near the back.\n\nLook for them. A name remembered does more than any welcome packet."),
       prayer("For the Hollises, Nate & the Whitakers", "Lord, thank you for bringing these people through our doors. Settle the Hollis family among us. Give Nate clear answers to honest questions. Help Carl and Joan find friends here quickly. Amen."),
+      "elder_prayer",
       "bible_fact",
       leadership("Rest is a duty", "Vesper", "Placeholder for a principle from Vesper.\n\nA man who never stops is telling himself the work depends on him. End the day on purpose. Name what's unfinished, hand it to God, and go to bed."),
       theology("God's faithfulness to his promises", ["Pink, Attributes of God, ch. 10", "Charnock, Existence and Attributes"], "Placeholder for a modern-English version of Pink's chapter on the faithfulness of God, with Charnock on God's truth.\n\nGod's faithfulness follows from what we heard last time. Because he doesn't change, his word doesn't expire. He has never needed to walk back a promise, and he won't begin with yours."),
@@ -195,6 +206,7 @@ export const PLANNED_EPISODES: { title: string; day_offset: number; air_time: st
     segments: [
       people("Urgent Needs", "Walt B. knee surgery · Lena M. job search", "Two urgent needs to close the week.\n\nWalt Brenner had knee surgery on Monday, and the family could use meals through next week. Lena Marsh lost her job at the end of last month and is looking for work in bookkeeping.\n\nIf you can take a meal or know of an opening, call the church office today."),
       prayer("For Walt's healing, Lena's provision", "Father, you know what Walt and Lena need before we ask. Heal Walt's knee and encourage his family. Open a door of work for Lena and meet her needs until it comes. Show each of us our part in it. Amen."),
+      "elder_prayer",
       "bible_fact",
       leadership("Small reps, compounded", "Levered Workout", "Placeholder for a principle from Levered Workout.\n\nTwenty minutes of hard work a few times a week does more than one heroic Saturday. The same holds for prayer, for reading, and for time with your kids. Put the small reps on the calendar."),
       theology("The patience of God", ["Pink, Attributes of God, ch. 12", "Charnock, Existence and Attributes"], "Placeholder for a modern-English version of Pink's chapter on the patience of God, with Charnock on the same attribute.\n\nGod's patience isn't weakness, and it isn't indifference. He holds back judgment he has every right to bring. Every morning a sinner wakes up is a morning God has chosen to wait."),

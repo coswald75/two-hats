@@ -126,6 +126,11 @@ describe("on mock data", () => {
       assert.equal((await stranger.post("/api/planner", { action: "set_auto_all", on: true })).status, 401);
       assert.equal((await leader.post("/api/planner", { action: "set_turnaround", hours: 73 })).status, 400);
       assert.equal((await leader.post("/api/planner", { action: "publish", episode_id: "nope" })).status, 409);
+      assert.equal((await stranger.post("/api/planner", { action: "kickoff", priorities: "Humility", issues: "" })).status, 401);
+      assert.equal((await leader.post("/api/planner", { action: "kickoff", priorities: "x".repeat(2001), issues: "" })).status, 400);
+      assert.equal((await leader.post("/api/planner", { action: "kickoff", priorities: "  ", issues: "" })).status, 409);
+      assert.equal((await leader.post("/api/planner", { action: "set_segment", episode_id: "episode-1", kind: "elder_prayer", library_id: null })).status, 400);
+      assert.equal((await leader.post("/api/planner", { action: "skip_kickoff" }, { origin: "https://attacker.example" })).status, 403);
       assert.equal((await leader.post("/api/planner", { action: "set_auto_all", on: false }, { origin: "https://attacker.example" })).status, 403);
       const { planner } = await (await leader.post("/api/planner", { action: "set_turnaround", hours: 12, church_id: OTHER_CHURCH })).json();
       assert.equal(planner.episodes.length, 4);
@@ -505,7 +510,7 @@ describe("on mock data", () => {
       assert.ok(await page.locator(".episode").count(), "the player cards stay below the plan");
 
       const labels = await page.locator(".pl-labels > div").allTextContents();
-      assert.deepEqual(labels, ["", "Our People", "Prayer", "Bible Fact", "Leadership", "Theology", "Devotionaltied to Theology", "Brotherhood", "Closing Prayer", ""]);
+      assert.deepEqual(labels, ["", "Our People", "Prayer", "Elder Household Prayer", "Bible Fact", "Leadership", "Theology", "Devotionaltied to Theology", "Brotherhood", "Closing Prayer", ""]);
       const labelBox = await page.locator(".pl-labels").boundingBox();
       assert.ok(labelBox.x + labelBox.width <= (await columns.first().boundingBox()).x + 1, "the labels sit left of the first episode");
       const overflowing = await page.locator(".pl-labels > div").evaluateAll((cells) => cells.filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent));
@@ -528,7 +533,7 @@ describe("on mock data", () => {
       await first.getByText("Pink, Attributes of God, ch. 1").waitFor();
 
       // Each row starts level across all the columns.
-      for (const kind of ["people", "theology", "devotional", "brotherhood", "closing_prayer"]) {
+      for (const kind of ["people", "elder_prayer", "theology", "devotional", "brotherhood", "closing_prayer"]) {
         const tops = await page.locator(`.pl-cell[data-kind=${kind}]`).evaluateAll((cells) => cells.map((c) => Math.round(c.getBoundingClientRect().top)));
         assert.equal(tops.length, 4);
         assert.equal(new Set(tops).size, 1, `${kind} rows line up`);
@@ -536,7 +541,7 @@ describe("on mock data", () => {
 
       const theology = first.locator(".pl-cell[data-kind=theology]");
       assert.equal(await theology.getByText(/modern-English version/).isVisible(), false, "the script starts closed");
-      await theology.getByText("▸ View script · 6 min").waitFor();
+      await theology.getByText("▸ View script · 5 min").waitFor();
 
       for (const [index, episode] of plan.episodes.entries()) {
         const fact = columns.nth(index).locator(".pl-cell[data-kind=bible_fact]");
@@ -550,7 +555,7 @@ describe("on mock data", () => {
 
       await theology.getByText("View script").click();
       await theology.getByText(/modern-English version/).waitFor();
-      await theology.getByText("▾ Hide script · 6 min").waitFor();
+      await theology.getByText("▾ Hide script · 5 min").waitFor();
 
       const brotherhood = first.locator(".pl-cell[data-kind=brotherhood]");
       await brotherhood.getByText("Name a Brother").waitFor();
@@ -681,6 +686,118 @@ describe("on mock data", () => {
       await swipe(200, 150, 100, 500);
       assert.deepEqual(await visible(), [2], "scrolling down isn't a swipe");
       await page.screenshot({ path: `${OUT}phone-planner.png`, fullPage: true });
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("the Elder Household Prayer sits right after Prayer, with its areas and silences", async () => {
+      const { page, context, problems } = await open({ width: 1280, height: 960 });
+      await signInOnPage(page);
+      await nav(page, "Podcasts").click();
+      const second = page.locator(".pl-episode").nth(1);
+      await second.waitFor();
+      const kinds = await second.locator(".pl-cell[data-kind]").evaluateAll((cells) => cells.map((c) => c.dataset.kind));
+      assert.equal(kinds.indexOf("elder_prayer"), kinds.indexOf("prayer") + 1);
+      const row = second.locator(".pl-cell[data-kind=elder_prayer]");
+      await row.getByText("Simon P. and his household").waitFor();
+      await row.locator(".chip", { hasText: "Health and rest" }).waitFor();
+      await row.getByText("▸ View script · 3 min").click();
+      await row.getByText("[Silence: 20 seconds]").first().waitFor();
+      assert.equal(await row.getByRole("button", { name: /Edit/ }).count(), 0, "a kickoff or row editor doesn't touch this row");
+      const { planner } = await (await leader.get("/api/planner")).json();
+      const everything = JSON.stringify(planner);
+      assert.ok(!everything.includes("move across town"), "Caleb's stale detail, due this week, never reaches the browser");
+      assert.ok(!everything.includes("as_of"));
+      for (const episode of planner.episodes) assert.ok(episode.runtime_minutes >= 25 && episode.runtime_minutes <= 30, episode.id);
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("the weekly kickoff has its own address, places tagged segments, feeds fresh content, and can be skipped", async () => {
+      const { page, context, problems } = await open({ width: 1280, height: 960 });
+      await signInOnPage(page);
+      await nav(page, "Podcasts").click();
+      await page.locator(".pl-kickoff").getByText(/Tell Two Hats what matters/).waitFor();
+
+      await page.getByRole("link", { name: "Start the weekly kickoff" }).click();
+      await page.getByRole("heading", { name: "Weekly Kickoff", level: 1 }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/podcasts/kickoff");
+      await page.waitForFunction(() => document.title === "Weekly Kickoff · Two Hats");
+      assert.equal(await nav(page, "Podcasts").getAttribute("aria-current"), "page");
+      assert.equal(await page.locator(".pl-episode").count(), 0);
+      assert.equal(await page.locator(".episode").count(), 0, "the player cards stay on the Podcasts page");
+
+      await page.reload();
+      await page.getByRole("heading", { name: "Weekly Kickoff", level: 1 }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/podcasts/kickoff", "a stable address that survives a reload");
+
+      const match = page.getByRole("button", { name: "Match segments" });
+      assert.equal(await match.isDisabled(), true, "nothing to match yet");
+      await page.getByText(/The segment library \(\d+\)/).click();
+      await page.locator(".kickoff-library").getByRole("cell", { name: "Lead by going last" }).waitFor();
+      await page.locator(".kickoff-library").getByRole("cell", { name: "Mark 10:42–45" }).waitFor();
+      await page.screenshot({ path: `${OUT}kickoff.png`, fullPage: true });
+
+      await page.getByLabel("What are your priorities for the men this week?").fill("Humility <img src=x onerror=alert(1)>");
+      await page.getByLabel("What issues are you seeing?").fill("Some friction and criticism on the team");
+      await match.click();
+      await page.getByRole("heading", { name: "This Week's Podcasts", level: 1 }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/podcasts");
+      await page.locator(".pl-kickoff").getByText(/segments matched from your priorities \(Humility, /).waitFor();
+
+      const columns = page.locator(".pl-episode");
+      const leadership = columns.nth(1).locator(".pl-cell[data-kind=leadership]");
+      await leadership.getByText(/^Matched from your priorities · /).waitFor();
+      for (const kind of ["leadership", "devotional", "brotherhood"]) {
+        assert.ok(await page.locator(`.pl-cell[data-kind=${kind}] .pl-matched`).count() > 0, kind);
+      }
+      assert.equal(await page.locator(".pl-cell[data-kind=elder_prayer] .pl-matched").count(), 0);
+      await page.getByRole("list", { name: "Added to this week" }).getByText("Issues: Some friction and criticism on the team").waitFor();
+      assert.equal(await page.locator(".planner img").count(), 0, "an answer can't inject markup");
+      await columns.nth(1).getByText("Drafted", { exact: true }).waitFor();
+      await page.screenshot({ path: `${OUT}planner-matched.png`, fullPage: true });
+
+      // Change a matched row in the grid: first its words, then the segment itself.
+      await leadership.getByRole("button", { name: "✎ Edit Leadership" }).click();
+      await leadership.getByLabel("Title").fill("My own leadership title");
+      await leadership.getByLabel("Script").fill("My own words for the men this week.");
+      await leadership.getByRole("button", { name: "Save" }).click();
+      await leadership.getByRole("heading", { name: /My own leadership title/ }).waitFor();
+      const devotional = columns.nth(1).locator(".pl-cell[data-kind=devotional]");
+      await devotional.getByRole("button", { name: "✎ Edit Devotional" }).click();
+      await devotional.getByLabel("Use a segment").selectOption({ label: "John 15:4–5 · The branch and the vine → prayer (5 min)" });
+      await devotional.getByRole("heading", { name: /The branch and the vine/ }).waitFor();
+      assert.equal(await devotional.locator(".pl-matched").count(), 0, "the leader chose this one");
+      await page.reload();
+      await leadership.getByRole("heading", { name: /My own leadership title/ }).waitFor();
+      for (const episode of (await planned()).episodes) assert.ok(episode.runtime_minutes >= 25 && episode.runtime_minutes <= 30, episode.id);
+
+      // The answers come back to change, and Skip then uses the defaults for everything not edited by hand.
+      await page.getByRole("link", { name: "Change the weekly kickoff" }).click();
+      const answer = page.getByLabel("What issues are you seeing?");
+      await page.waitForFunction(() => document.querySelectorAll("textarea")[1]?.value.includes("friction"));
+      assert.equal(await answer.inputValue(), "Some friction and criticism on the team");
+      await page.getByRole("button", { name: "Skip this week" }).click();
+      await page.locator(".pl-kickoff").getByText("Kickoff skipped: this week uses the scope-and-sequence defaults.").waitFor();
+      await leadership.getByRole("heading", { name: /My own leadership title/ }).waitFor();
+      await devotional.getByRole("heading", { name: /The branch and the vine/ }).waitFor();
+      assert.equal(await page.getByRole("list", { name: "Added to this week" }).getByText("Issues: Some friction").count(), 0);
+      const skipped = await planned();
+      assert.equal(skipped.episodes.flatMap((e) => e.segments).filter((s) => s.matched_issues && !s.edited).length, 0);
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("on a phone, the kickoff fits, opening straight from its address", async () => {
+      const { page, context, problems } = await open({ width: 390, height: 844 });
+      await signInOnPage(page);
+      await page.goto(`${base}/podcasts/kickoff`);
+      await page.getByRole("heading", { name: "Weekly Kickoff", level: 1 }).waitFor();
+      await page.getByRole("button", { name: "Skip this week" }).waitFor();
+      await page.getByText(/The segment library/).click();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.equal(overflow, 0, "nothing scrolls sideways");
+      await page.screenshot({ path: `${OUT}phone-kickoff.png`, fullPage: true });
       assert.deepEqual(problems, []);
       await context.close();
     });
@@ -827,6 +944,7 @@ describe("with Supabase secrets", () => {
     assert.equal((await (await lee.get("/api/planner")).json()).planner, null);
     assert.equal((await lee.post("/api/planner", { action: "set_auto_all", on: true })).status, 404);
     assert.equal((await lee.post("/api/planner", { action: "set_auto_all", on: true, church_id: DEMO_CHURCH })).status, 404);
+    assert.equal((await lee.post("/api/planner", { action: "kickoff", priorities: "Humility", issues: "" })).status, 404);
     const { planner } = await (await sam.get("/api/planner")).json();
     assert.ok(planner.episodes.some((e) => !e.auto_publish), "the refused calls changed nothing");
   });

@@ -1,5 +1,43 @@
 # Two Hats: Status
 
+# Segment library, weekly kickoff and Elder Household Prayer
+Written Sun Nov 1, 2026 (CT), on branch `podcast-planner`. Nothing was pushed or deployed, and no network service was called. All the people, households and sources are made up.
+
+**Not checked against the written spec.** This session had no permission to read `Spec.md` in the Sermon Vault, so this was built from Chris's instructions alone. Please compare it with these sections: "Segment Library and Weekly Kickoff Interview", "Elder Household Prayer segment" and "Household Prayer variety". Voice cloning wasn't built.
+
+## See it
+Run `pnpm dev:web`, sign in, and open Podcasts, then "Start the weekly kickoff", or go straight to `/podcasts/kickoff`. If a plan saved earlier doesn't show the new rows, `PLANNER_VERSION` was raised to replace it, so reload.
+
+## What's there
+- **Segment library:** `packages/shared/src/segment-library.ts` has 18 segments, 6 per row, each tagged with issues, Scripture, length, row and source. The kickoff screen lists them.
+- **Weekly kickoff:** `/podcasts/kickoff` has its own address and asks for priorities and issues. Keywords in the answers become tags, and matching segments go into Leadership, Devotional and Brotherhood, each marked "Matched from your priorities". Answers also appear on the fresh content list, prefixed "Priorities:" or "Issues:". The words themselves never reach a script.
+- **Skipping:** "Skip this week" puts rows the kickoff placed back on their defaults. A kickoff that matches nothing does the same.
+- **Editing in the grid:** each of those three rows has "✎ Edit", which offers a library segment, the default, or changes to the title and script.
+- **Elder Household Prayer:** `packages/shared/src/elder-prayer.ts` adds a 3-minute row right after Prayer in every episode, rotating through 5 fake elders by overall episode number. The areas shift with each episode, so the days of a week differ. Each man gets 3 areas on one turn and 4 on the next, so he can't get the same combination twice in a row. Each area is followed by 20 seconds of silence with 3 areas, or 15 with 4.
+- **Stale or empty details:** a detail is used only if it has words and a valid "as of" date within 90 days of the air date. Otherwise the area gets a general prayer that assumes nothing about his home. Unused details never leave the server.
+- **Runtime:** every episode stays at 25 to 30 minutes. Defaults went down a minute each for Leadership (3), Theology (5) and Devotional (4), so the seed still runs 29, 29, 28 and 30. If library segments run long, `fitRuntime` trims Theology to 3, then Our People to 2, and gives the time back when they go. A test checks all 216 row combinations in all 4 episodes.
+
+## Choices I made
+- **The focus areas, the 90-day limit and the general prayers are mine,** because the spec's rotating set wasn't readable: `FOCUS_AREAS` and `STALE_AFTER_DAYS` in `elder-prayer.ts`.
+- **A kickoff, or an edit, turns Auto off on each episode it changes,** the same as a change request, so nothing the leader approved changes and then publishes itself. Episodes it doesn't change stay approved. This means a broad kickoff turns Tue, Wed and Thu back to Drafted.
+- **A published episode is never changed. A row edited by hand survives later kickoffs and skips.** Choosing the default in the editor hands the row back to the kickoff.
+- **Carry the Load is never replaced by a kickoff,** so the week's shared needs aren't dropped. The leader can still swap it by hand.
+- **Each library segment is used once a week.** If fewer match than there are episodes, the earliest open episodes get them and later ones stay on the default.
+- **A matched Devotional isn't tied to that day's Theology,** though the row label still says it is.
+
+## Checked
+`pnpm test` passes all 211 tests: 18 RLS, 75 shared, 33 mock board, 32 Supabase and 53 web. All three packages typecheck. I looked at the desk and phone kickoff screenshots and the matched grid in `tests/out/web/`. **A date-related test was also fixed:** `show_board reads the demo church from the database` failed every Sunday, including on the previous commit, because the seed's item due "tomorrow" falls in next week's board. It now asks for tomorrow's week. **Not tested:** Safari or a real iPhone.
+
+## Open questions
+- **Compare with `Spec.md`,** especially the focus areas, the stale limit and how many segments a kickoff places.
+- **Keyword matching is simple.** It ignores negation, so "no pride issue" still tags humility. A model could read the answers later.
+
+## Privacy notes
+These belong in `Security Log.md` in the Sermon Vault, which this session couldn't write to, so please copy them over.
+- **Household details are read to all the men, with no consent flag.** Carry the Load requires `shareable: true`, but household profiles have only an "as of" date, so a health or marriage detail would air unless it's stale. Real profiles should need the elder's explicit agreement.
+- **Kickoff answers may name people or pastoral matters.** They're saved with the plan and shown on the fresh content list. The screen asks the leader to describe the issue rather than the man, but nothing enforces it. Fresh content that later feeds real scripts needs a check here.
+- **A plan's saved answers have no separate deletion.** They last until the plan is replaced for a new week, or until skipped or re-answered.
+
 # Podcast planner
 Written Sat Oct 31, 2026 (CT). The work is on branch `podcast-planner`, off `web-board`, and isn't merged. Nothing was deployed, no DNS or secret was changed, nothing touched the Supabase project, and no voice service was called.
 

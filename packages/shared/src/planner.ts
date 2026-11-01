@@ -3,10 +3,14 @@
 // takes that approval back until the leader gives it again. Publishing and regenerating here only
 // change the sample plan: nothing reaches the men, the items table or a voice service.
 import { isoToLocalInput, localInputToIso } from "./dates.ts";
+import { elderPrayerSegment } from "./elder-prayer.ts";
 import { BIBLE_FACTS, PLANNED_EPISODES, WEEK_THEME, factSegment, type PlannedSegment, type SegmentKind } from "./planner-content.ts";
+import { ISSUE_LABELS, LIBRARY_ROWS, LIBRARY_SUMMARY, SEGMENT_LIBRARY, matchesForRow, placedSegment, tagsFromAnswers, type IssueTag, type LibraryRow, type LibrarySummary } from "./segment-library.ts";
 
 export const DEFAULT_TURNAROUND_HOURS = 12;
 export const MAX_TURNAROUND_HOURS = 72;
+export const MIN_RUNTIME_MINUTES = 25;
+export const MAX_RUNTIME_MINUTES = 30;
 
 export type { SegmentKind };
 export type PlannerSegment = PlannedSegment;
@@ -26,6 +30,14 @@ export interface PlannerEpisode {
   segments: PlannerSegment[];
 }
 
+/** What the leader said in the week's kickoff, or that they skipped it. */
+export interface Kickoff {
+  status: "answered" | "skipped";
+  priorities: string;
+  issues: string;
+  tags: IssueTag[];
+}
+
 export interface PlannerState {
   /** The sample's content version: a plan saved under an older one is replaced. */
   version: number;
@@ -35,6 +47,7 @@ export interface PlannerState {
   turnaround_hours: number;
   next_fact: number;
   week_notes: string[];
+  kickoff: Kickoff | null;
   episodes: PlannerEpisode[];
 }
 
@@ -55,7 +68,7 @@ export interface PublishWindow {
 }
 
 export type PlannerEpisodeView = PlannerEpisode & { approved: boolean; air_label: string; runtime_minutes: number; window: PublishWindow };
-export type PlannerView = Omit<PlannerState, "episodes" | "next_fact" | "version"> & { total_minutes: number; episodes: PlannerEpisodeView[] };
+export type PlannerView = Omit<PlannerState, "episodes" | "next_fact" | "version"> & { total_minutes: number; episodes: PlannerEpisodeView[]; library: LibrarySummary[]; kickoff_labels: string[] };
 
 export type PlannerAction =
   | { action: "set_auto"; episode_id: string; on: boolean }
@@ -63,7 +76,11 @@ export type PlannerAction =
   | { action: "set_turnaround"; hours: number }
   | { action: "publish"; episode_id: string }
   | { action: "request_change"; episode_id: string; note: string }
-  | { action: "fresh_week"; note: string };
+  | { action: "fresh_week"; note: string }
+  | { action: "kickoff"; priorities: string; issues: string }
+  | { action: "skip_kickoff" }
+  | { action: "set_segment"; episode_id: string; kind: LibraryRow; library_id: string | null }
+  | { action: "edit_segment"; episode_id: string; kind: LibraryRow; title: string; script: string };
 
 /** The server's data layer for the planner: sample data, one plan per church. */
 export interface PlannerStore {
@@ -122,7 +139,7 @@ export function overallEpisodeNumber(weekOf: string, index: number) {
 }
 
 /** Raise this when the sample's content changes, so a plan saved earlier can't keep serving the old content. */
-export const PLANNER_VERSION = 4;
+export const PLANNER_VERSION = 5;
 
 export function seedPlanner(now: number, timezone: string): PlannerState {
   const week_of = planningWeek(now, timezone);
@@ -134,18 +151,26 @@ export function seedPlanner(now: number, timezone: string): PlannerState {
     turnaround_hours: DEFAULT_TURNAROUND_HOURS,
     next_fact: PLANNED_EPISODES.length % BIBLE_FACTS.length,
     week_notes: [],
-    episodes: PLANNED_EPISODES.map((planned, index) => ({
-      id: `episode-${index + 1}`,
-      number: overallEpisodeNumber(week_of, index),
-      title: planned.title,
-      air_at: localInputToIso(`${addDays(week_of, planned.day_offset)}T${planned.air_time}`, timezone),
-      status: "draft",
-      auto_publish: planned.auto_publish,
-      revision: 1,
-      notes: [],
-      framing_minutes: planned.framing_minutes,
-      segments: planned.segments.map((s) => (s === "bible_fact" ? factSegment(BIBLE_FACTS[index % BIBLE_FACTS.length]!, overallEpisodeNumber(week_of, index)) : s)),
-    })),
+    kickoff: null,
+    episodes: PLANNED_EPISODES.map((planned, index) => {
+      const number = overallEpisodeNumber(week_of, index);
+      const air_at = localInputToIso(`${addDays(week_of, planned.day_offset)}T${planned.air_time}`, timezone);
+      return {
+        id: `episode-${index + 1}`,
+        number,
+        title: planned.title,
+        air_at,
+        status: "draft",
+        auto_publish: planned.auto_publish,
+        revision: 1,
+        notes: [],
+        framing_minutes: planned.framing_minutes,
+        segments: planned.segments.map((s) => {
+          if (s === "bible_fact") return factSegment(BIBLE_FACTS[index % BIBLE_FACTS.length]!, number);
+          return s === "elder_prayer" ? elderPrayerSegment(number, air_at) : s;
+        }),
+      };
+    }),
   };
 }
 
@@ -173,13 +198,36 @@ export function currentPlanner(saved: PlannerState | undefined, now: number, tim
   return publishDue(plan, now);
 }
 
+const runtimeOf = (episode: PlannerEpisode) => episode.segments.reduce((sum, s) => sum + s.minutes, episode.framing_minutes);
+
+/** The rows that give up time when library segments run long, in the order they give it, down to these floors. */
+const TRIMMED_ROWS: { kind: SegmentKind; full: number; floor: number }[] = [
+  { kind: "theology", full: 5, floor: 3 },
+  { kind: "people", full: 3, floor: 2 },
+];
+
+/** Holds an episode to the runtime limit: gives trimmed rows their full time back, then trims what's over. */
+export function fitRuntime(episode: PlannerEpisode) {
+  const minutesOf = (kind: SegmentKind, minutes: number) => {
+    episode.segments = episode.segments.map((s) => (s.kind === kind ? { ...s, minutes } : s));
+  };
+  for (const { kind, full } of TRIMMED_ROWS) minutesOf(kind, full);
+  let over = runtimeOf(episode) - MAX_RUNTIME_MINUTES;
+  for (const { kind, full, floor } of TRIMMED_ROWS) {
+    const cut = Math.max(0, Math.min(over, full - floor));
+    minutesOf(kind, full - cut);
+    over -= cut;
+  }
+  return episode;
+}
+
 export function plannerView(state: PlannerState, now: number): PlannerView {
   const { next_fact: _, version: __, ...rest } = state;
   const episodes = state.episodes.map((episode) => ({
     ...episode,
     approved: isApproved(episode),
     air_label: new Intl.DateTimeFormat("en-US", { timeZone: state.timezone, weekday: "short", month: "short", day: "numeric" }).format(new Date(episode.air_at)),
-    runtime_minutes: episode.segments.reduce((sum, s) => sum + s.minutes, episode.framing_minutes),
+    runtime_minutes: runtimeOf(episode),
     window: publishWindow({
       air_at: episode.air_at,
       turnaround_hours: state.turnaround_hours,
@@ -189,7 +237,13 @@ export function plannerView(state: PlannerState, now: number): PlannerView {
       timezone: state.timezone,
     }),
   }));
-  return { ...rest, total_minutes: episodes.reduce((sum, e) => sum + e.runtime_minutes, 0), episodes };
+  return {
+    ...rest,
+    total_minutes: episodes.reduce((sum, e) => sum + e.runtime_minutes, 0),
+    episodes,
+    library: LIBRARY_SUMMARY,
+    kickoff_labels: (state.kickoff?.tags ?? []).map((tag) => ISSUE_LABELS[tag]),
+  };
 }
 
 function episodeIn(state: PlannerState, id: string) {
@@ -209,6 +263,56 @@ function regenerate(state: PlannerState, episode: PlannerEpisode) {
   state.next_fact = (state.next_fact + 1) % BIBLE_FACTS.length;
   episode.segments = episode.segments.map((s) => (s.kind === "bible_fact" ? factSegment(fact, episode.number) : s));
   episode.revision += 1;
+}
+
+const CARRY_THE_LOAD = "Carry the Load";
+
+/** The row's place in the scope and sequence, as the sample week planned it. */
+function defaultRow(state: PlannerState, episode: PlannerEpisode, kind: LibraryRow) {
+  return PLANNED_EPISODES[state.episodes.indexOf(episode)]!.segments.find((s) => typeof s !== "string" && s.kind === kind) as PlannedSegment;
+}
+
+function setRow(episode: PlannerEpisode, kind: LibraryRow, row: PlannedSegment) {
+  episode.segments = episode.segments.map((s) => (s.kind === kind ? row : s));
+}
+
+/** The leader approved the old version, so a changed episode can't publish itself until they approve again. */
+function takeBackApproval(episode: PlannerEpisode) {
+  episode.auto_publish = false;
+  episode.revision += 1;
+}
+
+const kickoffNotes = (kickoff: Kickoff | null) => [
+  ...(kickoff?.priorities ? [`Priorities: ${kickoff.priorities}`] : []),
+  ...(kickoff?.issues ? [`Issues: ${kickoff.issues}`] : []),
+];
+
+/**
+ * Records the week's kickoff and rebuilds the rows it placed. A published episode, a row the leader
+ * changed by hand, and Carry the Load, which holds the week's shared needs, all stay as they are. With
+ * no tags, every other row goes back to its default.
+ */
+function placeKickoff(state: PlannerState, kickoff: Kickoff) {
+  const previous = kickoffNotes(state.kickoff);
+  state.week_notes = [...state.week_notes.filter((note) => !previous.includes(note)), ...kickoffNotes(kickoff)];
+  state.kickoff = kickoff;
+  const open = state.episodes.filter((e) => e.status !== "published");
+  const before = new Map(open.map((e) => [e.id, JSON.stringify(e.segments)]));
+  for (const kind of LIBRARY_ROWS) {
+    const rowOf = (episode: PlannerEpisode) => episode.segments.find((s) => s.kind === kind)!;
+    const free = open.filter((e) => !rowOf(e).edited && rowOf(e).topic !== CARRY_THE_LOAD);
+    for (const episode of free) if (rowOf(episode).matched_issues) setRow(episode, kind, defaultRow(state, episode, kind));
+    const taken = new Set(state.episodes.map((e) => rowOf(e).library_id));
+    const queue = matchesForRow(kind, kickoff.tags).filter((item) => !taken.has(item.id));
+    for (const episode of free) {
+      const next = queue.shift();
+      if (next) setRow(episode, kind, placedSegment(next, kickoff.tags));
+    }
+  }
+  for (const episode of open) {
+    fitRuntime(episode);
+    if (before.get(episode.id) !== JSON.stringify(episode.segments)) takeBackApproval(episode);
+  }
 }
 
 /** Applies one action to the plan in place. */
@@ -237,6 +341,30 @@ export function applyPlannerAction(state: PlannerState, change: PlannerAction): 
     case "fresh_week":
       state.week_notes.push(change.note);
       break;
+    case "kickoff":
+      if (!change.priorities && !change.issues) throw new Error("Add a priority or an issue, or skip the kickoff.");
+      placeKickoff(state, { status: "answered", priorities: change.priorities, issues: change.issues, tags: tagsFromAnswers(change.priorities, change.issues) });
+      break;
+    case "skip_kickoff":
+      placeKickoff(state, { status: "skipped", priorities: "", issues: "", tags: [] });
+      break;
+    case "set_segment": {
+      const episode = stillOpen(episodeIn(state, change.episode_id));
+      const item = SEGMENT_LIBRARY.find((s) => s.id === change.library_id && s.row === change.kind);
+      if (change.library_id && !item) throw new Error("That segment isn't in the library for this row.");
+      // Choosing the default hands the row back to the kickoff.
+      setRow(episode, change.kind, item ? { ...placedSegment(item), edited: true } : defaultRow(state, episode, change.kind));
+      fitRuntime(episode);
+      takeBackApproval(episode);
+      break;
+    }
+    case "edit_segment": {
+      const episode = stillOpen(episodeIn(state, change.episode_id));
+      const row = episode.segments.find((s) => s.kind === change.kind)!;
+      setRow(episode, change.kind, { ...row, title: change.title, script: change.script, edited: true });
+      takeBackApproval(episode);
+      break;
+    }
   }
   return state;
 }

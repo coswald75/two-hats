@@ -2,12 +2,15 @@
 // column at a time on a phone. Everything here acts on the sample plan: nothing is sent and no audio
 // is made.
 import type { PlannerAction, PlannerEpisodeView, PlannerSegment, PlannerView } from "@two-hats/shared/planner";
+import type { LibraryRow, LibrarySummary } from "@two-hats/shared/segment-library";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "./api";
+import { KICKOFF_PATH } from "./Kickoff";
 
 const SWIPE_PX = 50;
+const LIBRARY_ROWS: LibraryRow[] = ["leadership", "devotional", "brotherhood"];
 
-const ROW_LABELS = ["Our People", "Prayer", "Bible Fact", "Leadership", "Theology", "Devotional", "Brotherhood", "Closing Prayer"];
+const ROW_LABELS = ["Our People", "Prayer", "Elder Household Prayer", "Bible Fact", "Leadership", "Theology", "Devotional", "Brotherhood", "Closing Prayer"];
 
 /** Moves as soon as it's clicked, and moves back if the server refuses. */
 function Switch({ label, name, checked, disabled, indeterminate, onToggle }: { label: string; name?: string; checked: boolean; disabled: boolean; indeterminate?: boolean; onToggle: (on: boolean) => Promise<boolean> }) {
@@ -30,16 +33,64 @@ function Switch({ label, name, checked, disabled, indeterminate, onToggle }: { l
   );
 }
 
-function Segment({ segment }: { segment: PlannerSegment }) {
+/** A Leadership, Devotional or Brotherhood row's own editor: pick from the library, or change the words. */
+function RowEditor({ segment, kind, library, disabled, onSwap, onSave, onClose }: { segment: PlannerSegment; kind: LibraryRow; library: LibrarySummary[]; disabled: boolean; onSwap: (libraryId: string | null) => Promise<boolean>; onSave: (title: string, script: string) => Promise<boolean>; onClose: () => void }) {
+  const [title, setTitle] = useState(segment.title);
+  const [script, setScript] = useState(segment.script);
+  const submit = async (event: Event) => {
+    event.preventDefault();
+    if (await onSave(title.trim(), script.trim())) onClose();
+  };
+  return (
+    <form class="pl-row-edit" onSubmit={submit}>
+      <label class="field">
+        <span>Use a segment</span>
+        <select value={segment.library_id ?? ""} disabled={disabled} onChange={async (e) => { if (await onSwap(e.currentTarget.value || null)) onClose(); }}>
+          <option value="">Scope-and-sequence default</option>
+          {library.filter((item) => item.row === kind).map((item) => <option value={item.id} key={item.id}>{item.title} ({item.minutes} min)</option>)}
+        </select>
+      </label>
+      <label class="field">
+        <span>Title</span>
+        <input maxLength={200} value={title} onInput={(e) => setTitle(e.currentTarget.value)} />
+      </label>
+      <label class="field">
+        <span>Script</span>
+        <textarea rows={6} maxLength={8000} value={script} onInput={(e) => setScript(e.currentTarget.value)} />
+      </label>
+      <div class="actions">
+        <button class="primary" disabled={disabled || !title.trim() || !script.trim()}>Save</button>
+        <button type="button" class="quiet" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function Segment({ segment, episode, library, busy, change }: { segment: PlannerSegment; episode: PlannerEpisodeView; library: LibrarySummary[]; busy: boolean; change: (action: PlannerAction) => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const kind = LIBRARY_ROWS.find((row) => row === segment.kind);
   return (
     <section class="pl-cell" data-kind={segment.kind}>
       <p class="pl-row-label">{segment.label}</p>
       {segment.topic && <p class="pl-topic">{segment.topic}</p>}
+      {segment.matched_issues && <p class="pl-matched">Matched from your priorities · {segment.matched_issues.join(", ")}</p>}
       <h4>
         {segment.title}
         {segment.chips.map((c) => <span class="chip" key={c}>{c}</span>)}
       </h4>
+      {kind && episode.status !== "published" && !editing && <button class="pl-edit-open" onClick={() => setEditing(true)}>✎ Edit {segment.label}</button>}
+      {kind && editing && (
+        <RowEditor
+          segment={segment}
+          kind={kind}
+          library={library}
+          disabled={busy}
+          onSwap={(library_id) => change({ action: "set_segment", episode_id: episode.id, kind, library_id })}
+          onSave={(title, script) => change({ action: "edit_segment", episode_id: episode.id, kind, title, script })}
+          onClose={() => setEditing(false)}
+        />
+      )}
       <details class="pl-script" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>{open ? "▾ Hide script" : "▸ View script"} · {segment.minutes} min</summary>
         <div class="pl-script-text">
@@ -85,7 +136,7 @@ function ChangeBox({ episode, disabled, onSubmit }: { episode: PlannerEpisodeVie
   );
 }
 
-function Episode({ episode, active, busy, change }: { episode: PlannerEpisodeView; active: boolean; busy: boolean; change: (action: PlannerAction) => Promise<boolean> }) {
+function Episode({ episode, library, active, busy, change }: { episode: PlannerEpisodeView; library: LibrarySummary[]; active: boolean; busy: boolean; change: (action: PlannerAction) => Promise<boolean> }) {
   const published = episode.status === "published";
   const { state, text } = episode.window;
   return (
@@ -98,7 +149,7 @@ function Episode({ episode, active, busy, change }: { episode: PlannerEpisodeVie
         <p class={`pl-banner ${state}`}>{text}</p>
         {!published && !episode.approved && <button class="pl-publish" disabled={busy} onClick={() => change({ action: "publish", episode_id: episode.id })}>Publish</button>}
       </header>
-      {episode.segments.map((segment) => <Segment segment={segment} key={segment.kind} />)}
+      {episode.segments.map((segment) => <Segment segment={segment} episode={episode} library={library} busy={busy} change={change} key={segment.kind} />)}
       <ChangeBox episode={episode} disabled={busy} onSubmit={(note) => change({ action: "request_change", episode_id: episode.id, note })} />
     </article>
   );
@@ -126,7 +177,30 @@ function FreshWeek({ busy, notes, onSubmit }: { busy: boolean; notes: string[]; 
   );
 }
 
-export function Planner({ onFailure }: { onFailure: (failure: unknown) => string }) {
+/** Where the week's kickoff stands, and the way into it. */
+function KickoffBanner({ plan, go }: { plan: PlannerView; go: (path: string) => void }) {
+  const matched = plan.episodes.flatMap((e) => e.segments).filter((s) => s.matched_issues).length;
+  let text = "Tell Two Hats what matters this week, and matching segments go into the rows below.";
+  if (plan.kickoff?.status === "skipped") text = "Kickoff skipped: this week uses the scope-and-sequence defaults.";
+  else if (plan.kickoff && matched === 0) text = "Kickoff saved. Nothing in the library matched, so this week uses the scope-and-sequence defaults.";
+  else if (plan.kickoff) text = `Kickoff saved: ${matched} ${matched === 1 ? "segment" : "segments"} matched from your priorities (${plan.kickoff_labels.join(", ")}).`;
+  return (
+    <div class="pl-kickoff">
+      <p>{text}</p>
+      <a
+        href={KICKOFF_PATH}
+        onClick={(event) => {
+          event.preventDefault();
+          go(KICKOFF_PATH);
+        }}
+      >
+        {plan.kickoff ? "Change the weekly kickoff" : "Start the weekly kickoff"}
+      </a>
+    </div>
+  );
+}
+
+export function Planner({ onFailure, go }: { onFailure: (failure: unknown) => string; go: (path: string) => void }) {
   const [plan, setPlan] = useState<PlannerView | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -207,6 +281,7 @@ export function Planner({ onFailure }: { onFailure: (failure: unknown) => string
         />{" "}
         hours after you publish
       </p>
+      <KickoffBanner plan={plan} go={go} />
       {error && <p class="error" role="alert">{error}</p>}
       <div class="pl-tabs" role="group" aria-label="Choose an episode">
         {plan.episodes.map((episode, index) => (
@@ -227,7 +302,7 @@ export function Planner({ onFailure }: { onFailure: (failure: unknown) => string
           {ROW_LABELS.map((label) => <div key={label}>{label}{label === "Devotional" && <small>tied to Theology</small>}</div>)}
           <div />
         </div>
-        {plan.episodes.map((episode, index) => <Episode episode={episode} active={index === shown} busy={busy} change={change} key={episode.id} />)}
+        {plan.episodes.map((episode, index) => <Episode episode={episode} library={plan.library} active={index === shown} busy={busy} change={change} key={episode.id} />)}
       </div>
       <FreshWeek busy={busy} notes={plan.week_notes} onSubmit={(note) => change({ action: "fresh_week", note })} />
       <p class="details pl-sample"><strong>Sample plan.</strong> Publish, Regenerate and Add to this week only change this sample: nothing is sent and no audio is made. Turning Auto on approves an episode, and the sample marks it published at its deadline. Regenerate keeps your note, rotates the Bible Fact and turns Auto off until you approve again, but rewrites no script.</p>

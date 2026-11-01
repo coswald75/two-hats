@@ -184,7 +184,9 @@ describe("with Supabase secrets", () => {
 
   describe("the tools", () => {
     test("show_board reads the demo church from the database", async () => {
-      const { structuredContent: board } = await mcp.callTool({ name: "show_board", arguments: {} });
+      // The seed's devotional is due tomorrow, which on a Sunday is already next week's board.
+      const tomorrow = new Date(Date.now() + 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+      const { structuredContent: board } = await mcp.callTool({ name: "show_board", arguments: { week_of: tomorrow } });
       assert.equal(board.church.name, "Grace Fellowship (sample)");
       assert.equal(board.team.length, 4);
       assert.ok(board.drafts.some((d) => d.id === SEEDED_DRAFT));

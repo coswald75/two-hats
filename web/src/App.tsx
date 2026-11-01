@@ -4,6 +4,7 @@ import { TabView, type DraftActions, type Tab } from "@two-hats/shared/ui/views"
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { api, ApiError, type Session } from "./api";
+import { Kickoff, KICKOFF_PATH } from "./Kickoff";
 import { Planner } from "./Planner";
 import { SignIn } from "./SignIn";
 
@@ -21,7 +22,8 @@ const PAGES: { tab: Tab; path: string; label: string; intro: string; icon: Compo
   { tab: "pathway", path: "/pathway", label: "Pathway", intro: "Each man's road toward ordination.", icon: icon(<><path d="M6 21c0-5 12-4 12-9s-8-4-8-8" /><circle cx="10" cy="4" r="1" /><circle cx="6" cy="21" r="1" /></>) },
 ];
 
-const pageFor = (pathname: string) => PAGES.find((p) => p.path === pathname) ?? PAGES[0]!;
+/** The kickoff has its own address, and sits under the Podcasts tab. */
+const pageFor = (pathname: string) => PAGES.find((p) => p.path === (pathname === KICKOFF_PATH ? "/podcasts" : pathname)) ?? PAGES[0]!;
 
 function usePage() {
   const [pathname, setPathname] = useState(window.location.pathname);
@@ -35,7 +37,7 @@ function usePage() {
     setPathname(path);
     window.scrollTo(0, 0);
   }, []);
-  return [pageFor(pathname), go] as const;
+  return [pageFor(pathname), go, pathname === KICKOFF_PATH] as const;
 }
 
 function weekTitle(board: BoardData) {
@@ -65,7 +67,7 @@ function Skeleton() {
 }
 
 function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => void }) {
-  const [page, go] = usePage();
+  const [page, go, kickoff] = usePage();
   const [board, setBoard] = useState<BoardData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
@@ -103,9 +105,9 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
   }, [load]);
 
   useEffect(() => {
-    document.title = `${page.label} · Two Hats`;
+    document.title = `${kickoff ? "Weekly Kickoff" : page.label} · Two Hats`;
     setActionError(null);
-  }, [page]);
+  }, [page, kickoff]);
 
   const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData }>) => {
     setBusy(item.id);
@@ -191,8 +193,9 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
         {board && actions && (
           <>
             {page.tab === "week" && <Stats board={board} />}
-            {page.tab === "podcasts" && <Planner onFailure={failed} />}
-            <TabView tab={page.tab} board={board} actions={actions} />
+            {kickoff && <Kickoff onFailure={failed} go={go} />}
+            {page.tab === "podcasts" && !kickoff && <Planner onFailure={failed} go={go} />}
+            {!kickoff && <TabView tab={page.tab} board={board} actions={actions} />}
           </>
         )}
       </main>

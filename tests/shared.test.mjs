@@ -6,7 +6,9 @@ import { centralTime, isoToLocalInput, localInputToIso } from "../packages/share
 import * as memory from "../packages/shared/src/memory.ts";
 import { operations } from "../packages/shared/src/operations.ts";
 import { BIBLE_FACTS, MOCK_NEEDS, PALACE_ROOMS, bibleFactScript, carryTheLoad, factSegment, needsPalaceRefresher, palaceRoom } from "../packages/shared/src/planner-content.ts";
-import { PLANNER_VERSION, applyPlannerAction, currentPlanner, isApproved, overallEpisodeNumber, plannerNow, planningWeek, plannerView, publishDue, publishWindow, seedPlanner } from "../packages/shared/src/planner.ts";
+import { MAX_RUNTIME_MINUTES, MIN_RUNTIME_MINUTES, PLANNER_VERSION, applyPlannerAction, currentPlanner, fitRuntime, isApproved, overallEpisodeNumber, plannerNow, planningWeek, plannerView, publishDue, publishWindow, seedPlanner } from "../packages/shared/src/planner.ts";
+import { ELDER_PROFILES, FOCUS_AREAS, STALE_AFTER_DAYS, currentDetail, elderForEpisode, elderPrayerSegment, focusAreasFor } from "../packages/shared/src/elder-prayer.ts";
+import { ISSUE_LABELS, LIBRARY_ROWS, LIBRARY_SUMMARY, SEGMENT_LIBRARY, matchesForRow, placedSegment, tagsFromAnswers } from "../packages/shared/src/segment-library.ts";
 import { approvalEditsSchema, draftEditsSchema, newItemShape, plannerActionSchema } from "../packages/shared/src/schemas.ts";
 import { DEMO_CHURCH_ID, DEMO_LEADER_ID, seedBoardDemo, seedDemo, seedFor } from "../packages/shared/src/seed.ts";
 import { buildBoard } from "../packages/shared/src/views.ts";
@@ -212,8 +214,8 @@ test("the seed plans four episodes of about 29 minutes, with every row in order"
   assert.equal(view.total_minutes, 116);
   assert.deepEqual(view.episodes.map((e) => e.air_label.split(",")[0]), ["Mon", "Tue", "Wed", "Thu"]);
   for (const episode of view.episodes) {
-    assert.deepEqual(episode.segments.map((s) => s.minutes), [3, 2, 2, 4, 6, 5, 3, 1]);
-    assert.deepEqual(episode.segments.map((s) => s.kind), ["people", "prayer", "bible_fact", "leadership", "theology", "devotional", "brotherhood", "closing_prayer"]);
+    assert.deepEqual(episode.segments.map((s) => s.minutes), [3, 2, 3, 2, 3, 5, 4, 3, 1]);
+    assert.deepEqual(episode.segments.map((s) => s.kind), ["people", "prayer", "elder_prayer", "bible_fact", "leadership", "theology", "devotional", "brotherhood", "closing_prayer"]);
     for (const segment of episode.segments) {
       assert.ok(segment.script.length > 40, segment.title);
       assert.ok(segment.minutes > 0, segment.title);
@@ -408,7 +410,7 @@ test("tools accessed come back most recent first, per man, and only for the demo
 
 test("planner sources stay clear of the excluded author, real addresses and links", () => {
   const excluded = ["gru", "dem"].join("");
-  for (const file of ["packages/shared/src/planner.ts", "packages/shared/src/planner-content.ts", "web/src/Planner.tsx"]) {
+  for (const file of ["packages/shared/src/planner.ts", "packages/shared/src/planner-content.ts", "packages/shared/src/segment-library.ts", "packages/shared/src/elder-prayer.ts", "web/src/Planner.tsx", "web/src/Kickoff.tsx"]) {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     assert.ok(!source.toLowerCase().includes(excluded), file);
     assert.ok(!/@[a-z0-9.-]+\.[a-z]{2,}/i.test(source), file);
@@ -573,4 +575,316 @@ test("planner input is checked, and any church or status in it is dropped", () =
     plannerActionSchema.parse({ action: "request_change", episode_id: "episode-1", note: " Shorter ", church_id: "other", status: "published" }),
     { action: "request_change", episode_id: "episode-1", note: "Shorter" },
   );
+});
+
+// The segment library and the weekly kickoff.
+const BROAD = "Humility and pride, deference, mutual submission, team dynamics, criticism, friction between men, spiritual thinness, gossip and overwork.";
+const rowOf = (episode, kind) => episode.segments.find((s) => s.kind === kind);
+const runtime = (episode) => episode.segments.reduce((sum, s) => sum + s.minutes, episode.framing_minutes);
+const kickoff = (plan, priorities = "", issues = "") => applyPlannerAction(plan, { action: "kickoff", priorities, issues });
+
+test("the library holds 12 to 20 fully tagged segments, covering every row and issue", () => {
+  assert.ok(SEGMENT_LIBRARY.length >= 12 && SEGMENT_LIBRARY.length <= 20);
+  assert.equal(new Set(SEGMENT_LIBRARY.map((s) => s.id)).size, SEGMENT_LIBRARY.length);
+  for (const item of SEGMENT_LIBRARY) {
+    assert.ok(item.issues.length > 0 && item.issues.every((i) => ISSUE_LABELS[i]), item.id);
+    assert.match(item.scripture, /\d+:\d+/, item.id);
+    assert.ok(item.minutes >= 2 && item.minutes <= 5, item.id);
+    assert.ok(LIBRARY_ROWS.includes(item.row), item.id);
+    assert.match(item.source, /^Sample: /, item.id);
+    assert.ok(item.script.length > 40, item.id);
+    if (item.row === "devotional") assert.match(item.script, /Let's pray[\s\S]*Amen\.$/, item.id);
+  }
+  for (const row of LIBRARY_ROWS) assert.ok(SEGMENT_LIBRARY.filter((s) => s.row === row).length >= 4, row);
+  for (const issue of Object.keys(ISSUE_LABELS)) assert.ok(SEGMENT_LIBRARY.some((s) => s.issues.includes(issue)), issue);
+  for (const issue of ["humility", "deference", "mutual_submission", "team_dynamics", "handling_criticism", "relational_welds", "spiritual_thinness"]) assert.ok(ISSUE_LABELS[issue], issue);
+  assert.ok(LIBRARY_SUMMARY.every((s) => !("script" in s) && s.issue_labels.length > 0), "scripts stay on the server until placed");
+});
+
+test("answers map to tags by whole words, and unrelated words map to none", () => {
+  assert.deepEqual(tagsFromAnswers("We need humility.", "He got defensive about the complaint"), ["humility", "handling_criticism"]);
+  assert.deepEqual(tagsFromAnswers("THE TEAM IS TIRED"), ["team_dynamics", "overwork"]);
+  assert.deepEqual(tagsFromAnswers("Everything on this thing is the breakfast"), [], "'thing' isn't 'thin'");
+  assert.deepEqual(tagsFromAnswers(""), []);
+  assert.deepEqual(tagsFromAnswers(BROAD).sort(), Object.keys(ISSUE_LABELS).sort());
+});
+
+test("matches come from the right row, with the most shared tags first", () => {
+  const matches = matchesForRow("leadership", ["humility", "team_dynamics"]);
+  assert.equal(matches[0].id, "lead-going-last", "shares both tags");
+  assert.ok(matches.length > 1 && matches.every((m) => m.row === "leadership" && m.issues.some((i) => ["humility", "team_dynamics"].includes(i))));
+  assert.deepEqual(matchesForRow("devotional", []), []);
+  const placed = placedSegment(matches[0], ["humility"]);
+  assert.deepEqual(placed.matched_issues, ["Humility"]);
+  assert.equal(placed.label, "Leadership");
+  assert.ok(placed.chips.includes(matches[0].source) && placed.chips.includes(matches[0].scripture));
+});
+
+test("a kickoff places matching segments in Leadership, Devotional and Brotherhood, each once, and tags them", () => {
+  const plan = kickoff(seedPlanner(SATURDAY, CHICAGO), BROAD);
+  const placed = plan.episodes.flatMap((e) => LIBRARY_ROWS.map((kind) => rowOf(e, kind))).filter((s) => s.matched_issues);
+  assert.equal(placed.length, 11, "every row but Carry the Load");
+  assert.equal(new Set(placed.map((s) => s.library_id)).size, placed.length);
+  for (const segment of placed) assert.ok(segment.matched_issues.length > 0 && LIBRARY_ROWS.includes(segment.kind));
+  for (const kind of ["people", "prayer", "elder_prayer", "bible_fact", "theology", "closing_prayer"]) {
+    for (const episode of plan.episodes) assert.ok(!rowOf(episode, kind).matched_issues, kind);
+  }
+  assert.equal(plan.kickoff.status, "answered");
+  assert.deepEqual(plannerView(plan, SATURDAY).kickoff_labels, Object.values(ISSUE_LABELS));
+  assert.equal(plannerView(plan, SATURDAY).library.length, SEGMENT_LIBRARY.length);
+});
+
+test("a narrow kickoff fills only what matches, and everything else stays on its default", () => {
+  const seed = seedPlanner(SATURDAY, CHICAGO);
+  const plan = kickoff(seedPlanner(SATURDAY, CHICAGO), "", "He got defensive at the criticism");
+  const leadership = plan.episodes.map((e) => rowOf(e, "leadership"));
+  assert.equal(leadership[0].library_id, "lead-read-complaint");
+  assert.deepEqual(leadership.slice(1).map((s) => s.title), seed.episodes.slice(1).map((e) => rowOf(e, "leadership").title));
+  assert.equal(rowOf(plan.episodes[0], "devotional").library_id, "dev-when-reviled");
+  assert.equal(rowOf(plan.episodes[0], "brotherhood").library_id, "bro-ask-what-he-sees");
+});
+
+test("what the leader typed reaches the fresh content list, and never a script", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  applyPlannerAction(plan, { action: "fresh_week", note: "Breakfast moved" });
+  kickoff(plan, "Humility above all, zebra-priority", "Friction with zebra-issue");
+  assert.deepEqual(plan.week_notes, ["Breakfast moved", "Priorities: Humility above all, zebra-priority", "Issues: Friction with zebra-issue"]);
+  assert.ok(!JSON.stringify(plan.episodes).includes("zebra"), "the words only choose segments");
+
+  kickoff(plan, "Team dynamics");
+  assert.deepEqual(plan.week_notes, ["Breakfast moved", "Priorities: Team dynamics"], "answering again replaces the old answers");
+  applyPlannerAction(plan, { action: "skip_kickoff" });
+  assert.deepEqual(plan.week_notes, ["Breakfast moved"], "skipping clears them");
+});
+
+test("skipping uses the scope-and-sequence defaults, and leaves an untouched plan approved", () => {
+  const seed = seedPlanner(SATURDAY, CHICAGO);
+  const skipped = applyPlannerAction(seedPlanner(SATURDAY, CHICAGO), { action: "skip_kickoff" });
+  assert.deepEqual(skipped.episodes, seed.episodes, "nothing changed, so nothing needs approving again");
+  assert.deepEqual(skipped.kickoff, { status: "skipped", priorities: "", issues: "", tags: [] });
+
+  const changedMind = applyPlannerAction(kickoff(seedPlanner(SATURDAY, CHICAGO), BROAD), { action: "skip_kickoff" });
+  for (const [index, episode] of changedMind.episodes.entries()) assert.deepEqual(episode.segments, seed.episodes[index].segments);
+});
+
+test("answers matching nothing, or no answers at all, change no episode", () => {
+  const seed = seedPlanner(SATURDAY, CHICAGO);
+  const plan = kickoff(seedPlanner(SATURDAY, CHICAGO), "Plan the men's breakfast");
+  assert.deepEqual(plan.episodes, seed.episodes);
+  assert.deepEqual(plan.kickoff.tags, []);
+  assert.throws(() => kickoff(seedPlanner(SATURDAY, CHICAGO)), /skip the kickoff/);
+});
+
+test("a kickoff takes back the approval only on episodes it changed, and leaves published ones alone", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  applyPlannerAction(plan, { action: "publish", episode_id: "episode-1" });
+  const published = JSON.stringify(plan.episodes[0]);
+  kickoff(plan, "Handling criticism");
+  assert.equal(JSON.stringify(plan.episodes[0]), published);
+  // With Monday published, the matches go to the next open episode: Tuesday.
+  assert.equal(plan.episodes[1].auto_publish, false);
+  assert.equal(plan.episodes[1].revision, 2);
+  assert.equal(plannerView(plan, SATURDAY).episodes[1].approved, false);
+  assert.equal(rowOf(plan.episodes[3], "leadership").matched_issues, undefined);
+  assert.equal(plan.episodes[3].auto_publish, true, "Thursday didn't change");
+  assert.equal(plan.episodes[3].revision, 1);
+});
+
+test("Carry the Load keeps its shared needs through any kickoff", () => {
+  const plan = kickoff(seedPlanner(SATURDAY, CHICAGO), BROAD);
+  const row = rowOf(plan.episodes[2], "brotherhood");
+  assert.equal(row.topic, "Carry the Load");
+  assert.match(row.script, /Walt Brenner is recovering/);
+  assert.ok(!JSON.stringify(plan).includes("Greg Novak"), "and a need not flagged shareable stays out");
+});
+
+test("rows are editable in the grid, and a later kickoff keeps what the leader changed", () => {
+  const plan = kickoff(seedPlanner(SATURDAY, CHICAGO), BROAD);
+  const [, second, third] = plan.episodes;
+  const swapTo = SEGMENT_LIBRARY.find((s) => s.id === "dev-builds-up");
+  applyPlannerAction(plan, { action: "set_segment", episode_id: "episode-2", kind: "devotional", library_id: swapTo.id });
+  assert.equal(rowOf(second, "devotional").title, swapTo.title);
+  assert.equal(rowOf(second, "devotional").matched_issues, undefined, "the leader chose it, so it didn't match");
+  assert.equal(second.auto_publish, false);
+
+  applyPlannerAction(plan, { action: "set_auto", episode_id: "episode-3", on: true });
+  applyPlannerAction(plan, { action: "edit_segment", episode_id: "episode-3", kind: "leadership", title: "My title", script: "My own words for the men this week." });
+  assert.equal(rowOf(third, "leadership").title, "My title");
+  assert.equal(third.auto_publish, false, "editing takes back the approval");
+
+  applyPlannerAction(plan, { action: "skip_kickoff" });
+  assert.equal(rowOf(second, "devotional").library_id, swapTo.id);
+  assert.equal(rowOf(third, "leadership").title, "My title");
+
+  applyPlannerAction(plan, { action: "set_segment", episode_id: "episode-2", kind: "devotional", library_id: null });
+  assert.equal(rowOf(second, "devotional").title, rowOf(seedPlanner(SATURDAY, CHICAGO).episodes[1], "devotional").title);
+  assert.equal(rowOf(second, "devotional").edited, undefined, "back to the default");
+
+  assert.throws(() => applyPlannerAction(plan, { action: "set_segment", episode_id: "episode-2", kind: "leadership", library_id: swapTo.id }), /isn't in the library for this row/);
+  applyPlannerAction(plan, { action: "publish", episode_id: "episode-2" });
+  for (const change of [{ action: "set_segment", kind: "leadership", library_id: null }, { action: "edit_segment", kind: "leadership", title: "Late", script: "Too late." }]) {
+    assert.throws(() => applyPlannerAction(plan, { ...change, episode_id: "episode-2" }), /already published/);
+  }
+});
+
+test("kickoff and row-edit input is checked, and only the three library rows can be edited", () => {
+  assert.deepEqual(plannerActionSchema.parse({ action: "kickoff", priorities: "  Humility ", issues: "", church_id: "other" }), { action: "kickoff", priorities: "Humility", issues: "" });
+  assert.equal(plannerActionSchema.safeParse({ action: "kickoff", priorities: "x".repeat(2001), issues: "" }).success, false);
+  assert.equal(plannerActionSchema.safeParse({ action: "kickoff", priorities: "No issues field" }).success, false);
+  assert.equal(plannerActionSchema.safeParse({ action: "set_segment", episode_id: "episode-1", kind: "elder_prayer", library_id: null }).success, false);
+  assert.equal(plannerActionSchema.safeParse({ action: "edit_segment", episode_id: "episode-1", kind: "theology", title: "T", script: "S" }).success, false);
+  assert.equal(plannerActionSchema.safeParse({ action: "edit_segment", episode_id: "episode-1", kind: "leadership", title: "  ", script: "S" }).success, false);
+});
+
+// The Elder Household Prayer.
+const AIRED = "2026-11-02T12:00:00.000Z";
+
+test("every episode has an Elder Household Prayer of about 3 minutes, right after the Our People prayer", () => {
+  for (const at of [SATURDAY, SATURDAY + 7 * 86_400_000, SATURDAY + 70 * 86_400_000]) {
+    for (const episode of seedPlanner(at, CHICAGO).episodes) {
+      const kinds = episode.segments.map((s) => s.kind);
+      assert.equal(kinds.indexOf("elder_prayer"), kinds.indexOf("prayer") + 1);
+      assert.equal(kinds.filter((k) => k === "elder_prayer").length, 1);
+      const row = rowOf(episode, "elder_prayer");
+      assert.equal(row.label, "Elder Household Prayer");
+      assert.equal(row.minutes, 3);
+    }
+  }
+});
+
+test("the row rotates through every elder in order, across weeks", () => {
+  const firstFive = Array.from({ length: ELDER_PROFILES.length }, (_, i) => elderForEpisode(i + 1).person);
+  assert.deepEqual(firstFive, ELDER_PROFILES.map((p) => p.person));
+  assert.equal(elderForEpisode(ELDER_PROFILES.length + 1).person, ELDER_PROFILES[0].person);
+  const weekOne = seedPlanner(SATURDAY, CHICAGO).episodes.map((e) => rowOf(e, "elder_prayer").title);
+  assert.deepEqual(weekOne, ["Aaron W. and his household", "Simon P. and his household", "Caleb O. and his household", "Nathan G. and his household"]);
+  assert.equal(rowOf(seedPlanner(SATURDAY + 7 * 86_400_000, CHICAGO).episodes[0], "elder_prayer").title, "Isaac H. and his household", "next week carries on");
+});
+
+test("each prayer draws 3 or 4 areas, with a different combination each time for the same man", () => {
+  const known = new Set(FOCUS_AREAS.map((a) => a.label));
+  const lastFor = new Map();
+  for (let number = 1; number <= 500; number++) {
+    const { title, chips } = elderPrayerSegment(number, AIRED);
+    assert.ok(chips.length === 3 || chips.length === 4, `episode ${number}`);
+    assert.equal(new Set(chips).size, chips.length);
+    assert.ok(chips.every((c) => known.has(c)));
+    const combination = [...chips].sort().join("|");
+    assert.notEqual(lastFor.get(title), combination, `${title} repeated at episode ${number}`);
+    lastFor.set(title, combination);
+  }
+  const firstWeek = [1, 2, 3, 4].map((number) => elderPrayerSegment(number, AIRED).chips);
+  assert.equal(new Set(firstWeek.map((chips) => chips.join("|"))).size, 4, "the days of a week differ");
+  assert.equal(new Set(firstWeek.flat()).size, FOCUS_AREAS.length, "and the whole set comes around within it");
+});
+
+test("the rotation holds with one elder, who prays on every episode", () => {
+  const solo = [ELDER_PROFILES[0]];
+  const combos = Array.from({ length: 100 }, (_, i) => elderPrayerSegment(i + 1, AIRED, solo).chips.join("|"));
+  for (let i = 1; i < combos.length; i++) assert.notEqual(combos[i], combos[i - 1]);
+});
+
+test("each area is followed by 15 to 20 seconds of silence, in the script and the data", () => {
+  for (let number = 1; number <= 40; number++) {
+    const { chips, pauses_seconds, script } = elderPrayerSegment(number, AIRED);
+    assert.equal(pauses_seconds.length, chips.length);
+    assert.ok(pauses_seconds.every((s) => s >= 15 && s <= 20));
+    const marked = [...script.matchAll(/\[Silence: (\d+) seconds\]/g)].map((m) => Number(m[1]));
+    assert.deepEqual(marked, pauses_seconds);
+    assert.match(script, /Amen\.$/);
+  }
+});
+
+const fakeElder = (areas) => [{ person: "Elder Fake", short_name: "Elder F.", areas }];
+const windowAreas = focusAreasFor(1, 0);
+
+test("a current detail is prayed for; a stale, blank, undated or missing one gets the general prayer", () => {
+  const [first, second, third] = windowAreas;
+  const fresh = { detail: "the fake current detail", as_of: "2026-10-30" };
+  const { script } = elderPrayerSegment(1, AIRED, fakeElder({ [first.area]: fresh, [second.area]: { detail: "the fake stale detail", as_of: "2025-01-01" }, [third.area]: { detail: "  ", as_of: "2026-10-30" } }));
+  assert.match(script, /the fake current detail/);
+  assert.ok(!script.includes("the fake stale detail"));
+  assert.ok(!script.includes(first.general));
+  assert.ok(script.includes(second.general));
+  assert.ok(script.includes(third.general));
+
+  const on = Date.parse(AIRED);
+  const daysAgo = (days) => new Date(on - days * 86_400_000).toISOString();
+  assert.equal(currentDetail({ detail: "x", as_of: daysAgo(STALE_AFTER_DAYS) }, on), "x", "the last day still counts");
+  assert.equal(currentDetail({ detail: "x", as_of: daysAgo(STALE_AFTER_DAYS + 1) }, on), null);
+  assert.equal(currentDetail({ detail: "x", as_of: "not a date" }, on), null);
+  assert.equal(currentDetail({ detail: "", as_of: daysAgo(1) }, on), null);
+  assert.equal(currentDetail(undefined, on), null);
+});
+
+test("with an empty profile the prayer is only general words, and invents nothing", () => {
+  const { script } = elderPrayerSegment(1, AIRED, fakeElder({}));
+  const prayers = script.split("\n\n").filter((p) => windowAreas.some((a) => p.startsWith(`${a.label}. `)));
+  assert.deepEqual(prayers, windowAreas.map((a) => `${a.label}. ${a.general}`));
+  assert.ok(!script.includes("you know this about their home"));
+  // A general prayer can't assume a wife, a child or a job he may not have.
+  for (const { general } of FOCUS_AREAS) assert.ok(!/\b(wife|husband|spouse|son|daughter|kids|children|marriage|boss|job)\b/i.test(general), general);
+});
+
+test("the sample covers each case, and no out-of-date detail reaches the plan", () => {
+  const stale = ELDER_PROFILES.find((p) => p.person === "Caleb Ostrander");
+  assert.ok(Object.keys(stale.areas).length > 0);
+  assert.deepEqual(ELDER_PROFILES.find((p) => p.person === "Nathan Greer").areas, {});
+
+  const everything = JSON.stringify(plannerView(seedPlanner(SATURDAY, CHICAGO), SATURDAY));
+  assert.match(everything, /Aaron and Hannah/, "a current detail is used");
+  for (const { detail } of Object.values(stale.areas)) assert.ok(!everything.includes(detail), detail);
+  const caleb = rowOf(seedPlanner(SATURDAY, CHICAGO).episodes[2], "elder_prayer");
+  assert.ok(caleb.chips.includes("Marriage and home"), "his stale marriage detail was due this week, so the fallback really ran");
+  assert.ok(caleb.script.includes(FOCUS_AREAS.find((a) => a.area === "marriage").general));
+  const simon = ELDER_PROFILES.find((p) => p.person === "Simon Prescott").areas;
+  assert.ok(everything.includes(simon.health.detail));
+  assert.ok(!everything.includes(simon.children.detail) && !everything.includes(simon.work.detail));
+  assert.ok(!/as_of/.test(everything), "the profile itself stays on the server");
+});
+
+// Runtime.
+test("the seed, a kickoff, and a skip all run 25 to 30 minutes", () => {
+  const inRange = (plan) => plan.episodes.every((e) => runtime(e) >= MIN_RUNTIME_MINUTES && runtime(e) <= MAX_RUNTIME_MINUTES);
+  assert.ok(inRange(seedPlanner(SATURDAY, CHICAGO)));
+  assert.ok(inRange(kickoff(seedPlanner(SATURDAY, CHICAGO), BROAD)));
+  assert.ok(inRange(applyPlannerAction(kickoff(seedPlanner(SATURDAY, CHICAGO), BROAD), { action: "skip_kickoff" })));
+  assert.deepEqual(plannerView(seedPlanner(SATURDAY, CHICAGO), SATURDAY).episodes.map((e) => e.runtime_minutes), seedPlanner(SATURDAY, CHICAGO).episodes.map(runtime));
+});
+
+test("every combination of library segments in every episode stays within 25 to 30 minutes", () => {
+  const rows = Object.fromEntries(LIBRARY_ROWS.map((row) => [row, SEGMENT_LIBRARY.filter((s) => s.row === row)]));
+  let checked = 0;
+  for (let index = 0; index < 4; index++) {
+    for (const leadership of rows.leadership) for (const devotional of rows.devotional) for (const brotherhood of rows.brotherhood) {
+      const plan = seedPlanner(SATURDAY, CHICAGO);
+      for (const item of [leadership, devotional, brotherhood]) applyPlannerAction(plan, { action: "set_segment", episode_id: `episode-${index + 1}`, kind: item.row, library_id: item.id });
+      const episode = plan.episodes[index];
+      assert.ok(runtime(episode) >= MIN_RUNTIME_MINUTES && runtime(episode) <= MAX_RUNTIME_MINUTES, `${episode.id}: ${leadership.id}, ${devotional.id}, ${brotherhood.id} ran ${runtime(episode)}`);
+      assert.equal(rowOf(episode, "elder_prayer").minutes, 3, "the elder's prayer is never what's cut");
+      checked++;
+    }
+  }
+  assert.equal(checked, 4 * 6 * 6 * 6);
+});
+
+test("long segments trim Theology, then Our People, and the time comes back when they go", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  const thursday = plan.episodes[3];
+  assert.equal(runtime(thursday), 30);
+  applyPlannerAction(plan, { action: "set_segment", episode_id: thursday.id, kind: "leadership", library_id: "lead-stand-together" });
+  assert.equal(rowOf(thursday, "theology").minutes, 4);
+  assert.equal(rowOf(thursday, "people").minutes, 3);
+  applyPlannerAction(plan, { action: "set_segment", episode_id: thursday.id, kind: "devotional", library_id: "dev-vine" });
+  assert.equal(rowOf(thursday, "theology").minutes, 3);
+  applyPlannerAction(plan, { action: "set_segment", episode_id: thursday.id, kind: "brotherhood", library_id: "bro-find-the-crack" });
+  assert.equal(rowOf(thursday, "people").minutes, 2);
+  assert.equal(runtime(thursday), 30);
+  for (const kind of LIBRARY_ROWS) applyPlannerAction(plan, { action: "set_segment", episode_id: thursday.id, kind, library_id: null });
+  assert.equal(rowOf(thursday, "theology").minutes, 5);
+  assert.equal(rowOf(thursday, "people").minutes, 3);
+  assert.equal(runtime(thursday), 30);
+
+  const untouched = seedPlanner(SATURDAY, CHICAGO).episodes[0];
+  assert.deepEqual(fitRuntime(structuredClone(untouched)).segments, untouched.segments, "nothing to trim at or under the limit");
 });
