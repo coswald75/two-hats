@@ -1,7 +1,7 @@
 // Who may use the board, and neither way in is open. With Supabase, an emailed code, with the church
 // taken from the leader's membership. A long passcode also works while it's set, but it only ever
 // reaches the fake demo church, in whichever data layer is active.
-import { DEMO_CHURCH_ID, DEMO_LEADER_ID } from "./seed.ts";
+import { DEMO_CHURCH_ID, DEMO_LEADER_ID, DEMO_MAN_ID } from "./seed.ts";
 import { serviceClient, supabaseConfigured, type SupabaseEnv } from "./supabase.ts";
 
 /** What sign-in needs from a Worker's bindings. */
@@ -11,6 +11,10 @@ export interface IdentityEnv extends SupabaseEnv {
   LEADER_EMAIL?: string;
   /** Sign-in to the fake demo church with a long random passcode. Delete it once email codes work. */
   LEADER_PASSCODE?: string;
+  /** The one address allowed into the men's iPhone app. A secret, so it stays out of the repo. */
+  MAN_EMAIL?: string;
+  /** The men's app sign-in, a long random passcode. It only ever reaches the fake demo church. */
+  MAN_PASSCODE?: string;
 }
 
 /** Who is signed in. Every action reads church_id from here, never from input. */
@@ -59,12 +63,35 @@ export async function leaderProps(env: IdentityEnv, userId: string, email: strin
   return { user_id: userId, person_id: data.person_id, church_id: data.church_id, role: "leader", email };
 }
 
-export async function passcodeMatches(env: IdentityEnv, passcode: string) {
+async function secretMatches(given: string, secret: string) {
   // Comparing fixed-length digests byte by byte, without an early exit, leaks nothing useful.
   const digest = async (value: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
-  const [given, expected] = await Promise.all([digest(passcode), digest(env.LEADER_PASSCODE!)]);
-  return given.reduce((difference, byte, i) => difference | (byte ^ expected[i]!), 0) === 0;
+  const [a, b] = await Promise.all([digest(given), digest(secret)]);
+  return a.reduce((difference, byte, i) => difference | (byte ^ b[i]!), 0) === 0;
 }
+
+export const passcodeMatches = (env: IdentityEnv, passcode: string) => secretMatches(passcode, env.LEADER_PASSCODE!);
+
+/** Who is signed in to the men's app. No role in it opens a leader route: it lives under its own key and header. */
+export interface ManProps {
+  person_id: string;
+  church_id: string;
+  role: "man";
+  email: string;
+}
+
+/** Off without both secrets, and off beside Supabase, where the fake church it reaches isn't the real board's. */
+export const manSignInOpen = (env: IdentityEnv) => !!env.MAN_EMAIL && (env.MAN_PASSCODE?.length ?? 0) >= MIN_PASSCODE_LENGTH && !supabaseConfigured(env);
+
+export const isManEmail = (env: IdentityEnv, email: string) => !!env.MAN_EMAIL && normalizeEmail(email) === normalizeEmail(env.MAN_EMAIL);
+
+export const manPasscodeMatches = (env: IdentityEnv, passcode: string) => secretMatches(passcode, env.MAN_PASSCODE!);
+
+/** The demo man acts only on the fake demo church, never on a real one. */
+export const mockManProps = (email: string): ManProps => ({ person_id: DEMO_MAN_ID, church_id: DEMO_CHURCH_ID, role: "man", email });
+
+/** Re-checked on every call, so deleting either secret ends the sessions it started. */
+export const stillMan = (env: IdentityEnv, props: ManProps) => manSignInOpen(env) && isManEmail(env, props.email) && props.church_id === DEMO_CHURCH_ID;
 
 /** The passcode leader acts only on the fake demo church, never on a real one. */
 export const mockLeaderProps = (email: string): Props => ({

@@ -7,6 +7,7 @@ import * as memory from "../packages/shared/src/memory.ts";
 import { operations } from "../packages/shared/src/operations.ts";
 import { BIBLE_FACTS, MOCK_NEEDS, PALACE_ROOMS, bibleFactScript, carryTheLoad, factSegment, needsPalaceRefresher, palaceRoom } from "../packages/shared/src/planner-content.ts";
 import { MAX_RUNTIME_MINUTES, MIN_RUNTIME_MINUTES, PLANNER_VERSION, applyPlannerAction, currentPlanner, fitRuntime, isApproved, overallEpisodeNumber, plannerNow, planningWeek, plannerView, publishDue, publishWindow, seedPlanner } from "../packages/shared/src/planner.ts";
+import { DEMO_HOUSEHOLD, MAN_TOOLS, checkedInHousehold, householdView, manEpisodes, manNeeds, manPrayerList } from "../packages/shared/src/man.ts";
 import { ELDER_PROFILES, FOCUS_AREAS, STALE_AFTER_DAYS, ageOn, childPrayer, currentDetail, editedProfile, elderForEpisode, elderPrayerSegment, focusAreasFor } from "../packages/shared/src/elder-prayer.ts";
 import { ISSUE_LABELS, LIBRARY_ROWS, LIBRARY_SUMMARY, SEGMENT_LIBRARY, matchesForRow, placedSegment, sourceLabel, tagsFromAnswers } from "../packages/shared/src/segment-library.ts";
 import { approvalEditsSchema, draftEditsSchema, newItemShape, plannerActionSchema } from "../packages/shared/src/schemas.ts";
@@ -1102,4 +1103,45 @@ test("long segments trim Theology, then Our People, and the time comes back when
 
   const untouched = seedPlanner(SATURDAY, CHICAGO).episodes[0];
   assert.deepEqual(fitRuntime(structuredClone(untouched)).segments, untouched.segments, "nothing to trim at or under the limit");
+});
+
+test("the men's needs are an allow-list: only an explicit true, and only the words he agreed to", () => {
+  const needs = [
+    { person: "A", short_name: "A.", need: "n", help: "h", shareable: true, pastoral_note: "private" },
+    { person: "B", short_name: "B.", need: "n", help: "h", shareable: false },
+    { person: "C", short_name: "C.", need: "n", help: "h" },
+    { person: "D", short_name: "D.", need: "n", help: "h", shareable: "true" },
+  ];
+  assert.deepEqual(manNeeds(needs), [{ person: "A", short_name: "A.", need: "n", help: "h" }]);
+  assert.deepEqual(manPrayerList([], needs).filter((e) => e.source === "need").map((e) => e.name), ["A"]);
+  assert.deepEqual(manNeeds().map((n) => n.person), MOCK_NEEDS.filter((n) => n.shareable === true).map((n) => n.person));
+});
+
+test("the men's episodes are this week's sample plus only what the leader published", () => {
+  const plan = seedPlanner(SATURDAY, CHICAGO);
+  const fresh = manEpisodes(plan, SATURDAY, "https://example.test/a.wav");
+  assert.equal(fresh.length, 4, "the coming week's drafts aren't in it");
+  assert.ok(fresh.every((e) => e.week_of !== plan.week_of));
+  for (const segment of fresh.flatMap((e) => e.segments)) {
+    assert.deepEqual(Object.keys(segment).sort(), ["chips", "kind", "label", "minutes", "script", "title", "topic"]);
+  }
+  applyPlannerAction(plan, { action: "publish", episode_id: "episode-2" }, SATURDAY);
+  assert.deepEqual(manEpisodes(plan, SATURDAY, "x").slice(4).map((e) => e.id), [`${plan.week_of}-episode-2`]);
+});
+
+test("a check-in dates only what changed, and keeps a child's unchanged details", () => {
+  const now = Date.parse("2026-11-02T18:00:00Z");
+  const next = checkedInHousehold(DEMO_HOUSEHOLD, {
+    wife: "Laura",
+    children: DEMO_HOUSEHOLD.children.map(({ name, born }) => ({ name, born })),
+    details: [{ area: "work", detail: DEMO_HOUSEHOLD.areas.work.detail }, { area: "neighbors", detail: "new neighbors on the corner" }],
+  }, now, CHICAGO);
+  assert.deepEqual(next.wife, DEMO_HOUSEHOLD.wife);
+  assert.deepEqual(next.children, DEMO_HOUSEHOLD.children);
+  assert.deepEqual(next.areas.work, DEMO_HOUSEHOLD.areas.work);
+  assert.deepEqual(next.areas.neighbors, { detail: "new neighbors on the corner", as_of: "2026-11-02" });
+  assert.equal(next.checked_in_at, "2026-11-02T18:00:00.000Z");
+  assert.equal(DEMO_HOUSEHOLD.areas.neighbors, undefined, "the sample isn't changed");
+  assert.deepEqual(householdView(next, now).areas.map((a) => a.area), FOCUS_AREAS.map((a) => a.area));
+  assert.equal(new Set(MAN_TOOLS).size, 7);
 });

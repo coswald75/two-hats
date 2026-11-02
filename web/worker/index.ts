@@ -7,27 +7,34 @@ import {
   hasPasscode,
   isLeaderEmail,
   isLockedOut,
+  isManEmail,
   leaderProps,
+  manPasscodeMatches,
+  manSignInOpen,
   mockLeaderProps,
+  mockManProps,
   normalizeEmail,
   passcodeMatches,
   recordFailure,
   sendEmailCode,
   stillLeader,
+  stillMan,
   verifyEmailCode,
   type IdentityEnv,
   type Props,
 } from "@two-hats/shared/identity";
+import type { HouseholdEdit } from "@two-hats/shared/elder-prayer";
+import { DEMO_HOUSEHOLD, MAX_TOOL_USES_PER_MAN, SAMPLE_AUDIO_PATH, checkedInHousehold, householdView, manEpisodes, manNeeds, manPeople, manPrayerList, manStudy, type ManTool } from "@two-hats/shared/man";
 import { MockChurchStore as BaseMockStore } from "@two-hats/shared/mock-store";
 import { operations } from "@two-hats/shared/operations";
 import { applyPlannerAction, currentPlanner, plannerNow, plannerView, publishDue, type PlannerAction, type PlannerState, type PlannerStore } from "@two-hats/shared/planner";
-import { audienceSchema, draftEditsSchema, plannerActionSchema } from "@two-hats/shared/schemas";
+import { audienceSchema, draftEditsSchema, manHouseholdSchema, manSignInSchema, manToolSchema, plannerActionSchema } from "@two-hats/shared/schemas";
 import { DEMO_CHURCH_ID, seedBoardDemo, seedFor } from "@two-hats/shared/seed";
 import { supabaseConfigured } from "@two-hats/shared/supabase";
 import { SupabaseStore } from "@two-hats/shared/supabase-store";
 import type { BoardData, Store } from "@two-hats/shared/types";
 import { z } from "zod";
-import { endSession, readSession, startSession } from "./session";
+import { endManSession, endSession, readManSession, readSession, startManSession, startSession } from "./session";
 
 /** The demo church here also has episodes and the Pathway. */
 export class MockChurchStore extends BaseMockStore implements PlannerStore {
@@ -53,6 +60,54 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
     const plan = publishDue(applyPlannerAction(await this.currentPlan(churchId, now), action, now), now);
     await this.ctx.storage.put("planner", plan);
     return plannerView(plan, now);
+  }
+
+  // The men's app. Each call takes the person from the session, so a man reads and changes only his own.
+  private async episodes(churchId: string, audioUrl: string) {
+    const now = this.now();
+    return manEpisodes(await this.currentPlan(churchId, now), now, audioUrl);
+  }
+
+  async manToday(churchId: string, personId: string, audioUrl: string) {
+    const db = await this.read(churchId);
+    const person = db.people.find((p) => p.id === personId);
+    return { church: db.church.name, first_name: person?.first_name ?? "", episodes: await this.episodes(churchId, audioUrl) };
+  }
+
+  async manPrayerList(churchId: string, audioUrl: string) {
+    return { entries: manPrayerList(await this.episodes(churchId, audioUrl)) };
+  }
+
+  async manPeople(churchId: string, audioUrl: string) {
+    return manPeople(await this.read(churchId), await this.episodes(churchId, audioUrl));
+  }
+
+  async manStudy(churchId: string, personId: string) {
+    return manStudy(await this.read(churchId), personId);
+  }
+
+  async manHousehold(churchId: string, personId: string) {
+    const db = await this.read(churchId);
+    return householdView(db.households?.[personId] ?? DEMO_HOUSEHOLD, this.now());
+  }
+
+  async checkIn(churchId: string, personId: string, edit: HouseholdEdit) {
+    const now = this.now();
+    return this.write(churchId, (db) => {
+      const profile = checkedInHousehold(db.households?.[personId] ?? DEMO_HOUSEHOLD, edit, now, db.church.timezone);
+      db.households = { ...db.households, [personId]: profile };
+      return householdView(profile, now);
+    });
+  }
+
+  async logTool(churchId: string, personId: string, tool: ManTool) {
+    const at = new Date().toISOString();
+    await this.write(churchId, (db) => {
+      const mine = (db.tool_uses ?? []).filter((u) => u.person_id === personId).sort((a, b) => b.at.localeCompare(a.at));
+      const dropped = new Set(mine.slice(MAX_TOOL_USES_PER_MAN - 1));
+      db.tool_uses = [...(db.tool_uses ?? []).filter((u) => !dropped.has(u)), { person_id: personId, tool, at }];
+    });
+    return { logged: true, tool, at };
   }
 }
 
@@ -226,14 +281,73 @@ async function route(request: Request, env: Env) {
   return json({ error: "Not found." }, 404);
 }
 
+const MAN_SIGN_IN_FAILED = "That email or passcode didn't match.";
+
+/** A wrong address and a wrong passcode read the same, so the form can't be used to find the address. */
+async function signInMan(request: Request, env: Env) {
+  if (!manSignInOpen(env)) throw new Refusal(503, NOT_SET_UP);
+  const { email: raw, passcode } = await bodyOf(request, manSignInSchema);
+  const email = normalizeEmail(raw);
+  if (!isManEmail(env, email)) throw new Refusal(401, MAN_SIGN_IN_FAILED);
+  if (await isLockedOut(env, email)) throw new Refusal(429, LOCKED);
+  if (!(await manPasscodeMatches(env, passcode))) {
+    await recordFailure(env, email);
+    throw new Refusal(401, MAN_SIGN_IN_FAILED);
+  }
+  await clearFailures(env, email);
+  return json({ token: await startManSession(env, mockManProps(email)), email });
+}
+
+/** The men's app, always on the mock store: the session can only ever name the fake demo church. */
+async function manRoute(request: Request, env: Env) {
+  const { pathname } = new URL(request.url);
+  const isPost = request.method === "POST";
+  if (pathname === "/api/man/sign-in" && isPost) return signInMan(request, env);
+
+  const props = await readManSession(env, request);
+  if (!props || !stillMan(env, props)) throw new Refusal(401, "Please sign in.");
+  const { church_id: churchId, person_id: personId } = props;
+  const store = env.MOCK_STORE.get(env.MOCK_STORE.idFromName(churchId)) as unknown as MockChurchStore;
+  const audio = new URL(SAMPLE_AUDIO_PATH, request.url).href;
+
+  if (pathname === "/api/man/sign-out" && isPost) {
+    await endManSession(env, request);
+    return json({ signed_in: false });
+  }
+  if (pathname === "/api/man/tools" && isPost) return json(await store.logTool(churchId, personId, (await bodyOf(request, manToolSchema)).tool));
+  if (pathname === "/api/man/household" && isPost) return json(await store.checkIn(churchId, personId, (await bodyOf(request, manHouseholdSchema)) as HouseholdEdit));
+  if (request.method === "GET") {
+    if (pathname === "/api/man/today") return json(await store.manToday(churchId, personId, audio));
+    if (pathname === "/api/man/prayer-list") return json(await store.manPrayerList(churchId, audio));
+    if (pathname === "/api/man/people") return json(await store.manPeople(churchId, audio));
+    if (pathname === "/api/man/needs") return json({ needs: manNeeds() });
+    if (pathname === "/api/man/study") return json(await store.manStudy(churchId, personId));
+    if (pathname === "/api/man/household") return json(await store.manHousehold(churchId, personId));
+  }
+  return json({ error: "Not found." }, 404);
+}
+
+/** Any origin may call these: they need a token in a header, and no cookie or other ambient sign-in opens them. */
+const MAN_CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "authorization, content-type",
+  "access-control-max-age": "86400",
+};
+
 export default {
   async fetch(request: Request, env: Env) {
+    const isMan = new URL(request.url).pathname.startsWith("/api/man/");
+    if (isMan && request.method === "OPTIONS") return new Response(null, { status: 204, headers: MAN_CORS });
+    let response: Response;
     try {
-      return await route(request, env);
+      response = await (isMan ? manRoute : route)(request, env);
     } catch (error) {
-      if (error instanceof Refusal) return json({ error: error.message }, error.status);
+      if (error instanceof Refusal) response = json({ error: error.message }, error.status);
       // The stores' own messages are written for the pastor and carry no database detail.
-      return json({ error: error instanceof Error ? error.message : "Something went wrong." }, 409);
+      else response = json({ error: error instanceof Error ? error.message : "Something went wrong." }, 409);
     }
+    if (isMan) for (const [name, value] of Object.entries(MAN_CORS)) response.headers.set(name, value);
+    return response;
   },
 } satisfies ExportedHandler<Env>;

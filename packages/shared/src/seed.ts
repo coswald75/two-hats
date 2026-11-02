@@ -1,5 +1,6 @@
 // Mock data. EVERYTHING HERE IS FAKE, and the ids match supabase/seed/demo.sql.
 // Dates are relative to the moment of seeding, so the sample week always looks current.
+import type { ManHousehold } from "./man.ts";
 import type { ChurchData, Item } from "./views.ts";
 
 export interface MockAudit {
@@ -10,11 +11,15 @@ export interface MockAudit {
 }
 export interface MockDb extends ChurchData {
   audit: MockAudit[];
+  /** What each man told us in his check-in, by person. Absent until the first one. */
+  households?: Record<string, ManHousehold>;
 }
 
 export const DEMO_CHURCH_ID = "00000000-0000-4000-8000-000000000001";
 export const DEMO_LEADER_ID = "00000000-0000-4000-8000-000000000010";
 const DAVE = "00000000-0000-4000-8000-000000000011";
+/** The man the demo sign-in opens the iPhone app as. */
+export const DEMO_MAN_ID = DAVE;
 const MIKE = "00000000-0000-4000-8000-000000000012";
 const BEN = "00000000-0000-4000-8000-000000000013";
 const TOM = "00000000-0000-4000-8000-000000000014";

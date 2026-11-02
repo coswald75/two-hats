@@ -128,7 +128,7 @@ export function publishWindow({ air_at, turnaround_hours = DEFAULT_TURNAROUND_HO
   return { publish_by, ready_at, state: "publish_by", text: `Publish by ${by} to be ready ${ready}` };
 }
 
-function addDays(date: string, days: number) {
+export function addDays(date: string, days: number) {
   return new Date(Date.parse(`${date}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
@@ -151,8 +151,7 @@ export function overallEpisodeNumber(weekOf: string, index: number) {
 /** Raise this when the sample's content changes, so a plan saved earlier can't keep serving the old content. */
 export const PLANNER_VERSION = 6;
 
-export function seedPlanner(now: number, timezone: string): PlannerState {
-  const week_of = planningWeek(now, timezone);
+export function seedPlanner(now: number, timezone: string, week_of = planningWeek(now, timezone)): PlannerState {
   return {
     version: PLANNER_VERSION,
     week_of,

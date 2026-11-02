@@ -130,9 +130,12 @@ export const MOCK_NEEDS: BrotherNeed[] = [
   { person: "Paul Dunn", short_name: "Paul D.", need: "is waiting on a biopsy result", help: "sit with Paul at the clinic" },
 ];
 
+/** The one rule for what may be repeated: an explicit true. */
+export const shareableNeeds = (needs: BrotherNeed[] = MOCK_NEEDS) => needs.filter((n) => n.shareable === true);
+
 /** Wednesday's Brotherhood row, built only from the needs flagged shareable. */
 export function carryTheLoad(needs: BrotherNeed[] = MOCK_NEEDS): PlannedSegment {
-  const shared = needs.filter((n) => n.shareable === true);
+  const shared = shareableNeeds(needs);
   if (shared.length === 0) {
     return brotherhood("Carry the Load", "No shared needs this week", "No brother has asked us to share a load by name this week, so we won't name one.\n\nOne way to share the load anyway: ask the man next to you how he's really doing, and keep what he tells you between you.\n\nCarrying a brother's load means carrying what he's handed you, not passing it around.");
   }

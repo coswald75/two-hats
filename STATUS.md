@@ -1,5 +1,25 @@
 # Two Hats: Status
 
+# Men's iPhone app, dev version
+Written Mon Nov 2, 2026 (CT), on branch `podcast-planner`. Nothing was committed or deployed. All the data is fake. **`Spec.md` and the online Expo docs couldn't be read this session,** so this follows Chris's instructions and `docs/`, and Expo names come from the installed packages.
+
+## See it
+`pnpm dev:web` prints a local-only email and passcode for the app. Put `EXPO_PUBLIC_API_URL=http://localhost:8788` in `mobile/.env.local`, then run `npx expo start` in `mobile/`. The default API URL is the dev Worker, which needs a deploy and the `MAN_EMAIL` and `MAN_PASSCODE` secrets (`--env dev`) before sign-in works there.
+
+## Choices I made
+- **The demo man is Dave Turner, an existing sample man,** with no new person in the seed.
+- **This week's four episodes are a sample edition treated as approved,** because the planner only holds the coming week. From that plan, a man sees only what's published. A draft never reaches him.
+- **A household check-in stays out of the podcast scripts.** The prayer rotation uses `ELDER_PROFILES`, and the consent gap in the privacy notes below is still open.
+- **His sign-in is off beside Supabase,** because it only reaches the fake church.
+- **A man's tool log keeps his newest 50 rows.**
+- **The Team tab's wording changed for the Claude card too,** because they share a view, so the MCP server needs a deploy to show it.
+
+## Checked
+`pnpm test` passes all 248 tests: 18 RLS, 93 shared, 33 mock board, 32 Supabase and 72 web. `pnpm typecheck` and `npx tsc --noEmit` in `mobile/` pass, and `npx expo export --platform web` builds. A scratch Chromium script, not part of `pnpm test`, drove the exported app against a throwaway local Worker, including playing audio and seeing the log on the Team tab. **Not tested:** a real iPhone, Expo Go, Safari, or the deployed dev Worker. `npx expo lint` wasn't run, because no lint config is set up.
+
+## Not built
+A check-in can't confirm "nothing changed": an unchanged field keeps its date and goes out of date at 90 days. A man can't add to his prayer list. The player has no seek bar. Real audio, SMS or email sign-in, and Supabase tables for any of this.
+
 # Real segment library, and the kickoff and household prayer checked against the spec
 Written Sun Nov 1, 2026 (CT), on branch `podcast-planner`. Nothing was pushed or deployed. This replaces the next section wherever they differ. Voice cloning wasn't built.
 

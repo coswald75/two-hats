@@ -2,6 +2,7 @@
 // field, and unknown keys are dropped, so church_id can only ever come from the token or session.
 import { z } from "zod";
 import { FOCUS_AREA_KEYS } from "./elder-prayer.ts";
+import { MAN_TOOLS } from "./man.ts";
 import { MAX_TURNAROUND_HOURS } from "./planner.ts";
 import { LIBRARY_ROWS } from "./segment-library.ts";
 import { ITEM_TYPES } from "./types.ts";
@@ -62,6 +63,16 @@ export const plannerActionSchema = z.discriminatedUnion("action", [
     details: z.array(householdDetail).max(8).optional(),
   }),
 ]);
+
+export const manSignInSchema = z.object({ email: z.string().max(320), passcode: z.string().max(500) });
+export const manToolSchema = z.object({ tool: z.enum(MAN_TOOLS) });
+
+/** A man's monthly check-in on his own household. The person comes from his session, never from here. */
+export const manHouseholdSchema = z.object({
+  wife: z.string().trim().max(100).optional(),
+  children: z.array(z.object({ name: z.string().trim().min(1).max(100), born: z.iso.date() })).max(12).optional(),
+  details: z.array(householdDetail).max(FOCUS_AREA_KEYS.length).optional(),
+});
 
 /** Edits saved on a draft from a form, where an emptied field means clear it. */
 export const draftEditsSchema = z.object({

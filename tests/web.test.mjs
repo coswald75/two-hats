@@ -473,13 +473,13 @@ describe("on mock data", () => {
       await signInOnPage(page);
       await nav(page, "Team").click();
       const dave = page.locator(".person", { hasText: "Dave Turner" });
-      await dave.getByText("Tools accessed").waitFor();
+      await dave.getByText("Tools accessed").first().waitFor();
       assert.equal(await page.getByText(/Active (today|yesterday|\d+ days ago)|No activity yet/).count(), 0);
 
       const { team } = await board();
       const uses = team.find((p) => p.name === "Dave Turner").tools_accessed;
-      const line = (use) => `${use.tool} · ${centralTime(use.at)}`;
-      assert.match(line(uses[0]), /^.+ · [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M CT$/);
+      const line = (use) => `Tools accessed: ${use.tool}, ${centralTime(use.at)}`;
+      assert.match(line(uses[0]), /^Tools accessed: .+, [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M CT$/);
       assert.deepEqual(await dave.locator(".tools > .tool-list li").allTextContents(), uses.slice(0, 3).map(line));
 
       const hidden = dave.locator(".tools-more .tool-list li");
@@ -861,6 +861,206 @@ describe("with nothing configured", () => {
     assert.equal((await who.post("/api/sign-in/passcode", { email: "sam@example.com", passcode: "x".repeat(40) })).status, 503);
     assert.equal((await who.post("/api/sign-in/code/request", { email: "sam@example.com" })).status, 503);
     assert.equal((await who.get("/api/board")).status, 401);
+    assert.equal((await who.post("/api/man/sign-in", { email: "dave@example.com", passcode: "x".repeat(40) })).status, 503, "the men's sign-in is off too");
+  });
+});
+
+describe("the men's app API", () => {
+  const MAN = "dave@example.com";
+  const manPasscode = randomBytes(24).toString("hex");
+  const leaderPasscode = randomBytes(24).toString("hex");
+  let base;
+  let leader;
+  let token;
+
+  const man = (path, init = {}, bearer = token) =>
+    fetch(`${base}/api/man/${path}`, { ...init, headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), ...(init.body ? { "content-type": "application/json" } : {}), ...init.headers } });
+  const post = (path, body, bearer) => man(path, { method: "POST", body: JSON.stringify(body) }, bearer);
+  const read = async (path) => (await man(path)).json();
+  const READS = ["today", "prayer-list", "people", "needs", "study", "household"];
+
+  before(async () => {
+    base = await startWorker(8807, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: leaderPasscode, MAN_EMAIL: MAN, MAN_PASSCODE: manPasscode, PLANNER_NOW }, "web");
+    leader = client(base);
+    assert.equal((await leader.post("/api/sign-in/passcode", { email: LEADER, passcode: leaderPasscode })).status, 200);
+    const signedIn = await post("sign-in", { email: ` ${MAN.toUpperCase()} `, passcode: manPasscode }, null);
+    assert.equal(signedIn.status, 200);
+    token = (await signedIn.json()).token;
+    assert.match(token, /^[0-9a-f]{64}$/);
+  }, { timeout: 120_000 });
+
+  test("a wrong address and a wrong passcode read the same and give no token", async () => {
+    const wrongEmail = await post("sign-in", { email: "someone@example.com", passcode: manPasscode }, null);
+    const wrongPasscode = await post("sign-in", { email: MAN, passcode: "wrong" }, null);
+    assert.equal(wrongEmail.status, 401);
+    assert.equal(wrongPasscode.status, 401);
+    const [a, b] = [await wrongEmail.json(), await wrongPasscode.json()];
+    assert.deepEqual(a, b);
+    assert.equal(a.token, undefined);
+    assert.equal((await post("sign-in", { email: MAN, passcode: manPasscode }, null)).status, 200, "a success clears the failure");
+  });
+
+  test("nothing is readable or changeable without a real token", async () => {
+    for (const bearer of [null, "a".repeat(64), "not-hex"]) {
+      for (const path of READS) assert.equal((await man(path, {}, bearer)).status, 401, path);
+      assert.equal((await post("tools", { tool: "Today" }, bearer)).status, 401);
+      assert.equal((await post("household", { wife: "Nobody" }, bearer)).status, 401);
+    }
+  });
+
+  test("the man's token and the leader's cookie don't open each other's routes", async () => {
+    assert.equal((await fetch(`${base}/api/board`, { headers: { authorization: `Bearer ${token}`, cookie: `th_session=${token}` } })).status, 401);
+    assert.equal((await fetch(`${base}/api/man/today`, { headers: { cookie: leader.cookie() } })).status, 401);
+  });
+
+  test("a sign-in sets no cookie, and signing out ends only that token", async () => {
+    const response = await post("sign-in", { email: MAN, passcode: manPasscode }, null);
+    assert.equal(response.headers.get("set-cookie"), null);
+    const { token: second } = await response.json();
+    assert.equal((await man("needs", {}, second)).status, 200);
+    assert.equal((await post("sign-out", {}, second)).status, 200);
+    assert.equal((await man("needs", {}, second)).status, 401);
+    assert.equal((await man("needs")).status, 200);
+  });
+
+  test("CORS lets the app call from any origin, on refusals too, and doesn't reach the leader's routes", async () => {
+    const preflight = await fetch(`${base}/api/man/tools`, { method: "OPTIONS", headers: { origin: "http://localhost:8081", "access-control-request-method": "POST", "access-control-request-headers": "authorization,content-type" } });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
+    assert.match(preflight.headers.get("access-control-allow-headers"), /authorization/);
+    assert.equal(preflight.headers.get("access-control-allow-credentials"), null);
+    assert.equal((await man("today")).headers.get("access-control-allow-origin"), "*");
+    assert.equal((await man("today", {}, null)).headers.get("access-control-allow-origin"), "*");
+    assert.equal((await fetch(`${base}/api/board`)).headers.get("access-control-allow-origin"), null);
+    assert.equal((await fetch(`${base}/demo/sample-episode.wav`)).headers.get("access-control-allow-origin"), "*");
+  });
+
+  test("Carry the Load returns only shareable needs, filtered on the server", async () => {
+    const { needs } = await read("needs");
+    assert.deepEqual(needs.map((n) => n.person), ["Walt Brenner"]);
+    assert.deepEqual(Object.keys(needs[0]).sort(), ["help", "need", "person", "short_name"]);
+  });
+
+  test("no men's route leaks an unshared need or the leader's household editor", async () => {
+    for (const path of READS) {
+      const text = await (await man(path)).text();
+      for (const secret of ["Greg Novak", "Greg N.", "hard stretch", "Paul Dunn", "Paul D.", "biopsy", '"shareable"', '"household"', '"notes"', '"pauses_seconds"', "@example.com"]) {
+        assert.ok(!text.includes(secret), `${path} has ${secret}`);
+      }
+    }
+  });
+
+  test("Today has this week's four episodes, each with audio and a readable Elder Household Prayer", async () => {
+    const { first_name, episodes } = await read("today");
+    assert.equal(first_name, "Dave");
+    assert.equal(episodes.length, 4);
+    assert.ok(episodes.every((e) => e.week_of === "2026-10-26"), "the Monday of the pinned week");
+    for (const episode of episodes) {
+      const prayer = episode.segments.find((s) => s.kind === "elder_prayer");
+      assert.equal(prayer.label, "Elder Household Prayer");
+      assert.match(prayer.script, /Today we pray for/);
+      const audio = await fetch(episode.audio_url);
+      assert.equal(audio.status, 200);
+      assert.match(audio.headers.get("content-type"), /audio/);
+      await audio.body.cancel();
+    }
+  });
+
+  test("a plan's draft never reaches a man, and appears once the leader publishes it", async () => {
+    const ids = async () => (await read("today")).episodes.map((e) => e.id);
+    assert.ok(!(await ids()).some((id) => id.startsWith("2026-11-02")));
+    assert.equal((await leader.post("/api/planner", { action: "publish", episode_id: "episode-1" })).status, 200);
+    assert.ok((await ids()).includes("2026-11-02-episode-1"));
+    assert.ok(!(await ids()).includes("2026-11-02-episode-2"));
+  });
+
+  test("the prayer list and Our People carry names, not contact details", async () => {
+    const { entries } = await read("prayer-list");
+    assert.ok(entries.some((e) => e.source === "yours"));
+    assert.ok(entries.some((e) => e.source === "elder" && /household/.test(e.name)));
+    assert.deepEqual(entries.filter((e) => e.source === "need").map((e) => e.name), ["Walt Brenner"]);
+    const people = await read("people");
+    assert.ok(people.people.some((p) => p.name === "Ben Okafor"));
+    assert.deepEqual(Object.keys(people.people[0]).sort(), ["id", "name", "role", "teams"]);
+    assert.ok(people.this_week.some((row) => row.topic === "Servant Spotlight"));
+  });
+
+  test("the study plan is a placeholder for this man, with no exam questions", async () => {
+    const study = await read("study");
+    assert.equal(study.placeholder, true);
+    assert.equal(study.next_assignment, "Retake the Old Testament section");
+    assert.ok(!/question|answer|\bkey\b/i.test(JSON.stringify(study)));
+  });
+
+  test("the household check-in persists, and dates only what changed", async () => {
+    const before = await read("household");
+    assert.equal(before.checked_in_at, null);
+    assert.equal(before.areas.length, 8);
+    assert.equal(before.areas.find((a) => a.area === "extended_family").state, "stale");
+    assert.equal(before.areas.find((a) => a.area === "health").state, "empty");
+
+    const saved = await post("household", {
+      person_id: "00000000-0000-4000-8000-000000000012",
+      wife: before.wife.name,
+      children: [...before.children.map(({ name, born }) => ({ name, born })), { name: "June", born: "2024-05-01" }],
+      details: [{ area: "health", detail: "Dave is seeing a physical therapist" }, { area: "work", detail: before.areas.find((a) => a.area === "work").detail }],
+    });
+    assert.equal(saved.status, 200);
+    const after = await read("household");
+    assert.equal(after.person, "Dave Turner", "the session's man, whatever the body says");
+    assert.ok(after.checked_in_at);
+    const today = "2026-10-31";
+    assert.deepEqual(after.areas.find((a) => a.area === "health"), { ...after.areas.find((a) => a.area === "health"), detail: "Dave is seeing a physical therapist", as_of: today, state: "current" });
+    assert.equal(after.areas.find((a) => a.area === "work").as_of, before.areas.find((a) => a.area === "work").as_of);
+    assert.equal(after.wife.as_of, before.wife.as_of);
+    assert.equal(after.children.find((c) => c.name === "Owen").as_of, before.children[0].as_of);
+    assert.equal(after.children.find((c) => c.name === "June").as_of, today);
+    assert.equal((await post("household", { children: [{ name: "June", born: "soon" }] })).status, 400);
+  });
+
+  test("a check-in stays out of the podcast scripts", async () => {
+    const { episodes } = await read("today");
+    assert.ok(!JSON.stringify(episodes).includes("physical therapist"));
+  });
+
+  test("each logged screen shows on the leader's Team tab in Central time", async () => {
+    const before = (await (await leader.get("/api/board")).json()).team.find((p) => p.name === "Dave Turner").tools_accessed.length;
+    const logged = await post("tools", { tool: "Carry the Load" });
+    assert.equal(logged.status, 200);
+    const { at } = await logged.json();
+    assert.equal((await post("tools", { tool: "Something else" })).status, 400);
+    assert.equal((await post("tools", { tool: "<b>x</b>" })).status, 400);
+
+    const { team } = await (await leader.get("/api/board")).json();
+    const dave = team.find((p) => p.name === "Dave Turner");
+    assert.equal(dave.tools_accessed.length, before + 1);
+    assert.deepEqual(dave.tools_accessed[0], { tool: "Carry the Load", at });
+    assert.ok(team.filter((p) => p.name !== "Dave Turner").every((p) => !p.tools_accessed.some((u) => u.at === at)));
+
+    const browser = await chromium.launch();
+    const context = await browser.newContext({ baseURL: base });
+    await context.addCookies([{ name: "th_session", value: leader.cookie().split("=")[1], url: base }]);
+    const page = await context.newPage();
+    await page.goto("/team");
+    const row = page.locator(".person", { hasText: "Dave Turner" }).locator(".tools > .tool-list li").first();
+    await row.waitFor();
+    assert.equal(await row.textContent(), `Tools accessed: Carry the Load, ${centralTime(at)}`);
+    await browser.close();
+  });
+
+  test("a man's history is capped, keeping the newest", async () => {
+    for (let i = 0; i < 60; i++) assert.equal((await post("tools", { tool: "Household" })).status, 200);
+    const logged = await (await post("tools", { tool: "Sermon Workshop" })).json();
+    const { team } = await (await leader.get("/api/board")).json();
+    const uses = team.find((p) => p.name === "Dave Turner").tools_accessed;
+    assert.equal(uses.length, 50);
+    assert.deepEqual(uses[0], { tool: "Sermon Workshop", at: logged.at });
+  });
+
+  // Last, because it locks this address out for the rest of the run.
+  test("repeated wrong passcodes lock the address, even for the right one", async () => {
+    for (let i = 0; i < 5; i++) assert.equal((await post("sign-in", { email: MAN, passcode: "wrong" }, null)).status, 401);
+    assert.equal((await post("sign-in", { email: MAN, passcode: manPasscode }, null)).status, 429);
   });
 });
 
@@ -902,9 +1102,13 @@ describe("with Supabase secrets", () => {
         values ('${EPISODE}', '${DEMO_CHURCH}', 'podcast', 'An episode due this week', 'published', '${SAM}', '${SAM}', now(), now(), 'https://example.com/episode.mp3');
       insert into twohats.item_targets (item_id, all_members) values ('${EPISODE}', true);
     `);
-    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY }, "web");
+    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY }, "web");
   }, { timeout: 120_000 });
   after(() => fake?.close());
+
+  test("the men's fake sign-in stays off beside real data, even with its secrets set", async () => {
+    assert.equal((await client(base).post("/api/man/sign-in", { email: "dave@example.com", passcode: PASSCODE })).status, 503);
+  });
 
   test("the sign-in offers both ways in", async () => {
     const session = await (await client(base).get("/api/session")).json();

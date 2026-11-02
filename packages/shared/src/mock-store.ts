@@ -12,11 +12,11 @@ export class MockChurchStore extends DurableObject implements Store {
     return seedFor(churchId);
   }
 
-  private async read(churchId: string): Promise<MockDb> {
+  protected async read(churchId: string): Promise<MockDb> {
     return (await this.ctx.storage.get<MockDb>("db")) ?? this.seed(churchId);
   }
 
-  private async write<T>(churchId: string, change: (db: MockDb) => T): Promise<T> {
+  protected async write<T>(churchId: string, change: (db: MockDb) => T): Promise<T> {
     const db = await this.read(churchId);
     const result = change(db);
     await this.ctx.storage.put("db", db);

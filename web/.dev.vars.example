@@ -8,6 +8,11 @@ LEADER_EMAIL=
 # A random passcode of 24+ characters (openssl rand -hex 24). It only ever reaches the fake demo church.
 LEADER_PASSCODE=
 
+# The men's iPhone app: the one address allowed in, and a random passcode of 24+ characters. With either
+# missing, or with Supabase set, its sign-in is off. It only ever reaches the fake demo church.
+MAN_EMAIL=
+MAN_PASSCODE=
+
 # With both of these: live data from the twohats schema and an emailed 6-digit code.
 SUPABASE_URL=
 SUPABASE_SERVICE_ROLE_KEY=

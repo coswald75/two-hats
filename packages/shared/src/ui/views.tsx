@@ -221,15 +221,14 @@ export function ThisWeekView({ board }: { board: BoardData }) {
 const TOOLS_SHOWN = 3;
 
 function ToolList({ uses }: { uses: ToolAccess[] }) {
-  return <ul class="tool-list">{uses.map((use, i) => <li key={i}>{use.tool} · {centralTime(use.at)}</li>)}</ul>;
+  return <ul class="tool-list">{uses.map((use, i) => <li key={i}>Tools accessed: {use.tool}, {centralTime(use.at)}</li>)}</ul>;
 }
 
 function ToolsAccessed({ uses }: { uses: ToolAccess[] }) {
   const more = uses.slice(TOOLS_SHOWN);
   return (
     <div class="tools">
-      <p class="label">Tools accessed</p>
-      {uses.length === 0 && <p class="details">None recorded yet.</p>}
+      {uses.length === 0 && <p class="details">Tools accessed: none recorded yet.</p>}
       <ToolList uses={uses.slice(0, TOOLS_SHOWN)} />
       {more.length > 0 && (
         <details class="tools-more">
