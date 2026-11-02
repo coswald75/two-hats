@@ -15,5 +15,19 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MockChurchStore"] }],
   // No id: wrangler dev uses local storage, and `wrangler deploy` provisions the namespace.
-  "kv_namespaces": [{ "binding": "OAUTH_KV" }]
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "env": {
+    // `wrangler deploy --env dev`: a separate Worker on workers.dev, with its own Durable Object and KV.
+    // It has no Supabase secrets, so it only ever serves the fake demo church. Give it its own
+    // LEADER_EMAIL and a new random LEADER_PASSCODE with `wrangler secret put <NAME> --env dev`.
+    "dev": {
+      "name": "two-hats-dev",
+      "workers_dev": true,
+      "durable_objects": {
+        "bindings": [{ "name": "MOCK_STORE", "class_name": "MockChurchStore" }]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MockChurchStore"] }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV" }]
+    }
+  }
 }

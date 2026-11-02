@@ -1057,3 +1057,15 @@ test("the web wrangler config has no route, so nothing here claims a domain", ()
   assert.ok(!/"routes"/.test(config));
   assert.ok(!/"vars"/.test(config));
 });
+
+test("the dev env is its own Worker on workers.dev, with its own storage", () => {
+  const config = JSON.parse(readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, ""));
+  const dev = config.env.dev;
+  assert.equal(dev.name, "two-hats-dev");
+  assert.notEqual(dev.name, config.name);
+  assert.equal(dev.workers_dev, true);
+  assert.equal(dev.route, undefined);
+  assert.equal(dev.durable_objects.bindings[0].name, "MOCK_STORE");
+  assert.equal(dev.kv_namespaces[0].binding, "OAUTH_KV");
+  assert.equal(dev.kv_namespaces[0].id, undefined, "never the production namespace");
+});
