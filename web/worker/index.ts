@@ -212,13 +212,20 @@ async function verifyCode(request: Request, env: Env) {
   return signedIn(env, request, props);
 }
 
+// Public demo: AUTH_MODE=open signs every visitor in as the sample leader. Refused whenever the
+// Supabase service key is set, so it can only ever show the fake demo church.
+const DEMO_LEADER = "leader@example.com";
+const openMode = (env: Env) => (env as Env & { AUTH_MODE?: string }).AUTH_MODE === "open" && !supabaseConfigured(env);
+
 function sessionInfo(env: Env, props: Props | null) {
+  if (openMode(env)) return { signed_in: true, email: DEMO_LEADER, demo: true, sign_in: { email_code: false, passcode: false } };
   const mode = authMode(env);
   return { signed_in: !!props, email: props?.email ?? null, sign_in: { email_code: mode === "supabase", passcode: mode !== "unconfigured" && hasPasscode(env) } };
 }
 
 /** The signed-in leader, checked on every call, so removing a leader cuts access straight away. */
 async function requireLeader(request: Request, env: Env) {
+  if (openMode(env)) return mockLeaderProps(DEMO_LEADER);
   const props = await readSession(env, request);
   if (!props) throw new Refusal(401, "Please sign in.");
   if (!(await checkingLeader(() => stillLeader(env, props)))) {

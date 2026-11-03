@@ -1259,7 +1259,9 @@ test("the web Worker reaches the data only through the shared layer", () => {
 test("the web wrangler config has no route, so nothing here claims a domain", () => {
   const config = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
   assert.ok(!/"routes"/.test(config));
-  assert.ok(!/"vars"/.test(config));
+  // The only plain var is the public demo switch; secrets never go in this file.
+  const vars = config.match(/"vars":\s*\{([^}]*)\}/g) ?? [];
+  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"open"\s*\}$/.test(block)));
 });
 
 test("the dev env is its own Worker on workers.dev, with its own storage", () => {
