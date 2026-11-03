@@ -41,7 +41,8 @@ async function finish(env: Env, request: AuthRequest, props: Props, headers: Hea
 
 async function showSignIn(request: Request, env: Env) {
   const mode = authMode(env);
-  if (mode === "unconfigured") {
+  const open = env.AUTH_MODE === "open" && !env.SUPABASE_SERVICE_ROLE_KEY && !!env.LEADER_EMAIL;
+  if (mode === "unconfigured" && !open) {
     return pageResponse(messagePage("Not set up yet", "This board's sign-in hasn't been configured."), undefined, 503);
   }
   const oauth = env.OAUTH_PROVIDER;
@@ -52,6 +53,11 @@ async function showSignIn(request: Request, env: Env) {
   const allowed = env.ALLOWED_REDIRECT_ORIGINS.split(",").map((origin) => origin.trim());
   if (!allowed.includes(new URL(details.redirectUri).origin)) {
     return pageResponse(messagePage("Not available", `Two Hats doesn't send access to ${details.redirectHost}.`), undefined, 403);
+  }
+  // Dev period only: AUTH_MODE=open completes the grant as the demo leader with no form, passcode
+  // or cookie. Refused whenever the Supabase service key is set, so it can only reach mock data.
+  if (open) {
+    return finish(env, authRequest, mockLeaderProps(normalizeEmail(env.LEADER_EMAIL!)), new Headers());
   }
   const consent = await oauth.beginConsent(authRequest);
   return pageResponse(signInPage(details, consent.handle, mode, hasPasscode(env)), consent.headers);

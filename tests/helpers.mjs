@@ -22,7 +22,7 @@ export async function startWorker(port, vars, dir = "mcp-server") {
   // --local-upstream: otherwise the custom domain in wrangler.jsonc replaces the request's host, and
   // tokens issued for localhost fail the audience check.
   const args = ["wrangler", "dev", "--port", String(port), "--local-upstream", `localhost:${port}`, "--persist-to", persist, "--inspector-port", String(port + 100), "--show-interactive-dev-session=false"];
-  for (const [name, value] of Object.entries({ PUBLIC_URL: `http://localhost:${port}`, ALLOWED_REDIRECT_ORIGINS: "http://localhost:9999", ...vars })) {
+  for (const [name, value] of Object.entries({ PUBLIC_URL: `http://localhost:${port}`, ALLOWED_REDIRECT_ORIGINS: "http://localhost:9999", AUTH_MODE: "passcode", ...vars })) {
     args.push("--var", `${name}:${value}`);
   }
   const child = spawn("npx", args, { cwd: new URL(`../${dir}/`, import.meta.url), stdio: "pipe", detached: true });

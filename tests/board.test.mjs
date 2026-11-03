@@ -407,6 +407,22 @@ describe("with Supabase secrets but no passcode", () => {
   });
 });
 
+describe("open mode (dev, mock data)", () => {
+  test("authorize redirects straight back with a code, no form", async () => {
+    const base = await startWorker(8795, { AUTH_MODE: "open", LEADER_EMAIL: "leader@example.com" });
+    const client = await register(base);
+    const response = await fetch(authorizeUrl(base, client, pkce().challenge), { redirect: "manual" });
+    assert.equal(response.status, 302);
+    assert.match(response.headers.get("location") ?? "", /[?&]code=/);
+  });
+  test("open mode is ignored once the Supabase key is set", async () => {
+    const base = await startWorker(8796, { AUTH_MODE: "open", LEADER_EMAIL: "leader@example.com", SUPABASE_URL: "http://localhost:1", SUPABASE_SERVICE_ROLE_KEY: "x" });
+    const client = await register(base);
+    const response = await fetch(authorizeUrl(base, client, pkce().challenge), { redirect: "manual" });
+    assert.notEqual(response.status, 302);
+  });
+});
+
 describe("with nothing configured", () => {
   test("the sign-in page fails closed", async () => {
     const base = await startWorker(8794, {});

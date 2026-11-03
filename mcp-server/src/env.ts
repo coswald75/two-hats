@@ -13,4 +13,6 @@ export interface Env extends IdentityEnv {
   PUBLIC_URL: string;
   /** Comma-separated origins allowed to receive tokens. */
   ALLOWED_REDIRECT_ORIGINS: string;
+  /** "open" signs straight in as the demo leader, no passcode. Only honored on mock data. */
+  AUTH_MODE?: string;
 }

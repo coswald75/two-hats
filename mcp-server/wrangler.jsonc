@@ -12,7 +12,9 @@
   // Secrets are set with `wrangler secret put` (see .dev.vars.example); these two aren't secret.
   "vars": {
     "PUBLIC_URL": "https://mcp.twohats.app",
-    "ALLOWED_REDIRECT_ORIGINS": "https://claude.ai"
+    "ALLOWED_REDIRECT_ORIGINS": "https://claude.ai",
+    // Dev period, mock data only: "open" skips the passcode. Set to "passcode" to restore sign-in.
+    "AUTH_MODE": "open"
   },
   "durable_objects": {
     "bindings": [
