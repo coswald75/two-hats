@@ -1,0 +1,17 @@
+.library { max-width: 880px; margin: 0 auto; padding: 24px 16px 64px; font-family: Inter, system-ui, sans-serif; color: #22272b; }
+.library-head h1 { font-family: "Source Serif 4", serif; font-weight: 600; margin: 4px 0; }
+.library-back { color: #14546f; text-decoration: none; font-size: 14px; }
+.library-total, .library-count, .library-series { color: #5b636a; font-size: 14px; margin: 4px 0; }
+.library-filters { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; align-items: end; }
+.library-filters label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
+.library-filters select, .library-filters input { min-height: 40px; padding: 6px 8px; border: 1px solid #d8d2c4; border-radius: 6px; font: inherit; background: #fff; }
+.library-search { flex: 1; min-width: 200px; }
+.library-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.library-item { background: #fff; border: 1px solid #e8e2d4; border-radius: 10px; padding: 14px 16px; }
+.library-item h2 { font-size: 17px; margin: 6px 0 2px; }
+.library-item p { margin: 6px 0; line-height: 1.45; }
+.library-item audio { width: 100%; margin-top: 8px; }
+.library-meta { display: flex; gap: 8px; font-size: 12px; color: #5b636a; flex-wrap: wrap; }
+.library-row { color: #14546f; font-weight: 600; }
+.library-rec { background: #e3f1e6; color: #24613a; padding: 1px 8px; border-radius: 10px; }
+.library-script { background: #f3ecdc; color: #7a5a1a; padding: 1px 8px; border-radius: 10px; }
