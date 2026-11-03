@@ -344,6 +344,9 @@ const MAN_CORS = {
 
 export default {
   async fetch(request: Request, env: Env) {
+    // No audio is hosted here (it streams from the library preview), so a missing file is a real 404,
+    // not the app shell.
+    if (new URL(request.url).pathname.startsWith("/library/audio/")) return new Response("Not found", { status: 404 });
     const isMan = new URL(request.url).pathname.startsWith("/api/man/");
     if (isMan && request.method === "OPTIONS") return new Response(null, { status: 204, headers: MAN_CORS });
     let response: Response;

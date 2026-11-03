@@ -165,6 +165,9 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
               {p.tab === "drafts" && board && board.drafts.length > 0 && <span class="count" aria-label={`${board.drafts.length} waiting`}>{board.drafts.length}</span>}
             </a>
           ))}
+          <a class="tab-link" href="/library">
+            <span>Library</span>
+          </a>
         </nav>
         <div class="account">
           <p class="account-email" title={session.email ?? ""}>{session.email}</p>
