@@ -57,6 +57,16 @@ async function showSignIn(request: Request, env: Env) {
   return pageResponse(signInPage(details, consent.handle, mode, hasPasscode(env)), consent.headers);
 }
 
+// The consent handle is single use and approveConsent has already spent it, so a failed attempt
+// needs a fresh handle on a new form. Otherwise Back + retry reads "expired or was already used".
+async function retrySignIn(env: Env, authRequest: AuthRequest, headers: Headers, error: string, status: number) {
+  const oauth = env.OAUTH_PROVIDER;
+  const details = await oauth.describeConsent(authRequest);
+  const consent = await oauth.beginConsent(authRequest);
+  consent.headers.forEach((value, name) => { if (name.toLowerCase() === "set-cookie") headers.append(name, value); });
+  return pageResponse(signInPage(details, consent.handle, authMode(env), hasPasscode(env), error), headers, status);
+}
+
 async function submitSignIn(request: Request, env: Env) {
   const form = await request.formData();
   const handle = String(form.get("handle"));
@@ -75,7 +85,7 @@ async function submitSignIn(request: Request, env: Env) {
   if (authMode(env) === "passcode" || decision === "passcode") {
     if (!hasPasscode(env) || !(await passcodeMatches(env, String(form.get("passcode") ?? "")))) {
       await recordFailure(env, email);
-      return pageResponse(messagePage("Sign-in failed", "That passcode didn't match. Start again from Claude."), headers, 401);
+      return retrySignIn(env, authRequest, headers, "That passcode didn't match. Check it and try again.", 401);
     }
     await clearFailures(env, email);
     return finish(env, authRequest, mockLeaderProps(email), headers);
