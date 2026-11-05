@@ -1,0 +1,25 @@
+# Names only. Copy to .dev.vars (gitignored) for local `wrangler dev`.
+# In production these are secrets: wrangler secret put <NAME>
+# Never put a real key in this file.
+
+# Required. Twilio signs every voice webhook with this token.
+TWILIO_AUTH_TOKEN=
+
+# One of these is required to write the plan. If both are set, Anthropic is used
+# unless LLM_PROVIDER=openai. See call/README.md.
+ANTHROPIC_API_KEY=
+OPENAI_API_KEY=
+
+# Optional. "anthropic" or "openai".
+LLM_PROVIDER=
+
+# Optional model overrides. Defaults are in src/driver.ts.
+ANTHROPIC_MODEL=
+OPENAI_MODEL=
+
+# Required to send the plan. The inbox id is the AgentMail inbox to send from.
+AGENTMAIL_API_KEY=
+AGENTMAIL_INBOX_ID=
+
+# Required. While the church is mock data, every plan is emailed here and nowhere else.
+TEST_EMAIL_TO=
