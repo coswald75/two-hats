@@ -1,0 +1,21 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "two-hats-call",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-05",
+  // workers.dev only. A custom domain would be a DNS change, which needs Chris's OK.
+  "workers_dev": true,
+  // Logs are event names only. Invocation logs are off so a Twilio body (the transcript) is not stored.
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  }
+}

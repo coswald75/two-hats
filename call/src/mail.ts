@@ -1,0 +1,137 @@
+// Outbound mail sits behind Mailer so AgentMail can be swapped.
+// While the church is mock data, the only legal recipient is TEST_EMAIL_TO.
+
+export interface OutboundMail {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+export interface Mailer {
+  send(message: OutboundMail): Promise<{ id: string }>;
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** The configured sink address. Throws when it is missing or not a single plain address. */
+export function fixedRecipient(value: string | undefined): string {
+  const to = value?.trim() ?? "";
+  if (!EMAIL.test(to)) throw new Error("test_email_missing");
+  return to;
+}
+
+function sameAddress(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
+/**
+ * Sends only to `allowed`. A different `to` is refused and the inner mailer is not called.
+ * Callers cannot pass a recipient from the transcript: leave `to` unset, or pass the fixed address.
+ */
+export async function deliverToFixedAddress(
+  mailer: Mailer,
+  allowed: string | undefined,
+  message: { to?: string; subject: string; text: string },
+): Promise<void> {
+  const to = fixedRecipient(allowed);
+  if (message.to !== undefined && !sameAddress(message.to, to)) throw new Error("recipient_not_allowed");
+  await mailer.send({ to, subject: message.subject, text: message.text });
+}
+
+/** Drops an em dash, and replaces a prohibited network name if the model wrote one. */
+export function sanitizePlan(text: string): string {
+  return text
+    .replace(/[ \t]*\u2014[ \t]*/g, ", ")
+    .replace(/\u2013/g, "-")
+    .replace(/sovereign grace/gi, "your church");
+}
+
+export async function sendPlan(
+  mailer: Mailer,
+  testEmailTo: string | undefined,
+  plan: { callerName: string; churchName: string; body: string },
+): Promise<void> {
+  const text = [
+    "Draft DRIVER plan",
+    `For: ${plan.callerName}`,
+    `Church: ${plan.churchName}`,
+    "This is preparation for a conversation, not counseling. Take it to your local church and its elders.",
+    "",
+    sanitizePlan(plan.body),
+  ].join("\n");
+  await deliverToFixedAddress(mailer, testEmailTo, {
+    subject: `DRIVER plan for ${plan.callerName}`,
+    text,
+  });
+}
+
+export function agentMailRequest(inboxId: string, apiKey: string, message: OutboundMail): { url: string; init: RequestInit } {
+  return {
+    url: `https://api.agentmail.to/v0/inboxes/${encodeURIComponent(inboxId)}/messages/send`,
+    init: {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify({
+        to: [message.to],
+        subject: message.subject,
+        text: message.text,
+      }),
+    },
+  };
+}
+
+export class AgentMailMailer implements Mailer {
+  apiKey: string;
+  inboxId: string;
+  fetchImpl: typeof fetch;
+
+  constructor(apiKey: string, inboxId: string, fetchImpl: typeof fetch) {
+    this.apiKey = apiKey;
+    this.inboxId = inboxId;
+    this.fetchImpl = fetchImpl;
+  }
+
+  async send(message: OutboundMail): Promise<{ id: string }> {
+    if (!this.apiKey || !this.inboxId) throw new Error("mail_not_configured");
+    const request = agentMailRequest(this.inboxId, this.apiKey, message);
+    const response = await this.fetchImpl(request.url, { ...request.init, signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) throw new Error(`agentmail_http_${response.status}`);
+    let data: { message_id?: string } = {};
+    try {
+      data = (await response.json()) as { message_id?: string };
+    } catch {
+      data = {};
+    }
+    return { id: data.message_id ?? "" };
+  }
+}
+
+/** Refuses any recipient other than the fixed address, then sends through the inner mailer. */
+export class FixedAddressMailer implements Mailer {
+  inner: Mailer;
+  allowed: string;
+
+  constructor(inner: Mailer, allowed: string) {
+    this.inner = inner;
+    this.allowed = allowed;
+  }
+
+  async send(message: OutboundMail): Promise<{ id: string }> {
+    const to = fixedRecipient(this.allowed);
+    if (!sameAddress(message.to, to)) throw new Error("recipient_not_allowed");
+    return this.inner.send({ to, subject: message.subject, text: message.text });
+  }
+}
+
+export function createMailer(
+  env: { AGENTMAIL_API_KEY?: string; AGENTMAIL_INBOX_ID?: string; TEST_EMAIL_TO?: string },
+  fetchImpl: typeof fetch = fetch,
+): Mailer {
+  const allowed = fixedRecipient(env.TEST_EMAIL_TO);
+  if (!env.AGENTMAIL_API_KEY || !env.AGENTMAIL_INBOX_ID) throw new Error("mail_not_configured");
+  return new FixedAddressMailer(new AgentMailMailer(env.AGENTMAIL_API_KEY, env.AGENTMAIL_INBOX_ID, fetchImpl), allowed);
+}

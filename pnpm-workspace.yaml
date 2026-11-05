@@ -2,6 +2,7 @@ packages:
   - mcp-server
   - mobile
   - web
+  - call
   - packages/*
 
 minimumReleaseAgeExclude:
