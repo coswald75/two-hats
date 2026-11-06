@@ -1,0 +1,281 @@
+/* Pastor onboarding. Same paper, teal, and serif as the rest of the board. */
+
+.ob-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-steps a,
+.ob-steps span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 999px;
+  color: var(--th-text-3);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ob-steps a:hover {
+  background: rgb(20 84 111 / 5%);
+}
+
+.ob-steps .current a,
+.ob-steps .current span {
+  background: var(--th-tint);
+  color: var(--th-teal);
+}
+
+.ob-steps a:focus-visible {
+  outline: 2px solid var(--th-rust);
+  outline-offset: 2px;
+}
+
+.ob-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--th-highlight);
+  color: var(--th-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ob-resume {
+  margin-bottom: 20px;
+}
+
+.ob-card {
+  margin-top: 16px;
+  padding: 22px 24px;
+  border: 1px solid var(--th-rule);
+  border-radius: var(--th-radius);
+  background: var(--th-surface);
+}
+
+.ob-card h2,
+.ob-section h2 {
+  margin: 0;
+  font-family: var(--th-serif);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.ob-card .eyebrow,
+.ob-section .eyebrow {
+  margin-bottom: 4px;
+}
+
+.ob-name-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.ob-name-row .field {
+  flex: 1 1 auto;
+  margin-top: 0;
+}
+
+.ob-name-row .quiet {
+  flex: 0 0 auto;
+  margin-bottom: 0;
+}
+
+.ob-add {
+  margin-top: 12px;
+}
+
+.ob-files {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-files li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.ob-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 8px;
+}
+
+.ob-choice label,
+.ob-scale label,
+.ob-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  max-width: 100%;
+  min-height: 44px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ob-check span {
+  min-width: 0;
+}
+
+/* A file label and its hint stack, even when a parent lays its children out in a row. */
+label.ob-file {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+label.ob-file > span.details {
+  margin: 2px 0 6px;
+  color: var(--th-text-3);
+  font-weight: 400;
+}
+
+.ob-choice input,
+.ob-scale input,
+.ob-check input {
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  accent-color: var(--th-teal);
+}
+
+.ob-fact,
+fieldset.ob-card {
+  min-inline-size: 0;
+  max-width: 100%;
+}
+
+.ob-fact {
+  margin: 16px 0 0;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--th-rule);
+}
+
+fieldset.ob-card > legend {
+  padding: 0 0 8px;
+  font-family: var(--th-serif);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ob-fact legend {
+  padding-right: 8px;
+  color: var(--th-text-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ob-value {
+  margin-top: 8px;
+  font-family: var(--th-serif);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ob-other {
+  margin-top: 4px;
+}
+
+.ob-other summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--th-teal);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ob-other .ob-check {
+  font-weight: 400;
+}
+
+.ob-scale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ob-scale label {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  gap: 4px;
+}
+
+.ob-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+.ob-section {
+  margin-top: 28px;
+}
+
+.ob-summary {
+  margin: 12px 0 0;
+}
+
+.ob-summary div {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--th-rule);
+}
+
+.ob-summary dt {
+  color: var(--th-text-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ob-summary dd {
+  margin: 2px 0 0;
+}
+
+.ob-aside {
+  color: var(--th-text-3);
+}
+
+@media (max-width: 760px) {
+  .ob-card {
+    padding: 18px;
+  }
+
+  .ob-name-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tabs .tab-link span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: center;
+    line-height: 1.15;
+  }
+}
