@@ -1,5 +1,5 @@
 // Dev intake for a senior pastor. Five steps, sample data, saved on this browser.
-// Routes: /onboarding, /onboarding/team, /onboarding/matches, /onboarding/elders, /onboarding/review.
+// Routes: /onboarding, /onboarding/team, /onboarding/matches, /onboarding/elders, /onboarding/season, /onboarding/review.
 import type { CrmConnector, CrmPerson } from "./onboarding/crm";
 import { directoryConnector, formatCrmDate, fullName, kidsLabel, mockCrm, wifeLabel } from "./onboarding/crm";
 import { DatabaseSection } from "./onboarding/DatabaseSection";
@@ -8,6 +8,7 @@ import type { ElderAnswers, FactChoice, FileStub, ManReview, OnboardingDraft, St
 import {
   SIZE_RANGES,
   ONBOARDING_STEPS,
+  SEASON_ITEMS,
   clearStoredDraft,
   declineGuy,
   elderFor,
@@ -77,6 +78,9 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
 
   return (
     <div class="onboarding">
+      {step === "church" && (
+        <p class="intro ob-welcome">Everything we do within Two Hats is meant to keep your team in the know while they're on the go. The more information you provide about your local church, the better we can help your team.</p>
+      )}
       <ol class="ob-steps" aria-label="Onboarding steps">
         {ONBOARDING_STEPS.map((item, index) => {
           const reachable = index <= stepIndex(draft.furthest);
@@ -106,8 +110,9 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
         />
       )}
       {step === "matches" && <MatchesStep draft={draft} setDraft={setDraft} onBack={() => jump("team")} onContinue={() => jump("elders")} onLookup={() => jump("team")} />}
-      {step === "elders" && <EldersStep draft={draft} setDraft={setDraft} onBack={() => jump("matches")} onContinue={() => jump("review")} />}
-      {step === "review" && <ReviewStep draft={draft} setDraft={setDraft} confirmClear={confirmClear} setConfirmClear={setConfirmClear} onBack={() => jump("elders")} onClear={clear} />}
+      {step === "elders" && <EldersStep draft={draft} setDraft={setDraft} onBack={() => jump("matches")} onContinue={() => jump("season")} />}
+      {step === "season" && <SeasonStep draft={draft} setDraft={setDraft} onBack={() => jump("elders")} onContinue={() => jump("review")} />}
+      {step === "review" && <ReviewStep draft={draft} setDraft={setDraft} confirmClear={confirmClear} setConfirmClear={setConfirmClear} onBack={() => jump("season")} onClear={clear} />}
     </div>
   );
 }
@@ -593,7 +598,7 @@ function EldersStep({ draft, setDraft, onBack, onContinue }: {
   const submit = (event: Event) => {
     event.preventDefault();
     if (!eldersReady(draft) || !fresh) return;
-    setDraft(touch(draft, "review"));
+    setDraft(touch(draft, "season"));
     onContinue();
   };
   return (
@@ -686,6 +691,58 @@ function RadioRow({ legend, name, value, options, onChange }: { legend: string; 
   );
 }
 
+function SeasonStep({ draft, setDraft, onBack, onContinue }: {
+  draft: OnboardingDraft;
+  setDraft: (next: OnboardingDraft) => void;
+  onBack: () => void;
+  onContinue: () => void;
+}) {
+  const setSeason = (season: OnboardingDraft["season"]) => setDraft(touch({ ...draft, season }));
+  const toggle = (id: (typeof SEASON_ITEMS)[number]["id"], on: boolean) => {
+    const checked = on ? [...draft.season.checked, id] : draft.season.checked.filter((item) => item !== id);
+    setSeason({ ...draft.season, checked });
+  };
+  const note = (id: (typeof SEASON_ITEMS)[number]["id"], text: string) => setSeason({ ...draft.season, notes: { ...draft.season.notes, [id]: text } });
+  const submit = (event: Event) => {
+    event.preventDefault();
+    setDraft(touch(draft, "review"));
+    onContinue();
+  };
+  return (
+    <Frame step="season" lede="Check what is in front of your team. A short note is optional. This stays on this browser.">
+      <form onSubmit={submit}>
+        <ul class="ob-season">
+          {SEASON_ITEMS.map((item) => {
+            const on = draft.season.checked.includes(item.id);
+            return (
+              <li key={item.id}>
+                <label class="ob-check">
+                  <input type="checkbox" checked={on} onChange={(event) => toggle(item.id, event.currentTarget.checked)} />
+                  <span>{item.label}</span>
+                </label>
+                {on && (
+                  <label class="field">
+                    <span>Notes (optional)</span>
+                    <input aria-label={`${item.label} notes`} maxLength={280} value={draft.season.notes[item.id] ?? ""} onInput={(event) => note(item.id, event.currentTarget.value)} />
+                  </label>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <label class="field">
+          <span>Anything else?</span>
+          <textarea rows={3} maxLength={1000} value={draft.season.other} onInput={(event) => setSeason({ ...draft.season, other: event.currentTarget.value })} />
+        </label>
+        <div class="ob-nav">
+          <button type="button" class="quiet" onClick={onBack}>Back</button>
+          <button class="primary">Continue</button>
+        </div>
+      </form>
+    </Frame>
+  );
+}
+
 function ReviewStep({ draft, setDraft, confirmClear, setConfirmClear, onBack, onClear }: {
   draft: OnboardingDraft;
   setDraft: (next: OnboardingDraft) => void;
@@ -751,6 +808,21 @@ function ReviewStep({ draft, setDraft, confirmClear, setConfirmClear, onBack, on
               ? "No one on the list should be assumed to skip the app."
               : "The question about who will not use the app is not answered yet."}
         </p>
+      </section>
+      <section class="ob-section" aria-label="Season summary">
+        <h2>Major decisions</h2>
+        {draft.season.checked.length === 0 && !draft.season.other.trim() && <p class="details">Nothing marked.</p>}
+        {draft.season.checked.length > 0 && (
+          <ul class="ob-season-summary">
+            {SEASON_ITEMS.filter((item) => draft.season.checked.includes(item.id)).map((item) => (
+              <li key={item.id}>
+                <p>{item.label}</p>
+                {draft.season.notes[item.id]?.trim() && <p class="details">{draft.season.notes[item.id]}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {draft.season.other.trim() && <p class="details">Anything else: {draft.season.other.trim()}</p>}
       </section>
       <form onSubmit={finish}>
         {!ready && <p class="details">Finish is ready once the matches and the elder questions are filled in.</p>}

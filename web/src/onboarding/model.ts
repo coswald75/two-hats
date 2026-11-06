@@ -11,8 +11,31 @@ export const ONBOARDING_STEPS = [
   { id: "team", path: "/onboarding/team", label: "Team", title: "Your team" },
   { id: "matches", path: "/onboarding/matches", label: "Matches", title: "Check the matches" },
   { id: "elders", path: "/onboarding/elders", label: "Elders", title: "How each man uses tools" },
+  { id: "season", path: "/onboarding/season", label: "Season", title: "Are there any major decisions currently facing your team?" },
   { id: "review", path: "/onboarding/review", label: "Review", title: "Review and finish" },
 ] as const;
+
+/** What may be in front of the team. Notes are optional and stay on this browser. */
+export const SEASON_ITEMS = [
+  { id: "capital", label: "A capital campaign or building project" },
+  { id: "discipline", label: "A church discipline matter on the horizon" },
+  { id: "elder", label: "Adding a new elder (or deacon)" },
+  { id: "tension", label: "Tension on the team that needs relational care" },
+  { id: "theology", label: "A theological issue your men need help growing in" },
+  { id: "succession", label: "A pastoral transition or succession" },
+  { id: "budget", label: "Budget or financial strain" },
+  { id: "plant", label: "A church plant, merger, or partnership" },
+  { id: "worship", label: "Changes to worship services or ministry structure" },
+  { id: "loss", label: "A season of loss, illness, or burnout on the team" },
+] as const;
+
+export type SeasonId = (typeof SEASON_ITEMS)[number]["id"];
+
+export interface SeasonDraft {
+  checked: SeasonId[];
+  notes: Partial<Record<SeasonId, string>>;
+  other: string;
+}
 
 export type StepId = (typeof ONBOARDING_STEPS)[number]["id"];
 
@@ -113,6 +136,7 @@ export interface OnboardingDraft {
   assumeNot: AssumeNot;
   assumeNotIds: string[];
   elders: ElderAnswers[];
+  season: SeasonDraft;
 }
 
 export function normalizePath(pathname: string): string {
@@ -178,7 +202,12 @@ export function emptyDraft(): OnboardingDraft {
     assumeNot: "unanswered",
     assumeNotIds: [],
     elders: [],
+    season: emptySeason(),
   };
+}
+
+export function emptySeason(): SeasonDraft {
+  return { checked: [], notes: {}, other: "" };
 }
 
 export function namedTeam(team: TeamMemberDraft[]): TeamMemberDraft[] {
@@ -386,6 +415,23 @@ function asReview(value: unknown): ManReview | null {
   };
 }
 
+function asSeason(value: unknown): SeasonDraft {
+  const blank = emptySeason();
+  if (!isRecord(value)) return blank;
+  const ids = new Set<string>(SEASON_ITEMS.map((item) => item.id));
+  const checked = Array.isArray(value.checked)
+    ? value.checked.filter((id): id is SeasonId => typeof id === "string" && ids.has(id))
+    : [];
+  const notes: SeasonDraft["notes"] = {};
+  if (isRecord(value.notes)) {
+    for (const item of SEASON_ITEMS) {
+      const note = value.notes[item.id];
+      if (typeof note === "string" && note) notes[item.id] = note.slice(0, 280);
+    }
+  }
+  return { checked, notes, other: typeof value.other === "string" ? value.other.slice(0, 1000) : "" };
+}
+
 function asStep(value: unknown): StepId {
   return ONBOARDING_STEPS.some((step) => step.id === value) ? value as StepId : "church";
 }
@@ -436,6 +482,7 @@ export function parseDraft(raw: string | null): OnboardingDraft {
         const contact = item.contact === "text" || item.contact === "email" || item.contact === "phone" ? item.contact : "";
         return [{ localId: item.localId, tech, app, podcasts, contact }];
       }) : [],
+      season: asSeason(value.season),
     };
   } catch {
     return emptyDraft();
