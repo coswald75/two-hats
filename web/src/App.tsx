@@ -5,6 +5,8 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { api, ApiError, type Session } from "./api";
 import { Kickoff, KICKOFF_PATH } from "./Kickoff";
+import { Onboarding } from "./Onboarding";
+import { isOnboardingPath, onboardingTitle } from "./onboarding/model";
 import { Planner } from "./Planner";
 import { SignIn } from "./SignIn";
 
@@ -37,7 +39,7 @@ function usePage() {
     setPathname(path);
     window.scrollTo(0, 0);
   }, []);
-  return [pageFor(pathname), go, pathname === KICKOFF_PATH] as const;
+  return [pageFor(pathname), go, pathname === KICKOFF_PATH, pathname] as const;
 }
 
 function weekTitle(board: BoardData) {
@@ -67,7 +69,8 @@ function Skeleton() {
 }
 
 function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => void }) {
-  const [page, go, kickoff] = usePage();
+  const [page, go, kickoff, pathname] = usePage();
+  const onboarding = isOnboardingPath(pathname);
   const [board, setBoard] = useState<BoardData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
@@ -105,9 +108,9 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
   }, [load]);
 
   useEffect(() => {
-    document.title = `${kickoff ? "Weekly Kickoff" : page.label} · Two Hats`;
+    document.title = `${onboarding ? onboardingTitle(pathname) : kickoff ? "Weekly Kickoff" : page.label} · Two Hats`;
     setActionError(null);
-  }, [page, kickoff]);
+  }, [page, kickoff, onboarding, pathname]);
 
   const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData }>) => {
     setBusy(item.id);
@@ -151,9 +154,9 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
         <nav class="tabs" aria-label="Board">
           {PAGES.map((p) => (
             <a
-              class={p === page ? "tab-link active" : "tab-link"}
+              class={p === page && !onboarding ? "tab-link active" : "tab-link"}
               href={p.path}
-              aria-current={p === page ? "page" : undefined}
+              aria-current={p === page && !onboarding ? "page" : undefined}
               key={p.tab}
               onClick={(event) => {
                 event.preventDefault();
@@ -168,15 +171,28 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
           <a class="tab-link" href="/library">
             <span>Library</span>
           </a>
+          <a
+            class={onboarding ? "tab-link active" : "tab-link"}
+            href="/onboarding"
+            aria-current={onboarding ? "page" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              go("/onboarding");
+            }}
+          >
+            {icon(<><rect x="6" y="3" width="12" height="4" rx="1" /><path d="M8 3.5h8v2H8z" /><rect x="5" y="6" width="14" height="15" rx="2" /><path d="M8 11h8M8 15h5" /></>)}
+            <span>Onboarding</span>
+          </a>
         </nav>
         <div class="account">
           <p class="account-email" title={session.email ?? ""}>{session.email}</p>
           <button class="text-link" onClick={signOut}>Sign out</button>
         </div>
       </aside>
-      <main class={page.tab === "podcasts" ? "page wide" : "page"}>
+      <main class={!onboarding && page.tab === "podcasts" ? "page wide" : "page"}>
+        {onboarding && <Onboarding pathname={pathname} go={go} />}
         {/* The planner brings its own heading once the board is there. */}
-        {(page.tab !== "podcasts" || !board) && (
+        {!onboarding && (page.tab !== "podcasts" || !board) && (
           <header class="page-head">
             <p class="eyebrow">{board ? (page.tab === "week" ? `Week of ${weekTitle(board)}` : board.church.name) : " "}</p>
             <h1>{page.label}</h1>
@@ -184,16 +200,16 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
             <p class="intro">{page.intro}</p>
           </header>
         )}
-        {stale && board && <p class="hint" role="status">Couldn't refresh just now. Showing the last update.</p>}
-        {actionError && <p class="error" role="alert">{actionError}</p>}
-        {loadError && !board && (
+        {!onboarding && stale && board && <p class="hint" role="status">Couldn't refresh just now. Showing the last update.</p>}
+        {!onboarding && actionError && <p class="error" role="alert">{actionError}</p>}
+        {!onboarding && loadError && !board && (
           <div>
             <p class="error" role="alert">{loadError}</p>
             <button class="quiet" onClick={() => { setLoadError(null); load(); }}>Try again</button>
           </div>
         )}
-        {!board && !loadError && <Skeleton />}
-        {board && actions && (
+        {!onboarding && !board && !loadError && <Skeleton />}
+        {!onboarding && board && actions && (
           <>
             {page.tab === "week" && <Stats board={board} />}
             {kickoff && <Kickoff onFailure={failed} go={go} />}

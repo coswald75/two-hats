@@ -196,7 +196,7 @@ describe("on mock data", () => {
     });
 
     test("the app's pages get security headers, and deep links load the app", async () => {
-      for (const path of ["/", "/drafts", "/pathway"]) {
+      for (const path of ["/", "/drafts", "/pathway", "/onboarding", "/onboarding/team", "/onboarding/matches", "/onboarding/elders", "/onboarding/review"]) {
         const response = await fetch(`${base}${path}`);
         assert.equal(response.status, 200, path);
         assert.match(await response.text(), /<div id="root">/);
@@ -834,6 +834,163 @@ describe("on mock data", () => {
       await context.close();
     });
 
+    test("a pastor can walk the onboarding intake and resume it on this browser", async () => {
+      const { page, context, problems } = await open();
+      await signInOnPage(page);
+      const clean = async () => {
+        const text = await page.locator("main").innerText();
+        assert.doesNotMatch(text, /\u2014/);
+        assert.doesNotMatch(text, /Sovereign Grace/);
+      };
+      // One tall viewport, so a sticky sidebar is not painted twice down a full-page shot.
+      const shot = async (name) => {
+        const height = await page.evaluate(() => Math.min(document.documentElement.scrollHeight, 5000));
+        await page.setViewportSize({ width: 1280, height: Math.max(height, 900) });
+        await page.screenshot({ path: `${OUT}${name}.png` });
+      };
+
+      await page.goto(`${base}/onboarding/matches`);
+      await page.getByRole("heading", { name: "Check the matches" }).waitFor();
+      await page.getByText("Name the guys on your team before this step.").waitFor();
+
+      await nav(page, "Onboarding").click();
+      assert.equal(new URL(page.url()).pathname, "/onboarding");
+      await page.getByRole("heading", { name: "About your church" }).waitFor();
+      assert.equal(await nav(page, "Onboarding").getAttribute("aria-current"), "page");
+      await page.getByLabel("Church name").fill("Harbor Light Church (sample)");
+      await page.getByLabel("Website").fill("https://harborlight.example");
+      await page.getByLabel("Denomination or network (optional)").fill("A sample network");
+      await page.getByLabel("Worship service times").fill("Sundays at 9:00 and 11:00 AM");
+      await page.getByLabel("Church size").selectOption("50-150");
+      await page.getByLabel("Member handbook or membership documents").setInputFiles({ name: "membership-handbook.pdf", mimeType: "application/pdf", buffer: Buffer.from("sample handbook") });
+      await page.getByText("membership-handbook.pdf").waitFor();
+      await page.getByRole("textbox", { name: "Link", exact: true }).fill("https://harborlight.example/beliefs");
+      await page.getByRole("textbox", { name: "Statement of faith", exact: true }).fill("We believe in one God, Father, Son, and Holy Spirit.");
+      await clean();
+      await shot("onboarding-church");
+      await page.getByRole("button", { name: "Continue" }).click();
+
+      await page.getByRole("heading", { name: "Your team" }).waitFor();
+      await page.getByText("Name the guys on your team.").waitFor();
+      assert.equal(new URL(page.url()).pathname, "/onboarding/team");
+      await page.getByLabel("Man 1 name").fill("Nathan Brooks");
+      await page.getByLabel("Man 2 name").fill("Joel Park");
+      await page.getByLabel("Man 3 name").fill("Peter Walsh");
+      await page.getByRole("button", { name: "Add another man" }).click();
+      await page.getByLabel("Man 4 name").fill("Marcus Hale");
+      await page.locator(".ob-name-row").nth(3).getByRole("button", { name: "Remove" }).click();
+      assert.equal(await page.getByLabel("Man 4 name").count(), 0);
+      await clean();
+      await shot("onboarding-team");
+      await page.getByRole("button", { name: "Look up these men" }).click();
+
+      await page.getByRole("heading", { name: "Check the matches" }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/onboarding/matches");
+      await page.getByText("Sample church database. A Planning Center or Breeze connector can take this same spot later.").waitFor();
+      const nathan = page.getByRole("article", { name: "Match for Nathan Brooks" });
+      const joel = page.getByRole("article", { name: "Match for Joel Park" });
+      const peter = page.getByRole("article", { name: "Match for Peter Walsh" });
+      await nathan.getByText("Claire Brooks").waitFor();
+      await nathan.getByText("April 12, 1978").waitFor();
+      await nathan.getByText("Jonah Brooks, Elise Brooks").waitFor();
+      await joel.getByText("None on file").first().waitFor();
+      await peter.getByText("No close record for this name.").waitFor();
+      assert.equal(await page.getByRole("textbox").count(), 0, "the pastor does not type birthdays, anniversaries, or children");
+      assert.equal(await page.locator("input[type=date]").count(), 0);
+      await clean();
+      await shot("onboarding-matches");
+
+      await nathan.getByRole("checkbox", { name: "Is this the guy?" }).check();
+      await nathan.getByRole("checkbox", { name: "This birthday is right" }).check();
+      await nathan.getByRole("checkbox", { name: "Is this his wife?" }).check();
+      await nathan.getByRole("checkbox", { name: "Are these his kids?" }).check();
+      const anniversary = nathan.getByRole("group", { name: "Anniversary", exact: true });
+      await anniversary.locator("summary").click();
+      await anniversary.getByRole("radio", { name: "August 23, 2008, Marcus Hale" }).click();
+      await anniversary.getByText("From Marcus Hale's record.").waitFor();
+      await anniversary.getByRole("checkbox", { name: "This anniversary is right" }).check();
+
+      await joel.getByRole("checkbox", { name: "Is this the guy?" }).check();
+      await joel.getByRole("checkbox", { name: "This birthday is right" }).check();
+      await joel.getByRole("checkbox", { name: "No wife is on file" }).check();
+      await joel.getByRole("checkbox", { name: "No children are on file" }).check();
+      const joelAnniversary = joel.getByRole("group", { name: "Anniversary", exact: true });
+      await joelAnniversary.locator("summary").click();
+      await joelAnniversary.getByRole("radio", { name: "None of these" }).click();
+      await joelAnniversary.getByText("Set aside").waitFor();
+
+      await peter.getByRole("radio", { name: "Andre Cole", exact: true }).click();
+      await peter.getByText("Ruth Cole").waitFor();
+      await peter.getByText("Samuel Cole, Eden Cole").waitFor();
+      for (const label of ["Is this the guy?", "This birthday is right", "This anniversary is right", "Is this his wife?", "Are these his kids?"]) {
+        await peter.getByRole("checkbox", { name: label }).check();
+      }
+      assert.equal(await page.getByRole("button", { name: "Continue" }).isEnabled(), true);
+      await page.getByRole("button", { name: "Continue" }).click();
+
+      await page.getByRole("heading", { name: "How each man uses tools" }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/onboarding/elders");
+      await page.getByText("We want a sense of each guy's technical proficiency. We have tools for men who don't want to use an app. We prefer they use the app, but they don't have to.").waitFor();
+      const answer = async (name, tech, app, podcasts, contact) => {
+        const card = page.getByRole("article", { name, exact: true });
+        await card.getByRole("radio", { name: tech, exact: true }).check();
+        await card.getByRole("group", { name: "Will he use an app?" }).getByRole("radio", { name: app, exact: true }).check();
+        await card.getByRole("group", { name: "Does he listen to podcasts?" }).getByRole("radio", { name: podcasts, exact: true }).check();
+        await card.getByRole("group", { name: "Preferred contact" }).getByRole("radio", { name: contact, exact: true }).check();
+      };
+      await answer("Nathan Brooks", "4", "Yes", "Yes", "Text");
+      await answer("Joel Park", "2", "Maybe", "No", "Phone call");
+      await answer("Peter Walsh", "3", "Assume not", "Not sure", "Email");
+      const flag = page.getByRole("group", { name: "Are any of the guys on your list men we should assume will not use the app?" });
+      await flag.getByRole("radio", { name: "Yes", exact: true }).check();
+      await flag.getByRole("checkbox", { name: "Peter Walsh" }).check();
+      await clean();
+      await shot("onboarding-elders");
+      await page.getByRole("button", { name: "Continue" }).click();
+
+      await page.getByRole("heading", { name: "Review and finish" }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/onboarding/review");
+      await page.getByText("Harbor Light Church (sample)").waitFor();
+      await page.getByText("membership-handbook.pdf").waitFor();
+      await page.getByText("Confirmed Nathan Brooks").waitFor();
+      await page.getByText("Confirmed: August 23, 2008.").waitFor();
+      await page.getByText("From Marcus Hale's record.").waitFor();
+      await page.getByText("Confirmed Andre Cole").waitFor();
+      await page.getByText("Confirmed: Ruth Cole.").waitFor();
+      await page.getByText("Assume these men will not use the app: Peter Walsh.").waitFor();
+      await page.getByRole("button", { name: "Finish intake" }).click();
+      await page.getByRole("status").getByText("Saved on this browser.").waitFor();
+      await clean();
+      await shot("onboarding-review");
+
+      await page.reload();
+      await page.getByRole("heading", { name: "Review and finish" }).waitFor();
+      await page.getByText("Harbor Light Church (sample)").waitFor();
+      await page.getByText("Saved on this browser.").waitFor();
+      const saved = JSON.parse(await page.evaluate(() => localStorage.getItem("two-hats.onboarding")));
+      assert.equal(saved.church.name, "Harbor Light Church (sample)");
+      assert.deepEqual(saved.team.map((man) => man.name.trim()).filter(Boolean), ["Nathan Brooks", "Joel Park", "Peter Walsh"]);
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.equal(overflow, 0, "the review fits a phone");
+      await page.screenshot({ path: `${OUT}onboarding-phone.png`, fullPage: true });
+
+      await nav(page, "Onboarding").click();
+      await page.getByLabel("Church name").waitFor();
+      assert.equal(await page.getByLabel("Church name").inputValue(), "Harbor Light Church (sample)");
+      await page.getByText("This intake is already finished on this browser.").waitFor();
+      await page.goto(`${base}/onboarding/review`);
+      await page.getByRole("button", { name: "Clear this intake" }).click();
+      await page.getByRole("button", { name: "Yes, clear it" }).click();
+      await page.getByRole("heading", { name: "About your church" }).waitFor();
+      assert.equal(await page.getByLabel("Church name").inputValue(), "");
+      await page.waitForFunction(() => localStorage.getItem("two-hats.onboarding") === null);
+
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
     test("the bundle holds nothing secret and no server code", () => {
       const dist = new URL("../web/dist/assets/", import.meta.url);
       for (const file of readdirSync(dist).filter((f) => /\.(js|css)$/.test(f))) {
@@ -1262,6 +1419,14 @@ test("the web wrangler config has no route, so nothing here claims a domain", ()
   // The only plain var is the public demo switch; secrets never go in this file.
   const vars = config.match(/"vars":\s*\{([^}]*)\}/g) ?? [];
   assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"open"\s*\}$/.test(block)));
+});
+
+test("onboarding copy has no em dash and does not name a prohibited network", () => {
+  for (const file of ["../web/src/Onboarding.tsx", "../web/src/onboarding/crm.ts", "../web/src/onboarding/model.ts", "../web/src/onboarding/onboarding.css", "../web/src/App.tsx"]) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.ok(!source.includes("\u2014"), file);
+    assert.ok(!source.includes("Sovereign Grace"), file);
+  }
 });
 
 test("the dev env is its own Worker on workers.dev, with its own storage", () => {
