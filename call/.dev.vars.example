@@ -23,3 +23,6 @@ AGENTMAIL_INBOX_ID=
 
 # Required. While the church is mock data, every plan is emailed here and nowhere else.
 TEST_EMAIL_TO=
+
+# Optional. Crossway ESV API token. Without it, verses stay references only.
+ESV_API_KEY=

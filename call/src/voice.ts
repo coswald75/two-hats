@@ -4,6 +4,7 @@ import type { Caller } from "./directory.ts";
 import { identifyCaller, meetingSentence } from "./directory.ts";
 import { buildDriverPrompt, completeWithLlm, safetyFlags } from "./driver.ts";
 import type { Env } from "./env.ts";
+import { expandVerses } from "./esv.ts";
 import { createMailer, fixedRecipient, sendPlan, type Mailer } from "./mail.ts";
 import { escapeXml, gatherAction, say, twimlDocument, twimlResponse, twilioSignatureValid } from "./twilio.ts";
 
@@ -21,9 +22,17 @@ export interface VoiceDeps {
   fetch?: typeof fetch;
 }
 
-/** Event names only. Never pass the transcript, the plan, a phone number, or a key. */
-function logEvent(event: string, fields: Record<string, number | boolean> = {}) {
-  const line = JSON.stringify({ event, ...fields });
+/** Event names only. A string is kept only when it is a short error code, never a transcript, plan, phone number, or key. */
+function logEvent(event: string, fields: Record<string, number | boolean | string> = {}) {
+  const safe: Record<string, number | boolean | string> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (typeof value === "string") {
+      safe[key] = /^[a-z0-9_]{1,80}$/.test(value) ? value : "unknown";
+    } else {
+      safe[key] = value;
+    }
+  }
+  const line = JSON.stringify({ event, ...safe });
   if (event === "signature_rejected" || event === "plan_failed") console.error(line);
   else console.log(line);
 }
@@ -61,6 +70,10 @@ function greeting(caller: Caller): string {
     : `Hello, ${caller.firstName}. This number is not on the sample list, so this call continues as the demo leader.`;
   return `${hello} ${meetingSentence(caller.meeting)}`;
 }
+
+/** Spoken immediately before <Gather>. This gather does not play a beep. */
+const START_TALKING =
+  "There's no beep, so just start talking whenever you're ready. Tell me who you're meeting and what it's about.";
 
 function closing(caller: Caller, emergency: boolean, minorAbuse: boolean): string {
   const lines: string[] = [];
@@ -115,7 +128,8 @@ async function deliver(env: Env, caller: Caller, speech: string, deps: VoiceDeps
   const fetchImpl = deps.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const complete = deps.complete ?? ((built) => completeWithLlm(env, built, fetchImpl));
   const mailer = deps.mailer ?? createMailer(env, fetchImpl);
-  const body = await complete(prompt);
+  const written = await complete(prompt);
+  const body = await expandVerses(written, env.ESV_API_KEY, fetchImpl);
   await sendPlan(mailer, env.TEST_EMAIL_TO, { callerName: caller.name, churchName: caller.churchName, body });
   logEvent("plan_sent", { emergency: safety.emergency, minor_abuse: safety.minorAbuse });
 }
@@ -148,9 +162,8 @@ export async function handleVoice(request: Request, env: Env, ctx: WaitUntil, de
     logEvent("greeting", { matched: caller.matched });
     const xml = twimlDocument(
       say(greeting(caller)) +
-        `<Gather input="speech" action="${escapeXml(gatherAction(request.url))}" method="POST" speechTimeout="auto" language="en-US" timeout="8">` +
-        say("Tell me who you're meeting and what it's about.") +
-        "</Gather>" +
+        say(START_TALKING) +
+        `<Gather input="speech" action="${escapeXml(gatherAction(request.url))}" method="POST" speechTimeout="auto" language="en-US" timeout="8"></Gather>` +
         say("I didn't catch that. You can call again when you're ready. Goodbye.") +
         "<Hangup/>",
     );

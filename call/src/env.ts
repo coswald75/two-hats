@@ -11,4 +11,6 @@ export interface Env {
   AGENTMAIL_INBOX_ID?: string;
   /** The only address a plan may be emailed to while the data is the sample church. */
   TEST_EMAIL_TO?: string;
+  /** Crossway ESV API token. `wrangler secret put ESV_API_KEY`. Passage text is fetched here, not written by the model. */
+  ESV_API_KEY?: string;
 }
