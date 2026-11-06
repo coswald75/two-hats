@@ -2,6 +2,7 @@
 // File inputs keep a name and a size only. The bytes are not stored and nothing is uploaded.
 
 import type { CrmMatchBatch, CrmPerson } from "./crm";
+import { emptyMapping, type ColumnMapping } from "./spreadsheet";
 
 export const STORAGE_KEY = "two-hats.onboarding";
 
@@ -37,9 +38,10 @@ export interface ChurchIntake {
   handbook: FileStub[];
   extraFiles: FileStub[];
   extraLinks: string[];
-  faithMode: "paste" | "upload";
+  faithMode: "paste" | "upload" | "link";
   faithFile: FileStub | null;
   faithText: string;
+  faithUrl: string;
   network: string;
   serviceTimes: string;
   sizeRange: SizeRange | "";
@@ -80,6 +82,21 @@ export interface ElderAnswers {
 
 export type AssumeNot = "unanswered" | "no" | "yes";
 
+export type DatabaseKind = "sample" | "planning-center" | "pco-csv" | "spreadsheet" | "other-csv";
+
+/** Which church list the team lookup should use. Parsed people stay on this browser. */
+export interface DatabaseConnection {
+  kind: DatabaseKind;
+  status: "idle" | "coming-soon" | "connected" | "needs-mapping";
+  fileName: string;
+  sheetUrl: string;
+  headers: string[];
+  rows: string[][];
+  mapping: ColumnMapping;
+  directory: CrmPerson[];
+  label: string;
+}
+
 export interface OnboardingDraft {
   version: 1;
   updatedAt: string;
@@ -87,6 +104,7 @@ export interface OnboardingDraft {
   furthest: StepId;
   finishedAt: string | null;
   church: ChurchIntake;
+  database: DatabaseConnection;
   team: TeamMemberDraft[];
   /** Normalized names from the last lookup. Null until the first pull. */
   pulledKey: string | null;
@@ -134,6 +152,7 @@ function blankChurch(): ChurchIntake {
     faithMode: "paste",
     faithFile: null,
     faithText: "",
+    faithUrl: "",
     network: "",
     serviceTimes: "",
     sizeRange: "",
@@ -147,6 +166,7 @@ export function emptyDraft(): OnboardingDraft {
     furthest: "church",
     finishedAt: null,
     church: blankChurch(),
+    database: emptyDatabase(),
     team: [
       { id: "man-1", name: "" },
       { id: "man-2", name: "" },
@@ -260,12 +280,68 @@ export function sizeLabel(value: SizeRange | ""): string {
   return SIZE_RANGES.find((range) => range.value === value)?.label ?? "Not given";
 }
 
+export function emptyDatabase(): DatabaseConnection {
+  return { kind: "sample", status: "idle", fileName: "", sheetUrl: "", headers: [], rows: [], mapping: emptyMapping(), directory: [], label: "Sample church database" };
+}
+
+export function databaseLabel(kind: DatabaseKind): string {
+  if (kind === "planning-center") return "Planning Center";
+  if (kind === "pco-csv") return "Planning Center export";
+  if (kind === "spreadsheet") return "Church spreadsheet";
+  if (kind === "other-csv") return "Uploaded church list";
+  return "Sample church database";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object";
 }
 
 function isPerson(value: unknown): boolean {
   return isRecord(value) && typeof value.id === "string" && typeof value.firstName === "string" && typeof value.lastName === "string" && Array.isArray(value.kids);
+}
+
+function asStringList(value: unknown): string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string") ? value as string[] : [];
+}
+
+function asRows(value: unknown): string[][] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((row) => Array.isArray(row) && row.every((cell) => typeof cell === "string") ? [row as string[]] : []);
+}
+
+function asMapping(value: unknown): ColumnMapping {
+  const blank = emptyMapping();
+  if (!isRecord(value)) return blank;
+  const mapping = { ...blank };
+  for (const key of Object.keys(blank) as (keyof ColumnMapping)[]) {
+    if (typeof value[key] === "string") mapping[key] = value[key];
+  }
+  return mapping;
+}
+
+function asDirectory(value: unknown): CrmPerson[] {
+  if (!Array.isArray(value) || !value.every(isPerson)) return [];
+  return value as CrmPerson[];
+}
+
+function asDatabase(value: unknown): DatabaseConnection {
+  const blank = emptyDatabase();
+  if (!isRecord(value)) return blank;
+  const kinds: DatabaseKind[] = ["sample", "planning-center", "pco-csv", "spreadsheet", "other-csv"];
+  const kind = kinds.includes(value.kind as DatabaseKind) ? value.kind as DatabaseKind : "sample";
+  const statuses = ["idle", "coming-soon", "connected", "needs-mapping"] as const;
+  const status = statuses.includes(value.status as (typeof statuses)[number]) ? value.status as DatabaseConnection["status"] : "idle";
+  return {
+    kind,
+    status,
+    fileName: typeof value.fileName === "string" ? value.fileName : "",
+    sheetUrl: typeof value.sheetUrl === "string" ? value.sheetUrl : "",
+    headers: asStringList(value.headers),
+    rows: asRows(value.rows),
+    mapping: asMapping(value.mapping),
+    directory: asDirectory(value.directory),
+    label: typeof value.label === "string" && value.label ? value.label : databaseLabel(kind),
+  };
 }
 
 function asCrm(value: unknown): CrmMatchBatch | null {
@@ -337,13 +413,15 @@ export function parseDraft(raw: string | null): OnboardingDraft {
         handbook: asFiles(church.handbook),
         extraFiles: asFiles(church.extraFiles),
         extraLinks: Array.isArray(church.extraLinks) && church.extraLinks.every((link) => typeof link === "string") ? church.extraLinks as string[] : [""],
-        faithMode: church.faithMode === "upload" ? "upload" : "paste",
+        faithMode: church.faithMode === "upload" ? "upload" : church.faithMode === "link" ? "link" : "paste",
         faithFile: asFile(church.faithFile),
         faithText: typeof church.faithText === "string" ? church.faithText : "",
+        faithUrl: typeof church.faithUrl === "string" ? church.faithUrl : "",
         network: typeof church.network === "string" ? church.network : "",
         serviceTimes: typeof church.serviceTimes === "string" ? church.serviceTimes : "",
         sizeRange: size,
       },
+      database: asDatabase(value.database),
       team: team.length ? team : base.team,
       pulledKey: typeof value.pulledKey === "string" ? value.pulledKey : null,
       crm: asCrm(value.crm),

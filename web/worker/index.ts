@@ -34,6 +34,8 @@ import { supabaseConfigured } from "@two-hats/shared/supabase";
 import { SupabaseStore } from "@two-hats/shared/supabase-store";
 import type { BoardData, Store } from "@two-hats/shared/types";
 import { z } from "zod";
+import type { CrmPerson as PcoPerson } from "../src/onboarding/crm";
+import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/onboarding/planning-center";
 import { endManSession, endSession, readManSession, readSession, startManSession, startSession } from "./session";
 
 /** The demo church here also has episodes and the Pathway. */
@@ -114,6 +116,8 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
 interface Env extends IdentityEnv {
   MOCK_STORE: DurableObjectNamespace<MockChurchStore>;
   ASSETS: Fetcher;
+  /** Public OAuth client id. Absent until Planning Center is set up, and the intake then stays on sample data. */
+  PCO_CLIENT_ID?: string;
 }
 
 const NOT_A_LEADER = "This board is for church leaders.";
@@ -257,6 +261,11 @@ async function route(request: Request, env: Env) {
   const props = await requireLeader(request, env);
   const actions = operations(storeFor(env, props.church_id), props);
 
+  if (pathname === "/api/onboarding/config" && request.method === "GET") return json({ pco_client_id: pcoClientId(env) });
+  if (pathname === "/api/onboarding/planning-center/token" && isPost) return planningCenterToken(request, env);
+  if (pathname === "/api/onboarding/planning-center/people" && isPost) return planningCenterPeople(request, env);
+  if (pathname === "/api/onboarding/sheet" && isPost) return readGoogleSheet(request);
+
   if (pathname === "/api/board" && request.method === "GET") {
     const weekOf = z.iso.date().optional().safeParse(url.searchParams.get("week_of") ?? undefined);
     if (!weekOf.success) throw new Refusal(400, "That week wasn't valid.");
@@ -286,6 +295,142 @@ async function route(request: Request, env: Env) {
   }
 
   return json({ error: "Not found." }, 404);
+}
+
+function pcoClientId(env: Env): string | null {
+  const id = env.PCO_CLIENT_ID?.trim();
+  return id || null;
+}
+
+const PCO_NOT_SET_UP = "Planning Center isn't set up on this board yet.";
+const SHEET_UNREADABLE = "We could not read that sheet. Download it as CSV and upload it here.";
+
+const pcoTokenBody = z.object({
+  grant: z.enum(["authorization_code", "refresh_token"]),
+  code: z.string().max(2048).optional(),
+  redirect_uri: z.string().max(500).optional(),
+  code_verifier: z.string().max(256).optional(),
+  refresh_token: z.string().max(4096).optional(),
+});
+
+const pcoPeopleBody = z.object({
+  access_token: z.string().min(1).max(4096),
+  refresh_token: z.string().max(4096).optional(),
+  expires_at: z.number().optional(),
+  names: z.array(z.string().max(120)).max(24),
+});
+
+const sheetBody = z.object({ url: z.string().max(1000) });
+
+async function planningCenterToken(request: Request, env: Env) {
+  const clientId = pcoClientId(env);
+  if (!clientId) throw new Refusal(501, PCO_NOT_SET_UP);
+  const body = await bodyOf(request, pcoTokenBody);
+  const form = new URLSearchParams({ client_id: clientId });
+  if (body.grant === "authorization_code") {
+    if (!body.code || !body.code_verifier || !body.redirect_uri) throw new Refusal(400, "That request wasn't valid.");
+    let redirect: URL;
+    try {
+      redirect = new URL(body.redirect_uri);
+    } catch {
+      throw new Refusal(400, "That return address wasn't allowed.");
+    }
+    if (redirect.origin !== new URL(request.url).origin || redirect.pathname !== "/onboarding") throw new Refusal(400, "That return address wasn't allowed.");
+    form.set("grant_type", "authorization_code");
+    form.set("code", body.code);
+    form.set("redirect_uri", body.redirect_uri);
+    form.set("code_verifier", body.code_verifier);
+  } else {
+    if (!body.refresh_token) throw new Refusal(400, "That request wasn't valid.");
+    form.set("grant_type", "refresh_token");
+    form.set("refresh_token", body.refresh_token);
+  }
+  return json(await tokenResponse(form, body.refresh_token ?? ""));
+}
+
+async function tokenResponse(form: URLSearchParams, previousRefresh: string) {
+  const response = await fetch(PCO_TOKEN_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: form,
+  });
+  const payload = (await response.json().catch(() => null)) as { access_token?: string; refresh_token?: string; expires_in?: number } | null;
+  if (!response.ok || !payload?.access_token) throw new Refusal(502, "Planning Center did not sign you in. Try again.");
+  return {
+    access_token: payload.access_token,
+    refresh_token: payload.refresh_token || previousRefresh,
+    expires_at: Date.now() + (payload.expires_in ?? 7200) * 1000,
+  };
+}
+
+async function pcoJson(token: string, url: string): Promise<unknown> {
+  const response = await fetch(url, { headers: { authorization: `Bearer ${token}`, accept: "application/json" } });
+  if (response.status === 401) throw new Refusal(401, "Planning Center asked you to sign in again.");
+  if (!response.ok) throw new Refusal(502, "Planning Center did not answer. Try the lookup again.");
+  return response.json();
+}
+
+function householdIds(payload: unknown): string[] {
+  const data = (payload as { data?: { relationships?: { households?: { data?: { id?: string } | { id?: string }[] } } }[] }).data;
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((person) => {
+    const related = person.relationships?.households?.data;
+    const list = Array.isArray(related) ? related : related ? [related] : [];
+    return list.flatMap((item) => (item.id ? [item.id] : []));
+  });
+}
+
+async function planningCenterPeople(request: Request, env: Env) {
+  if (!pcoClientId(env)) throw new Refusal(501, PCO_NOT_SET_UP);
+  const body = await bodyOf(request, pcoPeopleBody);
+  let access = body.access_token;
+  let refresh = body.refresh_token ?? "";
+  let expiresAt = body.expires_at ?? Date.now() + 3_600_000;
+  if (refresh && expiresAt < Date.now() + 30_000) {
+    const next = await tokenResponse(new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: pcoClientId(env)! }), refresh);
+    access = next.access_token;
+    refresh = next.refresh_token;
+    expiresAt = next.expires_at;
+  }
+  const people: PcoPerson[] = [];
+  const seen = new Set<string>();
+  for (const name of body.names) {
+    const query = name.trim();
+    if (!query) continue;
+    const found = await pcoJson(access, `${PCO_PEOPLE_URL}/people?where[search_name]=${encodeURIComponent(query)}&per_page=5`);
+    const members: Record<string, unknown> = {};
+    for (const id of [...new Set(householdIds(found))]) {
+      members[id] = await pcoJson(access, `${PCO_PEOPLE_URL}/households/${encodeURIComponent(id)}/people`);
+    }
+    for (const person of peopleFromPlanningCenter(found, members)) {
+      if (seen.has(person.id)) continue;
+      seen.add(person.id);
+      people.push(person);
+    }
+  }
+  return json({ access_token: access, refresh_token: refresh, expires_at: expiresAt, people });
+}
+
+function googleSheetExport(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.hostname !== "docs.google.com") return null;
+  const id = url.pathname.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/)?.[1];
+  return id ? `https://docs.google.com/spreadsheets/d/${id}/export?format=csv` : null;
+}
+
+async function readGoogleSheet(request: Request) {
+  const exportUrl = googleSheetExport((await bodyOf(request, sheetBody)).url);
+  if (!exportUrl) throw new Refusal(400, "Paste a Google Sheets link, or upload the file instead.");
+  const response = await fetch(exportUrl, { redirect: "manual" });
+  if (response.status >= 300) throw new Refusal(502, SHEET_UNREADABLE);
+  const csv = await response.text();
+  if (csv.length > 1_000_000 || csv.trimStart().startsWith("<")) throw new Refusal(502, SHEET_UNREADABLE);
+  return json({ csv });
 }
 
 const MAN_SIGN_IN_FAILED = "That email or passcode didn't match.";

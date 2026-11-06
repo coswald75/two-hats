@@ -23,6 +23,51 @@ const OTHER_CHURCH = "00000000-0000-4000-8000-0000000000b1";
 // always ahead and the week can't roll over during a run.
 const PLANNER_NOW = "2026-10-31T17:00:00.000Z";
 
+/** A stored (uncompressed) zip, enough for the spreadsheet reader to open a one-sheet workbook. */
+function storedZip(files) {
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text);
+    const nameBytes = Buffer.from(name);
+    let crc = 0xffffffff;
+    for (const byte of data) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    crc = (crc ^ 0xffffffff) >>> 0;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
+    parts.push(Buffer.concat([local, nameBytes, data]));
+    const header = Buffer.alloc(46);
+    header.writeUInt32LE(0x02014b50, 0);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt16LE(20, 6);
+    header.writeUInt32LE(crc, 16);
+    header.writeUInt32LE(data.length, 20);
+    header.writeUInt32LE(data.length, 24);
+    header.writeUInt16LE(nameBytes.length, 28);
+    header.writeUInt32LE(offset, 42);
+    central.push(Buffer.concat([header, nameBytes]));
+    offset += parts[parts.length - 1].length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(central.length, 8);
+  end.writeUInt16LE(central.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, directory, end]);
+}
+
 after(stopWorkers);
 
 /** A browser's request: same origin, JSON, with the session cookie if there is one. */
@@ -203,6 +248,19 @@ describe("on mock data", () => {
         assert.match(response.headers.get("content-security-policy"), /frame-ancestors 'none'/);
         assert.equal(response.headers.get("x-frame-options"), "DENY");
       }
+    });
+
+    test("the church database routes stay closed, and a sheet link has to be Google Sheets", async () => {
+      assert.equal((await client(base).get("/api/onboarding/config")).status, 401);
+      const config = await (await leader.get("/api/onboarding/config")).json();
+      assert.deepEqual(config, { pco_client_id: null });
+      const token = await leader.post("/api/onboarding/planning-center/token", { grant: "refresh_token", refresh_token: "not-a-token" });
+      assert.equal(token.status, 501);
+      assert.match((await token.json()).error, /isn't set up/);
+      assert.equal((await leader.post("/api/onboarding/sheet", { url: "https://example.com/sheet" })).status, 400);
+      const template = await (await fetch(`${base}/onboarding/church-database-template.csv`)).text();
+      assert.match(template, /^First Name,Last Name,Birthdate,Anniversary,Household,Spouse,Children/);
+      assert.doesNotMatch(template, /\u2014|Sovereign Grace/);
     });
 
     test("an unknown API path is a 404 for a leader, and never the app's page", async () => {
@@ -865,9 +923,22 @@ describe("on mock data", () => {
       await page.getByLabel("Member handbook or membership documents").setInputFiles({ name: "membership-handbook.pdf", mimeType: "application/pdf", buffer: Buffer.from("sample handbook") });
       await page.getByText("membership-handbook.pdf").waitFor();
       await page.getByRole("textbox", { name: "Link", exact: true }).fill("https://harborlight.example/beliefs");
-      await page.getByRole("textbox", { name: "Statement of faith", exact: true }).fill("We believe in one God, Father, Son, and Holy Spirit.");
+      await page.getByRole("radio", { name: "Add a link" }).check();
+      await page.getByLabel("Statement of faith link").fill("https://harborlight.example/faith");
+      await page.getByRole("radio", { name: "Planning Center", exact: true }).check();
+      await page.getByText("Sign in to Planning Center and click Allow. No API keys needed.").waitFor();
+      await page.getByRole("button", { name: "Connect Planning Center" }).waitFor();
+      await page.getByText("Coming soon. This demo uses sample data.").waitFor();
       await clean();
       await shot("onboarding-church");
+      await page.getByRole("radio", { name: "Upload a spreadsheet" }).check();
+      await page.getByRole("link", { name: "Download the template" }).waitFor();
+      await page.getByLabel("Google Sheets link").waitFor();
+      await clean();
+      await shot("onboarding-church-spreadsheet");
+      await page.getByRole("radio", { name: "Paste the text" }).check();
+      await page.getByRole("textbox", { name: "Statement of faith", exact: true }).fill("We believe in one God, Father, Son, and Holy Spirit.");
+      await page.getByRole("radio", { name: "Use sample data for now" }).check();
       await page.getByRole("button", { name: "Continue" }).click();
 
       await page.getByRole("heading", { name: "Your team" }).waitFor();
@@ -987,6 +1058,48 @@ describe("on mock data", () => {
       assert.equal(await page.getByLabel("Church name").inputValue(), "");
       await page.waitForFunction(() => localStorage.getItem("two-hats.onboarding") === null);
 
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("an uploaded church list is what the team lookup uses", async () => {
+      const { page, context, problems } = await open();
+      await signInOnPage(page);
+      await page.goto(`${base}/onboarding`);
+      await page.getByLabel("Church name").fill("Harbor Light Church (sample)");
+      await page.getByRole("radio", { name: "Other CRM (Breeze, Church Community Builder, etc.)" }).check();
+      await page.getByText("Breeze, Church Community Builder, and other lists use this same upload.").waitFor();
+      await page.getByRole("radio", { name: "Upload a Planning Center export (CSV)" }).check();
+      await page.getByText("People > Actions > Import & Export CSV > Start Export").waitFor();
+      await page.getByRole("group", { name: "Connect your church database" }).locator("input[type=file]").setInputFiles({
+        name: "people.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from("Given,Family,Born\nHelen,Marsh,3/2/1979\n"),
+      });
+      await page.getByText("We could not tell which column is the name.").waitFor();
+      await page.getByLabel("First name column").selectOption("Given");
+      await page.getByLabel("Last name column").selectOption("Family");
+      await page.getByLabel("Birthdate column").selectOption("Born");
+      await page.getByRole("button", { name: "Use these columns" }).click();
+      await page.getByText("Read 1 person from Planning Center export.").waitFor();
+
+      await page.getByRole("radio", { name: "Upload a spreadsheet" }).check();
+      const sheet = `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>First Name</t></is></c><c r="B1" t="inlineStr"><is><t>Last Name</t></is></c><c r="C1" t="inlineStr"><is><t>Birthdate</t></is></c><c r="D1" t="inlineStr"><is><t>Anniversary</t></is></c><c r="E1" t="inlineStr"><is><t>Spouse</t></is></c><c r="F1" t="inlineStr"><is><t>Children</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Helen</t></is></c><c r="B2" t="inlineStr"><is><t>Marsh</t></is></c><c r="C2" t="inlineStr"><is><t>1979-03-02</t></is></c><c r="D2" t="inlineStr"><is><t>2004-06-01</t></is></c><c r="E2" t="inlineStr"><is><t>Irene Marsh</t></is></c><c r="F2" t="inlineStr"><is><t>Ada Marsh</t></is></c></row></sheetData></worksheet>`;
+      await page.getByRole("group", { name: "Connect your church database" }).locator("input[type=file]").setInputFiles({ name: "people.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: storedZip({ "xl/worksheets/sheet1.xml": sheet }) });
+      await page.getByText("Read 1 person from Church spreadsheet.").waitFor();
+      await page.getByRole("button", { name: "Continue" }).click();
+      await page.getByLabel("Man 1 name").fill("Helen Marsh");
+      await page.getByRole("button", { name: "Look up these men" }).click();
+      const card = page.getByRole("article", { name: "Match for Helen Marsh" });
+      await card.getByText("Irene Marsh").waitFor();
+      await card.getByText("Ada Marsh").waitFor();
+      await card.getByText("March 2, 1979").waitFor();
+      await card.getByText("June 1, 2004").waitFor();
+      await page.getByText("Church spreadsheet. These records came from the list you connected.").waitFor();
+      assert.equal(await page.locator("input[type=date]").count(), 0);
+      const saved = JSON.parse(await page.evaluate(() => localStorage.getItem("two-hats.onboarding")));
+      assert.equal(saved.database.label, "Church spreadsheet");
+      assert.equal(saved.team.filter((man) => man.name.trim()).length, 1);
       assert.deepEqual(problems, []);
       await context.close();
     });
@@ -1422,11 +1535,52 @@ test("the web wrangler config has no route, so nothing here claims a domain", ()
 });
 
 test("onboarding copy has no em dash and does not name a prohibited network", () => {
-  for (const file of ["../web/src/Onboarding.tsx", "../web/src/onboarding/crm.ts", "../web/src/onboarding/model.ts", "../web/src/onboarding/onboarding.css", "../web/src/App.tsx"]) {
+  for (const file of ["../web/src/Onboarding.tsx", "../web/src/onboarding/crm.ts", "../web/src/onboarding/model.ts", "../web/src/onboarding/onboarding.css", "../web/src/onboarding/DatabaseSection.tsx", "../web/src/onboarding/spreadsheet.ts", "../web/src/onboarding/planning-center.ts", "../web/src/App.tsx"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.ok(!source.includes("\u2014"), file);
     assert.ok(!source.includes("Sovereign Grace"), file);
   }
+});
+
+describe("with a Planning Center client id", () => {
+  const passcode = randomBytes(24).toString("hex");
+  let base;
+  let chrome;
+  before(async () => {
+    base = await startWorker(8808, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: passcode, PCO_CLIENT_ID: "sample-client" }, "web");
+    chrome = await chromium.launch();
+  }, { timeout: 120_000 });
+  after(async () => {
+    await chrome?.close();
+  });
+
+  test("Connect Planning Center is an authorization-code PKCE link", async () => {
+    const who = client(base);
+    assert.equal((await who.post("/api/sign-in/passcode", { email: LEADER, passcode })).status, 200);
+    assert.deepEqual(await (await who.get("/api/onboarding/config")).json(), { pco_client_id: "sample-client" });
+    const context = await chrome.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await context.newPage();
+    await page.goto(base);
+    await page.getByLabel("Email").fill(LEADER);
+    await page.getByLabel("Passcode").fill(passcode);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("link", { name: "Onboarding" }).click();
+    await page.getByRole("radio", { name: "Planning Center", exact: true }).check();
+    await page.getByText("Sign in to Planning Center and click Allow. No API keys needed.").waitFor();
+    const href = await page.getByRole("link", { name: "Connect Planning Center" }).getAttribute("href");
+    const url = new URL(href);
+    assert.equal(`${url.origin}${url.pathname}`, "https://api.planningcenteronline.com/oauth/authorize");
+    assert.equal(url.searchParams.get("response_type"), "code");
+    assert.equal(url.searchParams.get("scope"), "people");
+    assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+    assert.equal(url.searchParams.get("client_id"), "sample-client");
+    assert.equal(url.searchParams.get("redirect_uri"), `${base}/onboarding`);
+    assert.match(url.searchParams.get("code_challenge") ?? "", /^[A-Za-z0-9_-]+$/);
+    assert.equal(url.searchParams.has("client_secret"), false);
+    mkdirSync(OUT, { recursive: true });
+    await page.screenshot({ path: `${OUT}onboarding-planning-center.png` });
+    await context.close();
+  });
 });
 
 test("the dev env is its own Worker on workers.dev, with its own storage", () => {

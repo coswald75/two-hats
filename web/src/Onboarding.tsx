@@ -1,7 +1,9 @@
 // Dev intake for a senior pastor. Five steps, sample data, saved on this browser.
 // Routes: /onboarding, /onboarding/team, /onboarding/matches, /onboarding/elders, /onboarding/review.
 import type { CrmConnector, CrmPerson } from "./onboarding/crm";
-import { formatCrmDate, fullName, kidsLabel, mockCrm, wifeLabel } from "./onboarding/crm";
+import { directoryConnector, formatCrmDate, fullName, kidsLabel, mockCrm, wifeLabel } from "./onboarding/crm";
+import { DatabaseSection } from "./onboarding/DatabaseSection";
+import { PlanningCenterConnector, browserPlanningCenter, readPcoSession } from "./onboarding/planning-center";
 import type { ElderAnswers, FactChoice, FileStub, ManReview, OnboardingDraft, StepId } from "./onboarding/model";
 import {
   SIZE_RANGES,
@@ -100,7 +102,7 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
           pulling={pulling}
           pullError={pullError}
           onBack={() => jump("church")}
-          onLookup={() => lookup(draft, setDraft, setPulling, setPullError, connector, () => jump("matches"))}
+          onLookup={() => lookup(draft, setDraft, setPulling, setPullError, activeConnector(draft, connector), () => jump("matches"))}
         />
       )}
       {step === "matches" && <MatchesStep draft={draft} setDraft={setDraft} onBack={() => jump("team")} onContinue={() => jump("elders")} onLookup={() => jump("team")} />}
@@ -137,7 +139,7 @@ function Resume({ draft }: { draft: OnboardingDraft }) {
   );
 }
 
-function ChurchStep({ draft, setDraft, onContinue }: { draft: OnboardingDraft; setDraft: (next: OnboardingDraft) => void; onContinue: () => void }) {
+function ChurchStep({ draft, setDraft, onContinue }: { draft: OnboardingDraft; setDraft: (next: OnboardingDraft | ((current: OnboardingDraft) => OnboardingDraft)) => void; onContinue: () => void }) {
   const church = draft.church;
   const setChurch = (patch: Partial<typeof church>) => setDraft(touch({ ...draft, church: { ...church, ...patch } }, "church"));
   const ready = church.name.trim().length > 0;
@@ -211,17 +213,19 @@ function ChurchStep({ draft, setDraft, onContinue }: { draft: OnboardingDraft; s
         </fieldset>
         <fieldset class="ob-fact">
           <legend>Statement of faith</legend>
-          <p class="details">Upload a file or paste the text.</p>
+          <p class="details">Upload a file, paste the text, or add a link.</p>
           <div class="ob-choice">
             <label><input type="radio" name="faith-mode" checked={church.faithMode === "paste"} onChange={() => setChurch({ faithMode: "paste" })} /> Paste the text</label>
             <label><input type="radio" name="faith-mode" checked={church.faithMode === "upload"} onChange={() => setChurch({ faithMode: "upload" })} /> Upload a file</label>
+            <label><input type="radio" name="faith-mode" checked={church.faithMode === "link"} onChange={() => setChurch({ faithMode: "link" })} /> Add a link</label>
           </div>
-          {church.faithMode === "paste" ? (
+          {church.faithMode === "paste" && (
             <label class="field">
               <span>Statement of faith</span>
               <textarea rows={6} maxLength={20000} value={church.faithText} onInput={(event) => setChurch({ faithText: event.currentTarget.value })} />
             </label>
-          ) : (
+          )}
+          {church.faithMode === "upload" && (
             <FilePicker
               label="Statement of faith file"
               files={church.faithFile ? [church.faithFile] : []}
@@ -229,7 +233,14 @@ function ChurchStep({ draft, setDraft, onContinue }: { draft: OnboardingDraft; s
               onRemove={() => setChurch({ faithFile: null })}
             />
           )}
+          {church.faithMode === "link" && (
+            <label class="field">
+              <span>Statement of faith link</span>
+              <input value={church.faithUrl} inputMode="url" placeholder="https://" maxLength={500} onInput={(event) => setChurch({ faithUrl: event.currentTarget.value })} />
+            </label>
+          )}
         </fieldset>
+        <DatabaseSection database={draft.database} onChange={(database) => setDraft((current) => touch({ ...current, database }))} />
         {!ready && <p class="details">Add a church name to continue.</p>}
         <div class="ob-nav">
           <button class="primary" disabled={!ready}>Continue</button>
@@ -285,7 +296,7 @@ function TeamStep({ draft, setDraft, pulling, pullError, onBack, onLookup }: {
   };
   return (
     <Frame step="team" lede="Name the guys on your team.">
-      <p class="details">Add each elder or pastor who should be on the board. A first and last name is enough. Continuing looks them up in the church database.</p>
+      <p class="details">Add each elder or pastor who should be on the board. A first and last name is enough. {draft.database.directory.length ? `Continuing looks them up in ${draft.database.label}.` : draft.database.status === "connected" && draft.database.kind === "planning-center" ? "Continuing looks them up in Planning Center." : "Continuing looks them up in the sample church database."}</p>
       <form onSubmit={submit}>
         {draft.team.map((man, index) => (
           <div class="ob-name-row" key={man.id}>
@@ -310,7 +321,7 @@ function TeamStep({ draft, setDraft, pulling, pullError, onBack, onLookup }: {
         </div>
         {!ready && <p class="details">Add at least one name to look them up.</p>}
         {pullError && <p class="error" role="alert">{pullError}</p>}
-        {pulling && <p class="notice" role="status">Looking them up in the sample church database.</p>}
+        {pulling && <p class="notice" role="status">Looking them up.</p>}
         <div class="ob-nav">
           <button type="button" class="quiet" onClick={onBack}>Back</button>
           <button class="primary" disabled={!ready || pulling}>{pulling ? "Looking them up" : "Look up these men"}</button>
@@ -374,7 +385,7 @@ function MatchesStep({ draft, setDraft, onBack, onContinue, onLookup }: {
       )}
       {fresh && draft.crm && (
         <form onSubmit={submit}>
-          <p class="notice">{draft.crm.label}. A Planning Center or Breeze connector can take this same spot later.</p>
+          <p class="notice">{draft.crm.source === "mock" ? "Sample church database. A Planning Center or Breeze connector can take this same spot later." : `${draft.crm.label}. These records came from the list you connected.`}</p>
           {men.map((man) => {
             const review = draft.reviews.find((row) => row.localId === man.id);
             return review ? <MatchCard key={man.id} review={review} directory={draft.crm!.directory} onChange={setReview} /> : null;
@@ -707,6 +718,7 @@ function ReviewStep({ draft, setDraft, confirmClear, setConfirmClear, onBack, on
           <Summary term="Other documents" value={fileList(draft.church.extraFiles)} />
           <Summary term="Links" value={draft.church.extraLinks.map((link) => link.trim()).filter(Boolean).join(", ") || "None added"} />
           <Summary term="Statement of faith" value={faithSummary(draft)} />
+          <Summary term="Church database" value={databaseSummary(draft)} />
         </dl>
       </section>
       <section class="ob-section" aria-label="Team summary">
@@ -772,9 +784,27 @@ function fileList(files: FileStub[]): string {
 
 function faithSummary(draft: OnboardingDraft): string {
   if (draft.church.faithMode === "upload") return draft.church.faithFile?.name ?? "No file added";
+  if (draft.church.faithMode === "link") return draft.church.faithUrl.trim() || "No link added";
   const text = draft.church.faithText.trim();
   if (!text) return "Not given";
   return text.length > 280 ? `${text.slice(0, 280)}...` : text;
+}
+
+function databaseSummary(draft: OnboardingDraft): string {
+  const database = draft.database;
+  if (database.directory.length) return `${database.label} (${database.directory.length} ${database.directory.length === 1 ? "person" : "people"})`;
+  if (database.kind === "planning-center" && database.status === "connected") return "Planning Center";
+  if (database.kind === "planning-center") return "Planning Center is not connected yet. The demo uses sample data.";
+  return "Sample data";
+}
+
+function activeConnector(draft: OnboardingDraft, fallback: CrmConnector): CrmConnector {
+  if (draft.database.directory.length) return directoryConnector(draft.database.directory, draft.database.label, draft.database.kind);
+  if (draft.database.kind === "planning-center" && draft.database.status === "connected") {
+    const session = readPcoSession();
+    if (session) return new PlanningCenterConnector(session, browserPlanningCenter);
+  }
+  return fallback;
 }
 
 function matchSummary(review: ManReview | undefined, directory: CrmPerson[]): string {

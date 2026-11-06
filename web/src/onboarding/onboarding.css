@@ -147,6 +147,35 @@ label.ob-file > span.details {
   font-weight: 400;
 }
 
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid var(--th-teal);
+  border-radius: var(--th-radius);
+  background: var(--th-teal);
+  color: var(--th-on-teal);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+a.button:hover {
+  background: var(--th-teal-dark);
+}
+
+.ob-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.ob-map .field {
+  margin-top: 0;
+}
+
 .ob-choice input,
 .ob-scale input,
 .ob-check input {
