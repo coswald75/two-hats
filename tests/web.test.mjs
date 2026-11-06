@@ -241,7 +241,7 @@ describe("on mock data", () => {
     });
 
     test("the app's pages get security headers, and deep links load the app", async () => {
-      for (const path of ["/", "/drafts", "/pathway", "/onboarding", "/onboarding/team", "/onboarding/matches", "/onboarding/elders", "/onboarding/review"]) {
+      for (const path of ["/", "/drafts", "/pathway", "/onboarding", "/onboarding/team", "/onboarding/matches", "/onboarding/elders", "/onboarding/season", "/onboarding/review"]) {
         const response = await fetch(`${base}${path}`);
         assert.equal(response.status, 200, path);
         assert.match(await response.text(), /<div id="root">/);
@@ -902,6 +902,7 @@ describe("on mock data", () => {
       };
       // One tall viewport, so a sticky sidebar is not painted twice down a full-page shot.
       const shot = async (name) => {
+        await page.setViewportSize({ width: 1280, height: 900 });
         const height = await page.evaluate(() => Math.min(document.documentElement.scrollHeight, 5000));
         await page.setViewportSize({ width: 1280, height: Math.max(height, 900) });
         await page.screenshot({ path: `${OUT}${name}.png` });
@@ -914,6 +915,8 @@ describe("on mock data", () => {
       await nav(page, "Onboarding").click();
       assert.equal(new URL(page.url()).pathname, "/onboarding");
       await page.getByRole("heading", { name: "About your church" }).waitFor();
+      await page.getByText("Everything we do within Two Hats is meant to keep your team in the know while they're on the go. The more information you provide about your local church, the better we can help your team.").waitFor();
+      await page.screenshot({ path: `${OUT}onboarding-intro.png` });
       assert.equal(await nav(page, "Onboarding").getAttribute("aria-current"), "page");
       await page.getByLabel("Church name").fill("Harbor Light Church (sample)");
       await page.getByLabel("Website").fill("https://harborlight.example");
@@ -1019,6 +1022,16 @@ describe("on mock data", () => {
       await shot("onboarding-elders");
       await page.getByRole("button", { name: "Continue" }).click();
 
+      await page.getByRole("heading", { name: "Are there any major decisions currently facing your team?" }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/onboarding/season");
+      await page.getByRole("checkbox", { name: "A capital campaign or building project" }).check();
+      await page.getByLabel("A capital campaign or building project notes").fill("Sanctuary roof, sample note.");
+      await page.getByRole("checkbox", { name: "A season of loss, illness, or burnout on the team" }).check();
+      await page.getByLabel("Anything else?").fill("Two families asking about a Saturday class, sample.");
+      await clean();
+      await shot("onboarding-season");
+      await page.getByRole("button", { name: "Continue" }).click();
+
       await page.getByRole("heading", { name: "Review and finish" }).waitFor();
       assert.equal(new URL(page.url()).pathname, "/onboarding/review");
       await page.getByText("Harbor Light Church (sample)").waitFor();
@@ -1029,6 +1042,9 @@ describe("on mock data", () => {
       await page.getByText("Confirmed Andre Cole").waitFor();
       await page.getByText("Confirmed: Ruth Cole.").waitFor();
       await page.getByText("Assume these men will not use the app: Peter Walsh.").waitFor();
+      await page.getByRole("region", { name: "Season summary" }).getByText("A capital campaign or building project").waitFor();
+      await page.getByText("Sanctuary roof, sample note.").waitFor();
+      await page.getByText("Anything else: Two families asking about a Saturday class, sample.").waitFor();
       await page.getByRole("button", { name: "Finish intake" }).click();
       await page.getByRole("status").getByText("Saved on this browser.").waitFor();
       await clean();
@@ -1041,6 +1057,9 @@ describe("on mock data", () => {
       const saved = JSON.parse(await page.evaluate(() => localStorage.getItem("two-hats.onboarding")));
       assert.equal(saved.church.name, "Harbor Light Church (sample)");
       assert.deepEqual(saved.team.map((man) => man.name.trim()).filter(Boolean), ["Nathan Brooks", "Joel Park", "Peter Walsh"]);
+      assert.deepEqual(saved.season.checked, ["capital", "loss"]);
+      assert.equal(saved.season.notes.capital, "Sanctuary roof, sample note.");
+      assert.match(saved.season.other, /Saturday class, sample/);
 
       await page.setViewportSize({ width: 390, height: 844 });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

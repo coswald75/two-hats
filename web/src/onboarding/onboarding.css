@@ -1,5 +1,40 @@
 /* Pastor onboarding. Same paper, teal, and serif as the rest of the board. */
 
+.ob-welcome {
+  margin: 0 0 28px;
+  max-width: 40rem;
+}
+
+.ob-season {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-season li {
+  padding: 8px 0 12px;
+  border-bottom: 1px solid var(--th-rule);
+}
+
+.ob-season .field {
+  margin: 0 0 4px 28px;
+}
+
+.ob-season-summary {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ob-season-summary li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--th-rule);
+}
+
+.ob-season-summary .details {
+  margin-top: 2px;
+}
+
 .ob-steps {
   display: flex;
   flex-wrap: wrap;
