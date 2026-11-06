@@ -9,9 +9,9 @@ It still uses the sample church. Names and ids come from `packages/shared/src/se
 ## What a call does
 
 1. Twilio sends `POST /voice`. The Worker checks `X-Twilio-Signature` with `TWILIO_AUTH_TOKEN` and rejects anything else.
-2. The caller is matched on `From`. The reply names his next meeting: who, when, and the topic. Then `<Gather input="speech">` asks, "Tell me who you're meeting and what it's about."
+2. The caller is matched on `From`. The reply names his next meeting: who, when, and the topic. Right before `<Gather input="speech">`, it says there is no beep and to start talking: "There's no beep, so just start talking whenever you're ready. Tell me who you're meeting and what it's about."
 3. His answer comes back as `SpeechResult` on `POST /voice?step=heard`. The Worker answers at once, in TwiML, that the plan is on its way. The model and the email run after that response, on `ctx.waitUntil`, so Twilio does not time out.
-4. The plan follows DRIVER: Data (Prov 18:13), Relationship (Rom 12:9-10), Identify the need (Gal 6:2), Verses with ESV references (2 Tim 3:16-17), Encouragement as a hope dealer (1 Thess 5:11), and Resourcing as one small next step (1 John 3:17). It includes a short counseling note and points him back to the local church and its elders.
+4. The plan follows DRIVER: Data (Prov 18:13) invites him to ask plenty of questions and understand what is going on, Relationship (Rom 12:9-10), Identify the need (Gal 6:2), Verses (2 Tim 3:16-17), Encouragement as a hope dealer (1 Thess 5:11), and Resourcing as one small next step (1 John 3:17). The model lists ESV references only. The worker fetches each passage from the Crossway ESV API and prints it in full. If a lookup fails, that line stays a reference. When a passage is included, one ESV copyright line is added at the end of the email. The plan also includes a short counseling note and points him back to the local church and its elders.
 5. If the words suggest imminent danger or self-harm, the voice line tells him to call 911 or 988 before it mentions the email. If they suggest abuse of a minor, it says mandatory reporting may apply and to involve the elders. The same flags are given to the model.
 6. The plan is emailed only to `TEST_EMAIL_TO`. The transcript is not written to the logs.
 
@@ -27,6 +27,7 @@ pnpm --filter @two-hats/call exec wrangler secret put ANTHROPIC_API_KEY
 pnpm --filter @two-hats/call exec wrangler secret put AGENTMAIL_API_KEY
 pnpm --filter @two-hats/call exec wrangler secret put AGENTMAIL_INBOX_ID
 pnpm --filter @two-hats/call exec wrangler secret put TEST_EMAIL_TO
+pnpm --filter @two-hats/call exec wrangler secret put ESV_API_KEY
 ```
 
 | Name | Required | Purpose |
@@ -40,6 +41,7 @@ pnpm --filter @two-hats/call exec wrangler secret put TEST_EMAIL_TO
 | `LLM_PROVIDER` | no | `anthropic` or `openai`. When both keys exist and this is unset, Anthropic is used. |
 | `ANTHROPIC_MODEL` | no | Default `claude-sonnet-5-5`. |
 | `OPENAI_MODEL` | no | Default `gpt-5.6-terra`. |
+| `ESV_API_KEY` | no, for full verse text | Crossway ESV API token. Without it, the Verses section stays reference-only. |
 
 `wrangler secret put` reads the value from your terminal. Do not paste it into the repo, a commit, or a chat.
 
@@ -90,4 +92,4 @@ pnpm test:call
 pnpm --filter @two-hats/call typecheck
 ```
 
-The tests cover signature validation, the TwiML the caller hears, the DRIVER prompt, and the rule that mail goes only to `TEST_EMAIL_TO`.
+The tests cover signature validation, the TwiML the caller hears, the DRIVER prompt, the ESV passage lookup, and the rule that mail goes only to `TEST_EMAIL_TO`.

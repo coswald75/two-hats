@@ -1,5 +1,6 @@
 // Outbound mail sits behind Mailer so AgentMail can be swapped.
 // While the church is mock data, the only legal recipient is TEST_EMAIL_TO.
+import { ESV_CLOSE, ESV_OPEN } from "./esv.ts";
 
 export interface OutboundMail {
   to: string;
@@ -38,12 +39,24 @@ export async function deliverToFixedAddress(
   await mailer.send({ to, subject: message.subject, text: message.text });
 }
 
-/** Drops an em dash, and replaces a prohibited network name if the model wrote one. */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Drops an em dash, and replaces a prohibited network name if the model wrote one. ESV quotations are left as fetched. */
 export function sanitizePlan(text: string): string {
-  return text
+  const blocks: string[] = [];
+  const marked = new RegExp(`${escapeRegExp(ESV_OPEN)}([\\s\\S]*?)${escapeRegExp(ESV_CLOSE)}`, "g");
+  const parked = text.replace(marked, (_match, inner: string) => {
+    const token = `\u0001HOLD${blocks.length}\u0001`;
+    blocks.push(inner);
+    return token;
+  });
+  const cleaned = parked
     .replace(/[ \t]*\u2014[ \t]*/g, ", ")
     .replace(/\u2013/g, "-")
     .replace(/sovereign grace/gi, "your church");
+  return cleaned.replace(/\u0001HOLD(\d+)\u0001/g, (_match, index: string) => blocks[Number(index)] ?? "");
 }
 
 export async function sendPlan(

@@ -14,6 +14,7 @@ import {
   openaiRequest,
   safetyFlags,
 } from "../call/src/driver.ts";
+import { ESV_COPYRIGHT, expandVerses } from "../call/src/esv.ts";
 import { createMailer, deliverToFixedAddress, sanitizePlan, sendPlan } from "../call/src/mail.ts";
 import { computeTwilioSignature, signaturePayload } from "../call/src/twilio.ts";
 import { handleVoice } from "../call/src/voice.ts";
@@ -157,6 +158,9 @@ describe("TwiML", () => {
     assert.match(xml, /action="https:\/\/call\.example\/voice\?step=heard"/);
     assert.match(xml, /Tell me who you/);
     assert.match(xml, /meeting and what it/);
+    assert.match(xml, /no beep, so just start talking whenever/);
+    assert.ok(xml.indexOf("no beep") < xml.indexOf("<Gather"));
+    assert.doesNotMatch(xml, /<Gather[^>]*>\s*<Say/);
     assert.match(xml, /Hello, Dave/);
     assert.match(xml, /Mike Alvarez/);
     assert.match(xml, /tomorrow at 8:00 AM/);
@@ -299,6 +303,10 @@ describe("DRIVER prompt", () => {
       assert.match(prompt.system, new RegExp(phrase.replace(/[().]/g, "\\$&")));
     }
     assert.doesNotMatch(prompt.system, /\u2014/);
+    assert.match(prompt.system, /This is a chance to really understand what's going on, so ask plenty of questions/);
+    assert.doesNotMatch(prompt.system, /assume what is wrong/);
+    assert.doesNotMatch(prompt.system, /you(?:'|’)re not/i);
+    assert.match(prompt.system, /Do not quote, paraphrase, or write any verse text/);
     assert.match(prompt.user, /Grace Fellowship \(sample\)/);
     assert.match(prompt.user, /Dave Turner/);
     assert.match(prompt.user, /Mike Alvarez/);
@@ -410,5 +418,204 @@ describe("email to the fixed address", () => {
     assert.equal(payload.cc, undefined);
     assert.equal(payload.bcc, undefined);
     assert.equal(called, 1);
+  });
+});
+
+describe("ESV passages", () => {
+  const PLAN = [
+    "Data. This is a chance to really understand what's going on, so ask plenty of questions. Sovereign Grace \u2014 a slip.",
+    "",
+    "Verses.",
+    "Please open John 11:35. The model must not supply verse text: Jesus was sad.",
+    "Romans 8:1",
+    "2 Tim. 3:16-17",
+    "",
+    "Encouragement. Be a hope dealer.",
+  ].join("\n");
+
+  function esvFetch(expected, handler) {
+    const calls = [];
+    let started = 0;
+    let release;
+    const allStarted = new Promise((resolve) => {
+      release = resolve;
+    });
+    const fetchImpl = async (url, init) => {
+      const href = String(url);
+      calls.push({ url: href, init });
+      started += 1;
+      if (started >= expected) release();
+      await allStarted;
+      return handler(href, init);
+    };
+    return { calls, allStarted, fetchImpl };
+  }
+
+  test("references are listed without a fetch when the key is missing", async () => {
+    let calls = 0;
+    const text = await expandVerses(
+      [
+        "Verses.",
+        "Please read John 3:16, 1 John 4:7-12, Psalm 23, and Song of Solomon 2:1.",
+        "2 Tim. 3:16-17",
+        "Genesis 1:1-2:3",
+        "Encouragement. Hope.",
+      ].join("\n"),
+      "  ",
+      async () => {
+        calls += 1;
+        throw new Error("should not fetch");
+      },
+    );
+    assert.equal(calls, 0);
+    assert.match(text, /John 3:16/);
+    assert.match(text, /1 John 4:7-12/);
+    assert.match(text, /Psalm 23/);
+    assert.match(text, /Song of Solomon 2:1/);
+    assert.match(text, /2 Tim 3:16-17/);
+    assert.match(text, /Genesis 1:1-2:3/);
+    assert.match(text, /Encouragement\. Hope/);
+    assert.doesNotMatch(text, /Please read/);
+    assert.doesNotMatch(text, /ESV® Bible/);
+  });
+
+  test("passages are fetched in parallel and a failed lookup stays a reference", async () => {
+    const { calls, allStarted, fetchImpl } = esvFetch(3, async (href) => {
+      const query = new URL(href).searchParams.get("q");
+      if (query === "Romans 8:1") return new Response("nope", { status: 503 });
+      if (query === "2 Tim 3:16-17") throw new DOMException("The operation was aborted", "TimeoutError");
+      return Response.json({
+        canonical: "John 11:35",
+        passages: ["Jesus wept \u2014 and they saw.\n"],
+      });
+    });
+    const pending = expandVerses(PLAN, "test-esv-key", fetchImpl);
+    await Promise.race([
+      allStarted,
+      new Promise((_resolve, reject) => setTimeout(() => reject(new Error("fetches were not parallel")), 1000)),
+    ]);
+    const expanded = await pending;
+    assert.equal(calls.length, 3);
+    for (const call of calls) {
+      const url = new URL(call.url);
+      assert.equal(`${url.origin}${url.pathname}`, "https://api.esv.org/v3/passage/text/");
+      assert.equal(url.searchParams.get("include-headings"), "false");
+      assert.equal(url.searchParams.get("include-footnotes"), "false");
+      assert.equal(url.searchParams.get("include-verse-numbers"), "false");
+      assert.equal(url.searchParams.get("include-short-copyright"), "false");
+      assert.equal(url.searchParams.get("include-passage-references"), "false");
+      assert.equal(call.init.headers.Authorization, "Token test-esv-key");
+      assert.equal(call.init.signal.aborted, false);
+    }
+    assert.deepEqual(
+      calls.map((call) => new URL(call.url).searchParams.get("q")).sort(),
+      ["2 Tim 3:16-17", "John 11:35", "Romans 8:1"],
+    );
+
+    const sent = [];
+    await sendPlan({ async send(message) { sent.push(message); return { id: "1" }; } }, TEST_EMAIL, {
+      callerName: "Dave Turner",
+      churchName: "Grace Fellowship (sample)",
+      body: expanded,
+    });
+    const email = sent[0].text;
+    assert.match(email, /Jesus wept \u2014 and they saw\./);
+    assert.match(email, /John 11:35/);
+    assert.match(email, /Romans 8:1/);
+    assert.match(email, /2 Tim 3:16-17/);
+    assert.match(email, /Encouragement\. Be a hope dealer\./);
+    assert.match(email, /your church, a slip/);
+    assert.doesNotMatch(email, /Jesus was sad/);
+    assert.doesNotMatch(email, /Sovereign Grace/);
+    assert.doesNotMatch(email, /\u0001/);
+    assert.equal(email.split(ESV_COPYRIGHT).length, 2);
+    assert.equal(email.trim().split("\n").at(-1), ESV_COPYRIGHT);
+    const outsideScripture = email.replace("Jesus wept \u2014 and they saw.", "Jesus wept.");
+    assert.doesNotMatch(outsideScripture, /\u2014/);
+  });
+
+  test("only the first passages are fetched, and a cache hit skips the network", async () => {
+    const many = ["Verses.", ...Array.from({ length: 9 }, (_item, index) => `Psalm ${index + 1}`), "Encouragement. Hope."].join("\n");
+    let calls = 0;
+    const capped = await expandVerses(many, "test-esv-key", async () => {
+      calls += 1;
+      return new Response("nope", { status: 500 });
+    });
+    assert.equal(calls, 8);
+    assert.match(capped, /Psalm 9/);
+    assert.doesNotMatch(capped, /ESV® Bible/);
+
+    const store = new Map();
+    const previous = globalThis.caches;
+    globalThis.caches = {
+      default: {
+        async match(request) {
+          const hit = store.get(request.url);
+          return hit ? new Response(hit) : undefined;
+        },
+        async put(request, response) {
+          store.set(request.url, await response.text());
+        },
+      },
+    };
+    try {
+      let fetched = 0;
+      const fetchImpl = async () => {
+        fetched += 1;
+        return Response.json({ canonical: "John 11:35", passages: ["Jesus wept."] });
+      };
+      const once = await expandVerses("Verses.\nJohn 11:35\n\nEncouragement. Hope.", "test-esv-key", fetchImpl);
+      const twice = await expandVerses("Verses.\nJohn 11:35\n\nEncouragement. Hope.", "test-esv-key", fetchImpl);
+      assert.equal(fetched, 1);
+      assert.match(once, /Jesus wept/);
+      assert.match(twice, /Jesus wept/);
+      assert.equal(store.size, 1);
+    } finally {
+      if (previous === undefined) delete globalThis.caches;
+      else globalThis.caches = previous;
+    }
+  });
+
+  test("the voice path emails the fetched passage and does not log the key", async () => {
+    const harness = ctx();
+    const sent = [];
+    const lines = [];
+    const log = console.log;
+    const error = console.error;
+    console.log = (...args) => lines.push(args.map(String).join(" "));
+    console.error = (...args) => lines.push(args.map(String).join(" "));
+    try {
+      await handleVoice(
+        voiceRequest({ From: "+19135550101", SpeechResult: SPEECH }, "https://call.example/voice?step=heard"),
+        env({ ESV_API_KEY: "test-esv-key" }),
+        harness,
+        {
+          now: () => NOW,
+          complete: async () => "Data. Ask plenty of questions.\n\nVerses.\nJohn 11:35\n\nEncouragement. Hope.",
+          fetch: async (url, init) => {
+            assert.equal(new URL(url).searchParams.get("q"), "John 11:35");
+            assert.equal(init.headers.Authorization, "Token test-esv-key");
+            return Response.json({ canonical: "John 11:35", passages: ["Jesus wept."] });
+          },
+          mailer: {
+            async send(message) {
+              sent.push(message);
+              return { id: "1" };
+            },
+          },
+        },
+      );
+      await harness.finished();
+    } finally {
+      console.log = log;
+      console.error = error;
+    }
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].text, /Jesus wept/);
+    assert.match(sent[0].text, new RegExp(ESV_COPYRIGHT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    const joined = lines.join("\n");
+    assert.doesNotMatch(joined, /test-esv-key/);
+    assert.doesNotMatch(joined, /pornography/);
+    assert.doesNotMatch(joined, /Jesus wept/);
   });
 });
