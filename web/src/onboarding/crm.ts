@@ -176,6 +176,17 @@ function scorePerson(query: string, person: CrmPerson): number {
   return 0;
 }
 
+/** A connector whose directory is already on this browser (a CSV, a spreadsheet, or the sample list). */
+export function directoryConnector(directory: CrmPerson[], label: string, source: string): CrmConnector {
+  return {
+    source,
+    label,
+    async matchPeople(names: string[]): Promise<CrmMatchBatch> {
+      return { source, label, directory, matches: matchNames(directory, names) };
+    },
+  };
+}
+
 export function matchNames(directory: CrmPerson[], names: string[]): CrmLookup[] {
   return names.map((query) => {
     const ranked = directory

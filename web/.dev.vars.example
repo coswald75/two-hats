@@ -19,3 +19,7 @@ SUPABASE_SERVICE_ROLE_KEY=
 
 # Tests only, and never set in production: pins the sample planner's clock to this ISO time.
 PLANNER_NOW=
+
+# Optional. Planning Center OAuth client id (a public id, not a secret). Leave it blank and the
+# intake says Planning Center is coming soon and keeps using sample data. No API key is required.
+PCO_CLIENT_ID=
