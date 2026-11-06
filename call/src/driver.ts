@@ -159,7 +159,7 @@ export async function completeWithLlm(env: Env, prompt: DriverPrompt, fetchImpl:
     provider === "anthropic"
       ? anthropicRequest(env.ANTHROPIC_API_KEY!, env.ANTHROPIC_MODEL?.trim() || DEFAULT_ANTHROPIC_MODEL, prompt)
       : openaiRequest(env.OPENAI_API_KEY!, env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL, prompt);
-  const response = await fetchImpl(request.url, { ...request.init, signal: AbortSignal.timeout(20_000) });
+  const response = await fetchImpl(request.url, { ...request.init, signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`${provider}_http_${response.status}`);
   let data: unknown;
   try {

@@ -111,8 +111,10 @@ async function deliver(env: Env, caller: Caller, speech: string, deps: VoiceDeps
     emergency: safety.emergency,
     minorAbuse: safety.minorAbuse,
   });
-  const complete = deps.complete ?? ((built) => completeWithLlm(env, built, deps.fetch ?? fetch));
-  const mailer = deps.mailer ?? createMailer(env, deps.fetch ?? fetch);
+  // Workers rejects an unbound `fetch` passed as a callback (Illegal invocation).
+  const fetchImpl = deps.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const complete = deps.complete ?? ((built) => completeWithLlm(env, built, fetchImpl));
+  const mailer = deps.mailer ?? createMailer(env, fetchImpl);
   const body = await complete(prompt);
   await sendPlan(mailer, env.TEST_EMAIL_TO, { callerName: caller.name, churchName: caller.churchName, body });
   logEvent("plan_sent", { emergency: safety.emergency, minor_abuse: safety.minorAbuse });
@@ -166,8 +168,9 @@ export async function handleVoice(request: Request, env: Env, ctx: WaitUntil, de
     return twimlResponse(twimlDocument(say(unavailable(caller, safety.emergency, safety.minorAbuse)) + "<Hangup/>"));
   }
 
-  const task = deliver(env, caller, speech, deps).catch(() => {
-    logEvent("plan_failed");
+  const task = deliver(env, caller, speech, deps).catch((err: unknown) => {
+    const reason = err instanceof Error ? err.message : "unknown";
+    logEvent("plan_failed", { reason });
   });
   ctx.waitUntil(task);
   logEvent("plan_started", { emergency: safety.emergency, minor_abuse: safety.minorAbuse });
