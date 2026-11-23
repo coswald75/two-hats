@@ -186,3 +186,11 @@ test("anonymous callers get nothing", async () => {
   await assert.rejects(as(null, "select * from twohats.items"), /permission denied/);
   await assert.rejects(as(null, "select * from twohats.people"), /permission denied/);
 });
+
+test("agent caller rows stay off the church roles", async () => {
+  assert.equal((await as(USER.sam, "select id from twohats.households")).rows.length, 2);
+  assert.equal((await as(USER.dave, "select id from twohats.households")).rows.length, 0);
+  await assert.rejects(as(USER.sam, "select phone from twohats.agent_callers"), /permission denied/);
+  await assert.rejects(as(USER.dave, "select phone from twohats.agent_callers"), /permission denied/);
+  await assert.rejects(as(null, "select phone from twohats.agent_callers"), /permission denied/);
+});

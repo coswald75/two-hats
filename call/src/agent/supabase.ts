@@ -1,0 +1,376 @@
+// PostgREST reads. Sermon search matches ProvBot's chat function: bot_search_sermons
+// with a Voyage voyage-3.5 query embedding. Books use book_semantic_search_text, which embeds itself.
+import type { Env } from "../env.ts";
+import { normalizePhone } from "../directory.ts";
+import { spokenText, speakDate } from "./speak.ts";
+import type { CallerRecord, CallRecordInput, PastoralData, PersonBrief, PrayerNeed, TeachingHit } from "./types.ts";
+
+export const DEFAULT_SERMON_RPC = "bot_search_sermons";
+export const DEFAULT_BOOK_RPC = "book_semantic_search_text";
+export const BOOK_AUTHORS = ["Watson", "Gouge", "Baxter"] as const;
+
+const VOYAGE_URL = "https://api.voyageai.com/v1/embeddings";
+
+export class DataError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** A missing table or a dead connection. An empty 200 is real data, not this. */
+export function sourceAbsent(error: unknown): boolean {
+  return error instanceof DataError && (error.status === 0 || error.status === 404);
+}
+
+function origin(url: string | undefined): string {
+  return (url ?? "").trim().replace(/\/+$/, "");
+}
+
+function headers(key: string, profile: "twohats" | "public"): Record<string, string> {
+  const result: Record<string, string> = {
+    apikey: key,
+    authorization: `Bearer ${key}`,
+    accept: "application/json",
+    "content-type": "application/json",
+  };
+  if (profile === "twohats") {
+    result["accept-profile"] = "twohats";
+    result["content-profile"] = "twohats";
+  }
+  return result;
+}
+
+export function sermonRpcName(env: Pick<Env, "SERMON_SEARCH_RPC">): string {
+  const name = env.SERMON_SEARCH_RPC?.trim();
+  return name && /^[a-z_][a-z0-9_]*$/i.test(name) ? name : DEFAULT_SERMON_RPC;
+}
+
+export function bookRpcName(env: Pick<Env, "BOOK_SEARCH_RPC">): string {
+  const name = env.BOOK_SEARCH_RPC?.trim();
+  return name && /^[a-z_][a-z0-9_]*$/i.test(name) ? name : DEFAULT_BOOK_RPC;
+}
+
+export function voyageRequest(apiKey: string, query: string): { url: string; init: RequestInit } {
+  return {
+    url: VOYAGE_URL,
+    init: {
+      method: "POST",
+      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ input: [query], model: "voyage-3.5", output_dimension: 1024, input_type: "query" }),
+    },
+  };
+}
+
+export function sermonSearchRequest(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGENT_KEY" | "SERMON_SEARCH_RPC">, query: string, embedding: number[]): { url: string; init: RequestInit } {
+  return {
+    url: `${origin(env.SUPABASE_URL)}/rest/v1/rpc/${sermonRpcName(env)}`,
+    init: {
+      method: "POST",
+      headers: headers(env.SUPABASE_AGENT_KEY ?? "", "public"),
+      body: JSON.stringify({
+        p_query_embedding: `[${embedding.join(",")}]`,
+        p_query_text: query,
+        p_match_count: 3,
+      }),
+    },
+  };
+}
+
+export function bookSearchRequest(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGENT_KEY" | "BOOK_SEARCH_RPC">, query: string, author: string): { url: string; init: RequestInit } {
+  return {
+    url: `${origin(env.SUPABASE_URL)}/rest/v1/rpc/${bookRpcName(env)}`,
+    init: {
+      method: "POST",
+      headers: headers(env.SUPABASE_AGENT_KEY ?? "", "public"),
+      body: JSON.stringify({ query_text: query, match_count: 1, work_filter: null, author_filter: author }),
+    },
+  };
+}
+
+function clip(text: string): string {
+  const clean = spokenText(text).replace(/\s+/g, " ").trim();
+  return clean.length > 280 ? `${clean.slice(0, 277)}...` : clean;
+}
+
+export function parseSermonRows(data: unknown): TeachingHit[] {
+  if (!Array.isArray(data)) return [];
+  const hits: TeachingHit[] = [];
+  for (const row of data) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as { title?: unknown; author?: unknown; ref_date?: unknown; snippet?: unknown; source_kind?: unknown };
+    const title = typeof record.title === "string" ? record.title.trim() : "";
+    if (!title) continue;
+    hits.push({
+      kind: "sermon",
+      title,
+      author: typeof record.author === "string" ? record.author : null,
+      date: typeof record.ref_date === "string" ? record.ref_date : null,
+      excerpt: clip(typeof record.snippet === "string" ? record.snippet : ""),
+    });
+  }
+  return hits;
+}
+
+export function parseBookRows(data: unknown): TeachingHit[] {
+  if (!Array.isArray(data)) return [];
+  const hits: TeachingHit[] = [];
+  for (const row of data) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as { author?: unknown; work_title?: unknown; content?: unknown };
+    const title = typeof record.work_title === "string" ? record.work_title.trim() : "";
+    if (!title) continue;
+    hits.push({
+      kind: "book",
+      title,
+      author: typeof record.author === "string" ? record.author : null,
+      date: null,
+      excerpt: clip(typeof record.content === "string" ? record.content : ""),
+    });
+  }
+  return hits;
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+export class SupabasePastoralData implements PastoralData {
+  env: Env;
+  fetchImpl: typeof fetch;
+  churchId: string | null;
+
+  constructor(env: Env, fetchImpl: typeof fetch, churchId: string | null = null) {
+    this.env = env;
+    this.fetchImpl = fetchImpl;
+    this.churchId = churchId ?? env.AGENT_CHURCH_ID?.trim() ?? null;
+  }
+
+  configured(): boolean {
+    return Boolean(origin(this.env.SUPABASE_URL) && this.env.SUPABASE_AGENT_KEY);
+  }
+
+  private async request(profile: "twohats" | "public", path: string, init: RequestInit = {}): Promise<unknown> {
+    if (!this.configured()) throw new DataError(0, "supabase_not_configured");
+    const url = `${origin(this.env.SUPABASE_URL)}${path}`;
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, {
+        ...init,
+        headers: { ...headers(this.env.SUPABASE_AGENT_KEY ?? "", profile), ...(init.headers as Record<string, string> | undefined) },
+        signal: init.signal ?? AbortSignal.timeout(8_000),
+      });
+    } catch {
+      throw new DataError(0, "supabase_unreachable");
+    }
+    if (!response.ok) throw new DataError(response.status, `supabase_http_${response.status}`);
+    return readJson(response);
+  }
+
+  async findCaller(phone: string): Promise<CallerRecord | null> {
+    const normalized = normalizePhone(phone);
+    if (!normalized) return null;
+    const rows = (await this.request(
+      "twohats",
+      `/rest/v1/agent_callers?phone=eq.${encodeURIComponent(normalized)}&select=church_id,person_id,email,pin_hash&limit=1`,
+    )) as { church_id?: string; person_id?: string | null; email?: string | null; pin_hash?: string | null }[] | null;
+    const row = rows?.[0];
+    if (!row?.church_id) return null;
+    let name = "";
+    let firstName = "";
+    const [personRow, churchName] = await Promise.all([
+      row.person_id
+        ? this.request("twohats", `/rest/v1/people?id=eq.${encodeURIComponent(row.person_id)}&select=first_name,last_name&limit=1`).then(
+            (people) => (people as { first_name?: string | null; last_name?: string | null }[] | null)?.[0] ?? null,
+          )
+        : Promise.resolve(null),
+      this.churchName(row.church_id),
+    ]);
+    firstName = personRow?.first_name?.trim() || "";
+    name = `${firstName} ${personRow?.last_name?.trim() || ""}`.trim();
+    return {
+      known: true,
+      personId: row.person_id ?? null,
+      churchId: row.church_id,
+      churchName,
+      name,
+      firstName: firstName || "pastor",
+      email: row.email?.trim() || null,
+      pinHash: row.pin_hash?.trim() || null,
+      upcoming: null,
+    };
+  }
+
+  async hasPeople(): Promise<boolean> {
+    const rows = (await this.request("twohats", "/rest/v1/people?select=id&limit=1")) as unknown[] | null;
+    return Array.isArray(rows) && rows.length > 0;
+  }
+
+  async lookupPerson(name: string): Promise<PersonBrief | null> {
+    const filter = nameFilter(name);
+    if (!filter) return null;
+    const rows = (await this.request(
+      "twohats",
+      `/rest/v1/people?${filter}&select=id,first_name,last_name,birthday,last_contact,next_follow_up,prayer_need,household_id&limit=1`,
+    )) as PersonRow[] | null;
+    const row = rows?.[0];
+    if (!row?.id) return null;
+    const [household, role, teams] = await Promise.all([
+      row.household_id ? this.household(row.household_id) : Promise.resolve(null),
+      this.role(row.id),
+      this.teams(row.id),
+    ]);
+    const full = `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim();
+    return {
+      name: full || "a brother",
+      role,
+      teams,
+      family: household?.notes ?? null,
+      birthday: speakDate(row.birthday),
+      anniversary: speakDate(household?.anniversary),
+      kids: household?.kids ?? null,
+      lastContact: speakDate(row.last_contact),
+      nextFollowUp: speakDate(row.next_follow_up),
+      prayerNeed: row.prayer_need?.trim() || null,
+    };
+  }
+
+  async prayerNeeds(): Promise<PrayerNeed[]> {
+    const rows = (await this.request(
+      "twohats",
+      "/rest/v1/people?prayer_need=not.is.null&select=first_name,last_name,prayer_need&limit=8",
+    )) as { first_name?: string | null; last_name?: string | null; prayer_need?: string | null }[] | null;
+    return (rows ?? [])
+      .filter((row) => row.prayer_need?.trim())
+      .map((row) => ({ name: `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim() || "A brother", need: row.prayer_need!.trim() }));
+  }
+
+  async searchTeaching(query: string): Promise<TeachingHit[]> {
+    const text = query.trim().slice(0, 500);
+    if (!text) return [];
+    const [sermons, books] = await Promise.all([this.sermons(text), this.books(text)]);
+    return [...sermons, ...books];
+  }
+
+  async recordCall(record: CallRecordInput): Promise<void> {
+    const churchId = record.churchId || this.churchId;
+    if (!churchId) return;
+    await this.request("twohats", "/rest/v1/call_logs", {
+      method: "POST",
+      headers: { prefer: "return=minimal" },
+      body: JSON.stringify({
+        church_id: churchId,
+        person_id: record.personId,
+        from_phone: record.phone,
+        channel: "call_it_in",
+        summary: record.summary.slice(0, 500),
+        status: "draft",
+        shared_with_leaders: false,
+      }),
+    });
+  }
+
+  private async churchName(id: string): Promise<string> {
+    try {
+      const rows = (await this.request("twohats", `/rest/v1/churches?id=eq.${encodeURIComponent(id)}&select=name&limit=1`)) as { name?: string }[] | null;
+      return rows?.[0]?.name?.trim() || "Providence Community Church";
+    } catch {
+      return "Providence Community Church";
+    }
+  }
+
+  private async household(id: string): Promise<{ anniversary?: string | null; kids?: string | null; notes?: string | null } | null> {
+    const rows = (await this.request(
+      "twohats",
+      `/rest/v1/households?id=eq.${encodeURIComponent(id)}&select=anniversary,kids,notes&limit=1`,
+    )) as { anniversary?: string | null; kids?: string | null; notes?: string | null }[] | null;
+    return rows?.[0] ?? null;
+  }
+
+  private async role(personId: string): Promise<string | null> {
+    const rows = (await this.request("twohats", `/rest/v1/memberships?person_id=eq.${encodeURIComponent(personId)}&select=role&limit=1`)) as
+      | { role?: string }[]
+      | null;
+    return rows?.[0]?.role ?? null;
+  }
+
+  private async teams(personId: string): Promise<string[]> {
+    const links = (await this.request("twohats", `/rest/v1/team_members?person_id=eq.${encodeURIComponent(personId)}&select=team_id`)) as
+      | { team_id?: string }[]
+      | null;
+    const ids = (links ?? []).map((link) => link.team_id).filter((id): id is string => Boolean(id));
+    if (!ids.length) return [];
+    const list = ids.map((id) => encodeURIComponent(id)).join(",");
+    const teams = (await this.request("twohats", `/rest/v1/teams?id=in.(${list})&select=name`)) as { name?: string }[] | null;
+    return (teams ?? []).map((team) => team.name).filter((name): name is string => Boolean(name));
+  }
+
+  private async sermons(query: string): Promise<TeachingHit[]> {
+    const key = this.env.VOYAGE_API_KEY?.trim();
+    if (!key) return [];
+    const voyage = voyageRequest(key, query);
+    let embedded: Response;
+    try {
+      embedded = await this.fetchImpl(voyage.url, { ...voyage.init, signal: AbortSignal.timeout(8_000) });
+    } catch {
+      throw new DataError(0, "voyage_unreachable");
+    }
+    if (!embedded.ok) throw new DataError(embedded.status, `voyage_http_${embedded.status}`);
+    const body = (await readJson(embedded)) as { data?: { embedding?: number[] }[] } | null;
+    const embedding = body?.data?.[0]?.embedding;
+    if (!embedding?.length) throw new DataError(0, "voyage_empty");
+    const request = sermonSearchRequest(this.env, query, embedding);
+    const rows = await this.fetchRpc(request);
+    return parseSermonRows(rows);
+  }
+
+  private async books(query: string): Promise<TeachingHit[]> {
+    const batches = await Promise.all(
+      BOOK_AUTHORS.map(async (author) => {
+        const request = bookSearchRequest(this.env, query, author);
+        return parseBookRows(await this.fetchRpc(request));
+      }),
+    );
+    return batches.flat();
+  }
+
+  private async fetchRpc(request: { url: string; init: RequestInit }): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await this.fetchImpl(request.url, { ...request.init, signal: AbortSignal.timeout(8_000) });
+    } catch {
+      throw new DataError(0, "supabase_unreachable");
+    }
+    if (!response.ok) throw new DataError(response.status, `supabase_http_${response.status}`);
+    return readJson(response);
+  }
+}
+
+interface PersonRow {
+  id?: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  birthday?: string | null;
+  last_contact?: string | null;
+  next_follow_up?: string | null;
+  prayer_need?: string | null;
+  household_id?: string | null;
+}
+
+function nameFilter(name: string): string | null {
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .map((word) => word.replace(/[^A-Za-z'-]/g, ""))
+    .filter((word) => word.length >= 2)
+    .slice(0, 2);
+  if (!words.length) return null;
+  const like = (column: string, word: string) => `${column}.ilike.*${encodeURIComponent(word)}*`;
+  if (words.length === 1) return `or=(${like("first_name", words[0]!)},${like("last_name", words[0]!)})`;
+  return `and=(${like("first_name", words[0]!)},${like("last_name", words[1]!)})`;
+}

@@ -13,4 +13,20 @@ export interface Env {
   TEST_EMAIL_TO?: string;
   /** Crossway ESV API token. `wrangler secret put ESV_API_KEY`. Passage text is fetched here, not written by the model. */
   ESV_API_KEY?: string;
+  /** Live assistant model. Default claude-sonnet-5-5. The DRIVER plan still uses ANTHROPIC_MODEL. */
+  AGENT_MODEL?: string;
+  /** PostgREST origin, like https://<ref>.supabase.co. No trailing path. */
+  SUPABASE_URL?: string;
+  /** Server key for PostgREST. service role or another key that can read twohats and call the sermon RPCs. */
+  SUPABASE_AGENT_KEY?: string;
+  /** RPC for sermon search. Default bot_search_sermons, which needs a Voyage embedding. */
+  SERMON_SEARCH_RPC?: string;
+  /** RPC for the Watson, Gouge, and Baxter texts. Default book_semantic_search_text. */
+  BOOK_SEARCH_RPC?: string;
+  /** Voyage key used the same way as ProvBot chat: voyage-3.5, 1024 dimensions, input_type query. */
+  VOYAGE_API_KEY?: string;
+  /** Church id written on call_logs when the caller is not on the allowlist. */
+  AGENT_CHURCH_ID?: string;
+  /** One Durable Object per call. Bound in wrangler.jsonc. */
+  CALL_SESSION?: DurableObjectNamespace;
 }

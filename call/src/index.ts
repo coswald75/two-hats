@@ -1,8 +1,20 @@
+import { handleAgent, handleRelay } from "./agent/route.ts";
+import { CallSession } from "./agent/session.ts";
 import type { Env } from "./env.ts";
 import { handleVoice } from "./voice.ts";
 
+export { CallSession };
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "")) {
+      return new Response("Two Hats call line. POST /voice is the Twilio voice webhook. POST /agent is the live assistant.\n", {
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
+    }
+    if (url.pathname === "/agent") return handleAgent(request, env);
+    if (url.pathname.startsWith("/relay/")) return handleRelay(request, env);
     return handleVoice(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;

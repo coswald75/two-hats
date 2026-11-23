@@ -1,0 +1,170 @@
+import { buildDriverPrompt, completeWithLlm, safetyFlags, type DriverPrompt } from "../driver.ts";
+import type { Env } from "../env.ts";
+import { expandVerses } from "../esv.ts";
+import { createCallerMailer, createMailer, sendCallerNote, sendPlan, type Mailer } from "../mail.ts";
+import { logEvent } from "./log.ts";
+import { spokenText } from "./speak.ts";
+import type { CallerRecord, PastoralData, PersonBrief, ToolName } from "./types.ts";
+import { isToolName, TOOL_ACCESS } from "./types.ts";
+
+export interface ToolSchema {
+  name: ToolName;
+  description: string;
+  input_schema: { type: "object"; properties: Record<string, { type: string; description: string }>; required?: string[] };
+}
+
+export const AGENT_TOOL_SCHEMAS: ToolSchema[] = [
+  {
+    name: "search_teaching",
+    description: "Search Providence sermons and the Watson, Gouge, and Baxter books. Call this before a teaching question. Summarize. Do not read a long excerpt aloud.",
+    input_schema: { type: "object", properties: { query: { type: "string", description: "The topic or question." } }, required: ["query"] },
+  },
+  {
+    name: "lookup_person",
+    description: "Look up one person on the team: name, role, and household in a sentence or two.",
+    input_schema: { type: "object", properties: { name: { type: "string", description: "The person to look up." } }, required: ["name"] },
+  },
+  {
+    name: "meeting_prep",
+    description: "Talking points before a meeting: family, birthdays, anniversaries, kids, roles, last contact, and next follow-up.",
+    input_schema: { type: "object", properties: { name: { type: "string", description: "The person he is about to meet." } }, required: ["name"] },
+  },
+  {
+    name: "team_prayer_needs",
+    description: "Prayer needs the team has on file. Keep the spoken answer to a few names.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "driver_plan",
+    description: "Write a DRIVER plan for the situation and email it. Tell him it is on its way. Do not read the plan aloud.",
+    input_schema: { type: "object", properties: { situation: { type: "string", description: "Who he is meeting and what it is about." } }, required: ["situation"] },
+  },
+  {
+    name: "send_summary",
+    description: "Email a short recap of this call to the address already on file. You cannot choose the address. Do not include a transcript.",
+    input_schema: { type: "object", properties: { summary: { type: "string", description: "A short recap in plain sentences. No transcript." } }, required: ["summary"] },
+  },
+];
+
+export interface ToolContext {
+  env: Env;
+  caller: CallerRecord;
+  pinOk: boolean;
+  data: PastoralData;
+  fetchImpl?: typeof fetch;
+  complete?: (prompt: DriverPrompt) => Promise<string>;
+  mailer?: Mailer;
+  callerMailer?: Mailer;
+}
+
+export function gateTool(name: ToolName, caller: CallerRecord, pinOk: boolean): string | null {
+  const access = TOOL_ACCESS[name];
+  if (access === "public") return null;
+  if (!caller.known) return "This number is not on the team list. You can only search teaching. Say that, and do not invent member details.";
+  if (access === "pin" && caller.pinHash && !pinOk) {
+    return "PIN required. Ask him to key his four digit PIN on the keypad, then call this tool again. Do not ask him to say the digits.";
+  }
+  return null;
+}
+
+function points(person: PersonBrief): string {
+  const lines = [`${person.name}.`];
+  if (person.role) lines.push(`Role: ${person.role}.`);
+  if (person.teams.length) lines.push(`Teams: ${person.teams.join(", ")}.`);
+  if (person.family) lines.push(person.family.endsWith(".") ? person.family : `${person.family}.`);
+  if (person.kids) lines.push(`Kids: ${person.kids}.`);
+  if (person.birthday) lines.push(person.birthday.endsWith(".") ? person.birthday : `Birthday: ${person.birthday}.`);
+  if (person.anniversary) lines.push(person.anniversary.endsWith(".") ? person.anniversary : `Anniversary: ${person.anniversary}.`);
+  if (person.lastContact) lines.push(`Last contact: ${person.lastContact}.`);
+  if (person.nextFollowUp) lines.push(`Next follow-up: ${person.nextFollowUp}`);
+  if (person.prayerNeed) lines.push(`Prayer: ${person.prayerNeed}`);
+  return spokenText(lines.join(" "));
+}
+
+function formatHit(hit: { kind: string; title: string; author: string | null; date: string | null; excerpt: string }): string {
+  const who = hit.author ? `${hit.author}, ` : "";
+  const when = hit.date ? ` (${hit.date})` : "";
+  return spokenText(`${who}${hit.title}${when}. ${hit.excerpt}`.trim());
+}
+
+export async function runTool(name: string, input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
+  if (!isToolName(name)) return "That tool is not available.";
+  logEvent("agent_tool", { tool: name });
+  const gated = gateTool(name, ctx.caller, ctx.pinOk);
+  if (gated) return gated;
+  const fetchImpl = ctx.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  try {
+    if (name === "search_teaching") return await searchTeaching(String(input.query ?? ""), ctx);
+    if (name === "lookup_person") return await lookup(String(input.name ?? ""), ctx, false);
+    if (name === "meeting_prep") return await lookup(String(input.name ?? ""), ctx, true);
+    if (name === "team_prayer_needs") return await prayer(ctx);
+    if (name === "driver_plan") return await driverPlan(String(input.situation ?? ""), ctx, fetchImpl);
+    return await summary(String(input.summary ?? ""), ctx, fetchImpl);
+  } catch {
+    logEvent("agent_tool_failed", { tool: name });
+    return "That lookup is not available right now. Say so, and do not invent the answer.";
+  }
+}
+
+async function searchTeaching(query: string, ctx: ToolContext): Promise<string> {
+  const hits = await ctx.data.searchTeaching(query);
+  if (!hits.length) return "Nothing in the teaching archive matched. Say so, and offer to stay with a scripture reference.";
+  const label = hits.every((hit) => hit.kind === "sample")
+    ? "Sample library, not the live sermon archive. Say that this is sample material."
+    : "Archive results. Summarize in one or two sentences and name the work.";
+  return `${label} ${hits.slice(0, 6).map(formatHit).join(" ")}`;
+}
+
+async function lookup(name: string, ctx: ToolContext, prep: boolean): Promise<string> {
+  const person = await ctx.data.lookupPerson(name);
+  if (!person) return "No one by that name is on file. Say so. Do not guess a family.";
+  const body = points(person);
+  return prep ? `Give him two or three of these points, not the whole list, unless he asks for more. ${body}` : body;
+}
+
+async function prayer(ctx: ToolContext): Promise<string> {
+  const needs = await ctx.data.prayerNeeds();
+  if (!needs.length) return "No prayer needs are on file. Say so.";
+  return needs
+    .slice(0, 5)
+    .map((need) => spokenText(`${need.name}: ${need.need}`))
+    .join(" ");
+}
+
+async function driverPlan(situation: string, ctx: ToolContext, fetchImpl: typeof fetch): Promise<string> {
+  const speech = situation.trim().slice(0, 4_000);
+  if (!speech) return "Ask what the meeting is about, then call driver_plan again.";
+  const safety = safetyFlags(speech);
+  const preface = [
+    safety.emergency ? "Start by telling him to call 911 if someone is in danger, and to call or text 988." : "",
+    safety.minorAbuse ? "Tell him mandatory reporting may apply and to involve his elders." : "",
+  ].filter(Boolean);
+  const prompt = buildDriverPrompt({
+    churchName: ctx.caller.churchName,
+    callerName: ctx.caller.name || ctx.caller.firstName || "Pastor",
+    speech,
+    upcoming: ctx.caller.upcoming,
+    emergency: safety.emergency,
+    minorAbuse: safety.minorAbuse,
+  });
+  try {
+    const complete = ctx.complete ?? ((built) => completeWithLlm(ctx.env, built, fetchImpl));
+    const mailer = ctx.mailer ?? createMailer(ctx.env, fetchImpl);
+    const written = await complete(prompt);
+    const body = await expandVerses(written, ctx.env.ESV_API_KEY, fetchImpl);
+    await sendPlan(mailer, ctx.env.TEST_EMAIL_TO, { callerName: ctx.caller.name || "Pastor", churchName: ctx.caller.churchName, body });
+    return [...preface, "The DRIVER plan has been emailed. Tell him it is on its way. Do not read the plan aloud."].join(" ");
+  } catch {
+    logEvent("agent_tool_failed", { tool: "driver_plan" });
+    return [...preface, "The written plan could not be sent. Tell him to try the call again later."].filter(Boolean).join(" ");
+  }
+}
+
+async function summary(text: string, ctx: ToolContext, fetchImpl: typeof fetch): Promise<string> {
+  const note = text.trim().slice(0, 4_000);
+  if (!note) return "Write a short recap first, with no transcript, then call send_summary again.";
+  if (!ctx.caller.email) return "There is no email on file for this caller. Do not invent an address.";
+  const mailer = ctx.callerMailer ?? createCallerMailer(ctx.env, fetchImpl);
+  await sendCallerNote(mailer, ctx.caller.email, { callerName: ctx.caller.name, text: note });
+  return "The summary was emailed to the address on file. Tell him that. Do not read the address aloud.";
+}

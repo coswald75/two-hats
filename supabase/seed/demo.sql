@@ -60,3 +60,30 @@ insert into twohats.item_events (church_id, item_id, person_id, kind, at) values
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000030', '00000000-0000-4000-8000-000000000011', 'done', now() - interval '19 hours'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000030', '00000000-0000-4000-8000-000000000013', 'seen', now() - interval '6 hours'),
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000031', '00000000-0000-4000-8000-000000000013', 'done', now() - interval '5 hours');
+
+-- Sample households for the fake men. Facts match the sample household and the sample week already in the app.
+insert into twohats.households (id, church_id, name, kids, notes) values
+  ('00000000-0000-4000-8000-000000000040', '00000000-0000-4000-8000-000000000001', 'Turner',
+   'Owen, born 2013-03-11. Claire, born 2017-09-02.',
+   'Wife Laura. The shop is short a man through the end of the year.'),
+  ('00000000-0000-4000-8000-000000000041', '00000000-0000-4000-8000-000000000001', 'Okafor',
+   null,
+   'Grace. The sample week marks twenty years of marriage.');
+
+update twohats.people set
+  household_id = '00000000-0000-4000-8000-000000000040',
+  last_contact = date '2026-10-15',
+  prayer_need = 'Steady joy in his work.'
+where id = '00000000-0000-4000-8000-000000000011';
+
+update twohats.people set
+  household_id = '00000000-0000-4000-8000-000000000041',
+  prayer_need = 'Strength as he prepares to preach.'
+where id = '00000000-0000-4000-8000-000000000013';
+
+-- Links the fake 555 numbers already on twohats.people. No new numbers.
+insert into twohats.agent_callers (church_id, phone, person_id, email)
+select p.church_id, p.phone, p.id, p.email
+from twohats.people p
+where p.phone is not null;
+

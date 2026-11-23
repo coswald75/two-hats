@@ -17,6 +17,45 @@ It still uses the sample church. Names and ids come from `packages/shared/src/se
 
 The spoken lines and the email are plain sentences. An em dash in the model text is replaced before the email is sent, and the words "Sovereign Grace" are replaced if the model writes them. The voice line does not repeat what he said.
 
+`POST /voice` is unchanged. It is the rollback path. Point the Twilio number back at `/voice` and the one-turn DRIVER call returns.
+
+## The live assistant
+
+`POST /agent` is a second voice webhook on the same Worker. It checks `X-Twilio-Signature` the same way `/voice` does.
+
+1. The caller hears: "This is Two Hats. If you need a report emailed to you, press 1. Otherwise, stay on the line and ask your question." The gather accepts a key or speech.
+2. Press 1 and Twilio is redirected to `POST /voice`, so the emailed DRIVER plan is the same flow as today.
+3. No key, a timeout, or any other speech connects the call to Twilio ConversationRelay at `wss://<host>/relay/<CallSid>`. A Durable Object (`CallSession`) holds that call. Text tokens stream back as the model writes them. If he talks over the reply, the object keeps only the words he had already heard. Time to the first token is logged as `agent_first_token` with a millisecond count and the provider name. The token text is not logged.
+4. The model is Anthropic `claude-sonnet-5-5` at effort `low` (the latency setting on this model; Sonnet has no separate fast speed). Set `AGENT_MODEL` to change it. If `LLM_PROVIDER=openai`, or only `OPENAI_API_KEY` is set, the call uses the same OpenAI fallback as the DRIVER plan, with `store: false`.
+
+The assistant is for Providence's pastors. It says it is an AI assistant, not a counselor. Danger goes to 911 and 988. Suspicion of abuse of a minor gets a mandatory-reporting line and a push back to the elders. Quoted Scripture is supposed to be the ESV, and a reference is used when the wording is not certain. The spoken form of bivocational is "Bye-vocational". The words "Sovereign Grace" are not spoken. Worker logs stay event names only. When the socket has been idle, the object writes one row to `twohats.call_logs` (channel `call_it_in`, status `draft`, no transcript) and then deletes its copy of the conversation.
+
+### Tools
+
+The tools sit behind `PastoralData` in `src/agent/data.ts`. `SupabasePastoralData` is the live source. `SamplePastoralData` is the fake Grace Fellowship church. The fallback uses the sample only when Supabase is not configured, or when the table or RPC is missing. An empty result from a live directory is a real empty result.
+
+| Tool | Who can use it | What it reads |
+| --- | --- | --- |
+| `search_teaching` | any caller | ProvBot's `bot_search_sermons` (Voyage `voyage-3.5` embedding, then the RPC), plus `book_semantic_search_text` for Watson, Gouge, and Baxter. RPC names can be overridden. |
+| `lookup_person` | allowlisted caller, and the PIN when one is set | `twohats.people` and `twohats.households` |
+| `meeting_prep` | same | family, birthdays, anniversaries, kids, roles, last contact, next follow-up |
+| `team_prayer_needs` | same | `people.prayer_need`, or the sample week's shareable needs |
+| `driver_plan` | allowlisted caller, no PIN | `driver.ts`, emailed only to `TEST_EMAIL_TO` |
+| `send_summary` | allowlisted caller, and the PIN when one is set | AgentMail, to the email on that caller's row and no other address |
+
+A number that is not on `twohats.agent_callers` gets `search_teaching` only. When `pin_hash` is set, person tools wait for a 4-digit PIN keyed on the keypad. The digits are checked in the Worker and are not given to the model. The hash format is `pbkdf2-sha256$iterations$salt$hash`, from `hashPin` in `src/agent/pin.ts`. Leave `pin_hash` null to skip the PIN. Do not commit a PIN or a hash.
+
+Phone numbers for real callers are inserted in the database, not in this repo. The demo seed only links the fake 555 numbers already on `twohats.people`. Until `SUPABASE_URL` and `SUPABASE_AGENT_KEY` are set, or if `agent_callers` is not in the API yet, the sample 555 numbers are the allowlist so the demo still runs. Once the table answers and a number is not on it, that caller is public-only even if the number is one of the sample phones.
+
+### Migration
+
+`supabase/migrations/20261123000100_agent.sql` adds `twohats.households`, a few nullable columns on `twohats.people` (birthday, last contact, next follow-up, prayer need, household), and `twohats.agent_callers`. Households are leader-only under RLS. `agent_callers` is service role only, because it holds phone numbers and PIN hashes. Apply it in the Supabase SQL editor for project `twbunmbzyqcqzgffdrib`. This repo does not apply it for you.
+
+```sql
+insert into twohats.agent_callers (church_id, phone, person_id, email)
+values ('<church uuid>', '<E.164 phone>', '<person uuid>', '<email on file>');
+```
+
 ## Secrets
 
 Copy `call/.dev.vars.example` to `call/.dev.vars` for local dev. That file is gitignored. Production values are Worker secrets, set from the repo root:
@@ -28,6 +67,9 @@ pnpm --filter @two-hats/call exec wrangler secret put AGENTMAIL_API_KEY
 pnpm --filter @two-hats/call exec wrangler secret put AGENTMAIL_INBOX_ID
 pnpm --filter @two-hats/call exec wrangler secret put TEST_EMAIL_TO
 pnpm --filter @two-hats/call exec wrangler secret put ESV_API_KEY
+pnpm --filter @two-hats/call exec wrangler secret put SUPABASE_URL
+pnpm --filter @two-hats/call exec wrangler secret put SUPABASE_AGENT_KEY
+pnpm --filter @two-hats/call exec wrangler secret put VOYAGE_API_KEY
 ```
 
 | Name | Required | Purpose |
@@ -42,6 +84,13 @@ pnpm --filter @two-hats/call exec wrangler secret put ESV_API_KEY
 | `ANTHROPIC_MODEL` | no | Default `claude-sonnet-5-5`. |
 | `OPENAI_MODEL` | no | Default `gpt-5.6-terra`. |
 | `ESV_API_KEY` | no, for full verse text | Crossway ESV API token. Without it, the Verses section stays reference-only. |
+| `AGENT_MODEL` | no | Live assistant only. Default `claude-sonnet-5-5`. The DRIVER plan still uses `ANTHROPIC_MODEL`. |
+| `SUPABASE_URL` | no, for live data | PostgREST origin, `https://<project-ref>.supabase.co`. |
+| `SUPABASE_AGENT_KEY` | no, for live data | Server key for `twohats` reads and the public search RPCs. Not the anon key. |
+| `SERMON_SEARCH_RPC` | no | Default `bot_search_sermons`, the RPC ProvBot's `chat` function calls after it embeds the question. |
+| `BOOK_SEARCH_RPC` | no | Default `book_semantic_search_text`. |
+| `VOYAGE_API_KEY` | no, for sermons | Same embedding call as ProvBot: `voyage-3.5`, 1024 dimensions, `input_type` `query`. Without it, sermon search is skipped and book search still runs. |
+| `AGENT_CHURCH_ID` | no | Church id written on `call_logs` for a caller who is not on the allowlist. |
 
 `wrangler secret put` reads the value from your terminal. Do not paste it into the repo, a commit, or a chat.
 
@@ -53,9 +102,13 @@ Anthropic is the default because the pastors already work in Claude. The request
 
 OpenAI is the fallback. The request uses `gpt-5.6-terra` on chat completions with `store: false`, so the pastoral text is not kept for distillation or evals. Set `LLM_PROVIDER=openai` when both keys are present and you want that path. Either model id can be replaced with the matching `*_MODEL` secret, without a code change.
 
+The live assistant uses the same provider choice and the same version header. Its Anthropic request sets `output_config.effort` to `low` and `stream` to true. `AGENT_MODEL` overrides the model id for `/agent` only. Sonnet 5.5 does not offer the separate `speed: "fast"` mode, so low effort is the fast setting on this model.
+
 ## Email
 
-Sending goes through the `Mailer` interface in `src/mail.ts`. `AgentMailMailer` posts to `https://api.agentmail.to/v0/inboxes/{inbox_id}/messages/send`. `FixedAddressMailer` and `deliverToFixedAddress` refuse any recipient other than `TEST_EMAIL_TO`, so a later provider still cannot mail an address taken from the call. Swap the provider by writing another `Mailer` and returning it from `createMailer`.
+Sending goes through the `Mailer` interface in `src/mail.ts`. `AgentMailMailer` posts to `https://api.agentmail.to/v0/inboxes/{inbox_id}/messages/send`. `FixedAddressMailer` and `deliverToFixedAddress` refuse any recipient other than `TEST_EMAIL_TO`, so a DRIVER plan still cannot mail an address taken from the call. Swap the provider by writing another `Mailer` and returning it from `createMailer`.
+
+`send_summary` is the exception. It uses `createCallerMailer` and `sendCallerNote`, and the only address it will send to is the email already stored on the caller row. A different address in the tool arguments is ignored.
 
 ## Deploy
 
@@ -66,15 +119,18 @@ pnpm install
 pnpm --filter @two-hats/call exec wrangler deploy
 ```
 
-The command prints the workers.dev host. The voice endpoint is:
+The command prints the workers.dev host. The two voice endpoints are:
 
 ```text
 https://<that-host>/voice
+https://<that-host>/agent
 ```
 
-Set the secrets above before the first real call, or set them and deploy again. `wrangler secret put` publishes a new version on its own.
+The Durable Object binding `CALL_SESSION` is in `wrangler.jsonc`. The first deploy that includes it creates the `v1-call-session` migration. Set the secrets above before the first real call, or set them and deploy again. `wrangler secret put` publishes a new version on its own.
 
-## Point the Twilio number at it
+## Point the Twilio number at /voice
+
+Leave the number here if you want the one-turn DRIVER call, or to roll back from `/agent`.
 
 1. Open the Twilio console, then Phone Numbers, then Manage, then Active numbers, and choose the Two Hats number.
 2. Under Voice configuration, find "A call comes in".
@@ -83,7 +139,21 @@ Set the secrets above before the first real call, or set them and deploy again. 
 
 Twilio signs that exact URL. The Gather callback is the same path with `?step=heard`, and the Worker checks the signature on that request too. Leave the URL as the public workers.dev URL the deploy printed. A proxy that rewrites the host or the path will fail the signature check, which is what we want.
 
-Local `pnpm --filter @two-hats/call dev` answers on your machine only. Twilio cannot reach it unless you put a tunnel in front of it. The number should point at the deployed `/voice` URL.
+Local `pnpm --filter @two-hats/call dev` answers on your machine only. Twilio cannot reach it unless you put a tunnel in front of it.
+
+## Point a number at /agent
+
+ConversationRelay will not connect until the account has accepted Twilio's AI terms. In the Twilio Console, open the ConversationRelay onboarding guide and accept the Predictive and Generative AI/ML Features Addendum. That agreement covers ConversationRelay. This repo does not change any Twilio setting for you.
+
+1. Deploy the Worker and copy the host it prints.
+2. Open Twilio Console, then Phone Numbers, then Manage, then Active numbers, and choose the number that should reach the assistant. Use a different number if the current one should stay on `/voice`.
+3. Under Voice configuration, find "A call comes in".
+4. Choose Webhook, HTTP POST, and paste `https://<that-host>/agent`.
+5. Save.
+
+Twilio signs `POST /agent` and the gather callback `POST /agent?step=menu`. It also signs the WebSocket handshake to `wss://<that-host>/relay/<CallSid>`. The Worker checks all three. Press 1 on the menu is a redirect to `/voice` on the same host, so that path has to stay deployed.
+
+To roll back, set "A call comes in" back to `https://<that-host>/voice` and save. `/voice` itself does not need a code change.
 
 ## Tests
 
@@ -92,4 +162,4 @@ pnpm test:call
 pnpm --filter @two-hats/call typecheck
 ```
 
-The tests cover signature validation, the TwiML the caller hears, the DRIVER prompt, the ESV passage lookup, and the rule that mail goes only to `TEST_EMAIL_TO`.
+The tests cover signature validation, the TwiML the caller hears, the DRIVER prompt, the ESV passage lookup, the rule that a DRIVER plan goes only to `TEST_EMAIL_TO`, the `/agent` menu, the tool gates, and the streamed reply.
