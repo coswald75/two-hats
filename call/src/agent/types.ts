@@ -47,9 +47,10 @@ export interface CallRecordInput {
 export interface PastoralData {
   configured(): boolean;
   findCaller(phone: string): Promise<CallerRecord | null>;
-  hasPeople(): Promise<boolean>;
-  lookupPerson(name: string): Promise<PersonBrief | null>;
-  prayerNeeds(): Promise<PrayerNeed[]>;
+  /** Every people read is scoped to the caller's church. The agent key bypasses row-level security. */
+  hasPeople(churchId: string | null): Promise<boolean>;
+  lookupPerson(name: string, churchId: string | null): Promise<PersonBrief | null>;
+  prayerNeeds(churchId: string | null): Promise<PrayerNeed[]>;
   searchTeaching(query: string): Promise<TeachingHit[]>;
   recordCall(record: CallRecordInput): Promise<void>;
 }

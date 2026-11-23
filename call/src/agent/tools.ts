@@ -81,6 +81,12 @@ function points(person: PersonBrief): string {
   return spokenText(lines.join(" "));
 }
 
+function hasNotes(person: PersonBrief): boolean {
+  return Boolean(
+    person.teams.length || person.family || person.kids || person.birthday || person.anniversary || person.lastContact || person.nextFollowUp || person.prayerNeed,
+  );
+}
+
 function formatHit(hit: { kind: string; title: string; author: string | null; date: string | null; excerpt: string }): string {
   const who = hit.author ? `${hit.author}, ` : "";
   const when = hit.date ? ` (${hit.date})` : "";
@@ -116,14 +122,15 @@ async function searchTeaching(query: string, ctx: ToolContext): Promise<string> 
 }
 
 async function lookup(name: string, ctx: ToolContext, prep: boolean): Promise<string> {
-  const person = await ctx.data.lookupPerson(name);
-  if (!person) return "No one by that name is on file. Say so. Do not guess a family.";
+  const person = await ctx.data.lookupPerson(name, ctx.caller.churchId);
+  if (!person) return "Say: I don't have notes on that person yet. Do not guess a family or any other detail.";
   const body = points(person);
+  if (!hasNotes(person)) return `${body} Say: I don't have notes on him yet beyond his name. Do not guess a family or any other detail.`;
   return prep ? `Give him two or three of these points, not the whole list, unless he asks for more. ${body}` : body;
 }
 
 async function prayer(ctx: ToolContext): Promise<string> {
-  const needs = await ctx.data.prayerNeeds();
+  const needs = await ctx.data.prayerNeeds(ctx.caller.churchId);
   if (!needs.length) return "No prayer needs are on file. Say so.";
   return needs
     .slice(0, 5)
