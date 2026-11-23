@@ -3,7 +3,9 @@
 import type { Env } from "../env.ts";
 import { ANNOUNCEMENT_MAX, createChurchInfo, type ChurchInfo } from "./church.ts";
 import { logEvent } from "./log.ts";
-import { clearAnnouncementCache, greetingCopy } from "./route.ts";
+import { clearAnnouncementCache } from "./route.ts";
+
+const previewLine = (spoken: string) => (spoken ? `When a caller asks what is coming up: ${spoken}` : "No upcoming events are on file.");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BODY = 8 * 1024;
@@ -41,7 +43,7 @@ export async function handleAnnouncement(request: Request, env: Env, church: Chu
       body: current.body,
       source: current.source,
       spoken: current.spoken,
-      preview: greetingCopy("Chris", current.spoken),
+      preview: previewLine(current.spoken),
       updated_at: current.updatedAt,
       updated_by: current.updatedBy,
       max: ANNOUNCEMENT_MAX,
@@ -65,7 +67,7 @@ export async function handleAnnouncement(request: Request, env: Env, church: Chu
     clearAnnouncementCache();
     logEvent("announcement_updated", { cleared: !body?.trim() });
     const current = await church.announcement(churchId);
-    return json({ church_id: churchId, body: current.body, source: current.source, spoken: current.spoken, preview: greetingCopy("Chris", current.spoken) });
+    return json({ church_id: churchId, body: current.body, source: current.source, spoken: current.spoken, preview: previewLine(current.spoken) });
   }
   return json({ error: "method" }, 405);
 }

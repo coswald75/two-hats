@@ -4,6 +4,7 @@ import { expandVerses } from "../esv.ts";
 import { createCallerMailer, createMailer, sendCallerNote, sendPlan, type Mailer } from "../mail.ts";
 import { createChurchInfo, speakDay, type ChurchInfo } from "./church.ts";
 import { logEvent } from "./log.ts";
+import { parseReportRequest, reportRecipient, writeAndSendReport } from "./report.ts";
 import { spokenText } from "./speak.ts";
 import type { CallerRecord, PastoralData, PersonBrief, ToolName } from "./types.ts";
 import { isToolName, TOOL_ACCESS } from "./types.ts";
@@ -47,7 +48,7 @@ export const AGENT_TOOL_SCHEMAS: ToolSchema[] = [
   },
   {
     name: "contact_info",
-    description: "Phone, email, and address on file for one person in this church. Read a phone number digit by digit. Read an address only if he asks for it.",
+    description: "Phone, email, address, and birthday on file for one person in this church. Read a phone number digit by digit. Read an address only if he asks for it.",
     input_schema: { type: "object", properties: { name: { type: "string", description: "The person." } }, required: ["name"] },
   },
   {
@@ -76,11 +77,30 @@ export const AGENT_TOOL_SCHEMAS: ToolSchema[] = [
     input_schema: { type: "object", properties: { situation: { type: "string", description: "Who he is meeting and what it is about." } }, required: ["situation"] },
   },
   {
+    name: "email_report",
+    description:
+      "Email the caller a written report instead of answering at length: study or teaching questions, sermon questions, meeting prep or notes on a person, a DRIVER plan, or anything that needs more than two sentences. It is written after you call this. Then say in one line that the report on that topic is on its way.",
+    input_schema: {
+      type: "object",
+      properties: {
+        topic: { type: "string", description: "A short topic, like 'forgiveness in Matthew 18' or 'meeting with Dave Smith'." },
+        kind: { type: "string", description: "One of: study, meeting_prep, driver_plan, summary. Default study." },
+        person: { type: "string", description: "Full name of the person, for meeting prep. Optional." },
+        details: { type: "string", description: "What he said that matters for the report, in his words. Optional." },
+      },
+      required: ["topic"],
+    },
+  },
+  {
     name: "send_summary",
     description: "Email a short recap of this call to the address already on file. You cannot choose the address. Do not include a transcript.",
     input_schema: { type: "object", properties: { summary: { type: "string", description: "A short recap in plain sentences. No transcript." } }, required: ["summary"] },
   },
 ];
+
+/** The live phone line keeps to quick lookups. Everything bigger becomes an emailed report. */
+export const VOICE_TOOL_NAMES: ToolName[] = ["church_schedule", "church_info", "contact_info", "upcoming_dates", "email_report"];
+export const VOICE_TOOL_SCHEMAS: ToolSchema[] = AGENT_TOOL_SCHEMAS.filter((tool) => VOICE_TOOL_NAMES.includes(tool.name));
 
 export interface ToolContext {
   env: Env;
@@ -92,6 +112,8 @@ export interface ToolContext {
   mailer?: Mailer;
   callerMailer?: Mailer;
   church?: ChurchInfo;
+  /** Keeps slow work (writing a report) running after the tool returns. Without it the work is awaited. */
+  defer?: (work: Promise<unknown>) => void;
 }
 
 export function gateTool(name: ToolName, caller: CallerRecord, pinOk: boolean): string | null {
@@ -149,7 +171,14 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
     if (name === "lookup_person") return await lookup(String(input.name ?? ""), ctx, false);
     if (name === "meeting_prep") return await lookup(String(input.name ?? ""), ctx, true);
     if (name === "team_prayer_needs") return await prayer(ctx);
-    if (name === "driver_plan") return await driverPlan(String(input.situation ?? ""), ctx, fetchImpl);
+    if (name === "email_report") return await emailReport(input, ctx, fetchImpl);
+    if (name === "driver_plan") {
+      // A real church's caller gets his plan at his own address, written after the call moves on.
+      if (ctx.caller.email && reportRecipient(ctx.env, ctx.caller) === ctx.caller.email) {
+        return await emailReport({ topic: String(input.situation ?? "").slice(0, 300), kind: "driver_plan", details: input.situation }, ctx, fetchImpl);
+      }
+      return await driverPlan(String(input.situation ?? ""), ctx, fetchImpl);
+    }
     return await summary(String(input.summary ?? ""), ctx, fetchImpl);
   } catch {
     logEvent("agent_tool_failed", { tool: name });
@@ -177,6 +206,19 @@ async function lookup(name: string, ctx: ToolContext, prep: boolean): Promise<st
   return prep ? `Give him two or three of these points, not the whole list, unless he asks for more. ${body}` : body;
 }
 
+async function emailReport(input: Record<string, unknown>, ctx: ToolContext, fetchImpl: typeof fetch): Promise<string> {
+  const request = parseReportRequest(input);
+  if (!request) return "Ask in a few words what the report should be about, then call email_report again.";
+  if (!reportRecipient(ctx.env, ctx.caller)) return "There is no email on file for this caller. Say you can't email a report to this number yet. Do not invent an address.";
+  const work = writeAndSendReport(request, { env: ctx.env, caller: ctx.caller, pinOk: ctx.pinOk, data: ctx.data, fetchImpl, complete: ctx.complete, mailer: ctx.callerMailer });
+  if (ctx.defer) {
+    ctx.defer(work);
+    return `Report queued on: ${request.topic}. Say in one short line that you'll email him a report on that, then ask if there's anything quick you can look up. Do not answer the question itself, and do not read the address.`;
+  }
+  const sent = await work;
+  return sent ? `The report on ${request.topic} was emailed to the address on file. Say so in one line.` : "The report could not be sent. Say so, and suggest trying again later.";
+}
+
 async function contact(name: string, ctx: ToolContext): Promise<string> {
   const person = await ctx.data.lookupPerson(name, ctx.caller.churchId);
   if (!person) return "Say: I don't have that person on file. Do not guess a number or address.";
@@ -188,6 +230,7 @@ async function contact(name: string, ctx: ToolContext): Promise<string> {
   if (person.homePhone && person.homePhone !== person.phone) lines.push(`Home phone: ${person.homePhone}.`);
   if (person.email) lines.push(`Email: ${person.email}.`);
   if (person.address) lines.push(`Address: ${person.address}.`);
+  if (person.birthday) lines.push(person.birthday.endsWith(".") ? person.birthday : `Birthday: ${person.birthday}.`);
   if (lines.length === 1) return `${lines[0]} Say: I don't have a phone, email, or address on file for them.`;
   return `Contact on file. Read a phone number digit by digit. ${spokenText(lines.join(" "))}`;
 }

@@ -53,8 +53,8 @@ describe("caller greeting", () => {
     const data = { findCaller: async () => knownCaller("Dov") };
     const response = await handleAgent(formRequest("https://call.example/agent", { CallSid: "CA12345678", From: "+15555550123" }), { TWILIO_AUTH_TOKEN: TOKEN }, { data, church });
     const xml = await response.text();
-    assert.match(xml, /welcomeGreeting="Hey Dov\. Coming up: a test event on Sunday, December 6\. Press 1 if you need something emailed to you, or stay on the line to talk in real time\."/);
-    assert.deepEqual(church.calls, [CHURCH]);
+    assert.match(xml, /welcomeGreeting="Hey Dov\. Want to hear what(&apos;|')s coming up, look up a number or address, or get a report emailed\? Press 1 for a report, or just ask\."/);
+    assert.deepEqual(church.calls, [], "the schedule is offered, not read in the greeting");
     assert.doesNotMatch(xml, /\u2014/);
   });
 
@@ -62,8 +62,8 @@ describe("caller greeting", () => {
     clearAnnouncementCache();
     const church = stubChurch("Sunday worship is at 10 AM.");
     const greeting = await buildGreeting({}, "+15555550999", { data: { findCaller: async () => null }, church });
-    assert.equal(greeting, "Welcome to Two Hats. Sunday worship is at 10 AM. Press 1 if you need something emailed to you, or stay on the line to talk in real time.");
-    assert.deepEqual(church.calls, [null]);
+    assert.equal(greeting, "Welcome to Two Hats. Want to hear what's coming up at Providence? Just ask.");
+    assert.deepEqual(church.calls, []);
     assert.doesNotMatch(greeting, /PIN/);
   });
 
@@ -155,7 +155,7 @@ describe("/announcement endpoint", () => {
     const ok = await put({ church_id: CHURCH, body: "Advent starts Sunday.", updated_by: "Chris" });
     assert.equal(ok.status, 200);
     assert.deepEqual(writes, [{ churchId: CHURCH, body: "Advent starts Sunday.", by: "Chris" }]);
-    assert.match((await ok.json()).preview, /^Hey Chris\./);
+    assert.match((await ok.json()).preview, /^When a caller asks what is coming up: /);
   });
 });
 
@@ -194,5 +194,64 @@ describe("ProvBot parity and CRM tools", () => {
     const dates = await info.upcomingDates(CHURCH, 14);
     assert.deepEqual(dates.map((item) => [item.kind, item.date]), [["anniversary", "2026-12-30"], ["birthday", "2027-01-02"]]);
     assert.ok(urls.filter((u) => u.includes("twohats") || u.includes("/people?") || u.includes("/households?")).every((u) => u.includes(`church_id=eq.${CHURCH}`)));
+  });
+});
+
+describe("short live line, emailed reports", async () => {
+  const { reportRecipient, writeAndSendReport } = await import("../call/src/agent/report.ts");
+  const { VOICE_TOOL_NAMES, VOICE_TOOL_SCHEMAS } = await import("../call/src/agent/tools.ts");
+  const DEMO = "00000000-0000-4000-8000-000000000001";
+
+  test("the phone line only offers quick lookups and the report tool", () => {
+    assert.deepEqual([...VOICE_TOOL_NAMES].sort(), ["church_info", "church_schedule", "contact_info", "email_report", "upcoming_dates"]);
+    assert.equal(VOICE_TOOL_SCHEMAS.length, 5);
+  });
+
+  test("reports go to a real church caller's own address, the sample church to the test address, strangers nowhere", () => {
+    const env = { TEST_EMAIL_TO: "plans@example.com" };
+    assert.equal(reportRecipient(env, { ...knownCaller(), email: "pastor@example.org" }), "pastor@example.org");
+    assert.equal(reportRecipient(env, { ...knownCaller(), churchId: DEMO, email: "fake@example.org" }), "plans@example.com");
+    assert.equal(reportRecipient(env, { ...knownCaller(), email: null }), "plans@example.com");
+    assert.equal(reportRecipient(env, unknownCaller()), null);
+  });
+
+  test("email_report answers right away and writes the report in the background, to the caller's address", async () => {
+    const sent = [];
+    const deferred = [];
+    const caller = { ...knownCaller(), email: "pastor@example.org" };
+    const data = { searchTeaching: async () => [{ kind: "sermon", title: "On Forgiveness", author: "A Preacher", date: null, excerpt: "Forgive as you were forgiven." }], lookupPerson: async () => null };
+    const out = await runTool("email_report", { topic: "forgiveness", kind: "study" }, {
+      env: { TEST_EMAIL_TO: "plans@example.com" },
+      caller,
+      pinOk: true,
+      data,
+      complete: async (prompt) => { assert.match(prompt.user, /On Forgiveness/); return "Forgiveness\n\nVerses\nMatthew 18:21-22"; },
+      callerMailer: { send: async (message) => { sent.push(message); return { id: "1" }; } },
+      defer: (work) => deferred.push(work),
+    });
+    assert.match(out, /Report queued on: forgiveness/);
+    assert.equal(deferred.length, 1);
+    await Promise.all(deferred);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, "pastor@example.org");
+    assert.match(sent[0].subject, /Two Hats report: forgiveness/);
+    assert.doesNotMatch(sent[0].text, /\u2014|Sovereign Grace/);
+  });
+
+  test("a stranger cannot get a report, and a failed send is reported without throwing", async () => {
+    assert.match(await runTool("email_report", { topic: "x" }, { env: {}, caller: unknownCaller(), pinOk: false, data: {} }), /not on the team list/);
+    const ok = await writeAndSendReport({ kind: "study", topic: "x", person: null, details: null }, {
+      env: {}, caller: { ...knownCaller(), email: "pastor@example.org" }, pinOk: true, data: { searchTeaching: async () => [] }, fetchImpl: fetch,
+      complete: async () => { throw new Error("boom"); }, mailer: { send: async () => ({ id: "1" }) },
+    });
+    assert.equal(ok, false);
+  });
+
+  test("the voice prompt keeps answers to two sentences and sends study questions to email", async () => {
+    const { agentSystemPrompt } = await import("../call/src/agent/prompt.ts");
+    const prompt = agentSystemPrompt(knownCaller(), true);
+    assert.match(prompt, /one or two short sentences/);
+    assert.match(prompt, /email_report/);
+    assert.doesNotMatch(prompt, /\u2014/);
   });
 });

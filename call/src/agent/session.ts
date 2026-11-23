@@ -91,7 +91,7 @@ export class CallSession implements DurableObject {
     return new Conversation({
       data,
       stream: (system, messages, onText, signal) => streamAgentTurn(this.env, system, messages, { onText, signal }),
-      runTool: (name, input, caller, pinOk) => runTool(name, input, { env: this.env, caller, pinOk, data }),
+      runTool: (name, input, caller, pinOk) => runTool(name, input, { env: this.env, caller, pinOk, data, defer: (work) => this.ctx.waitUntil(work) }),
     });
   }
 

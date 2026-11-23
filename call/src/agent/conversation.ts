@@ -11,9 +11,6 @@ export interface Outbound {
   end?(handoffData: string): void;
 }
 
-/** Same as REPORT_HANDOFF in route.ts. */
-const REPORT_HANDOFF = JSON.stringify({ next: "report" });
-
 export interface RelayInbound {
   type?: string;
   from?: string;
@@ -143,10 +140,17 @@ export class Conversation {
   }
 
   private async digit(digit: string, outbound: Outbound): Promise<void> {
-    // The menu: 1 before the conversation starts (and outside PIN entry) means the emailed report.
-    if (digit === "1" && !this.messages.length && !this.digits && outbound.end) {
-      logEvent("agent_report_key");
-      outbound.end(REPORT_HANDOFF);
+    // The menu: 1 before the conversation starts (and outside PIN entry) means an emailed report.
+    // The relay stays up and asks for the topic; email_report does the rest.
+    if (digit === "1" && !this.messages.length && !this.digits) {
+      logEvent("agent_report_key", { known: this.caller.known });
+      if (!this.caller.known) {
+        this.say(outbound, "Reports are for the pastors on the team list. You can ask what's coming up at Providence.");
+        return;
+      }
+      const ask = "Sure. What should the report be about?";
+      this.messages.push({ role: "user", content: "(I pressed 1 for an emailed report.)" }, { role: "assistant", content: ask });
+      this.say(outbound, ask);
       return;
     }
     if (!this.caller.pinHash || this.pinOk || this.pinAttempts >= 5) return;

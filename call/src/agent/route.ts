@@ -1,7 +1,7 @@
 // Twilio voice webhook for the live assistant. /voice stays the one-turn DRIVER path.
 import type { Env } from "../env.ts";
 import { escapeXml, say, twilioSignatureValid, twimlDocument, twimlResponse } from "../twilio.ts";
-import { createChurchInfo, type ChurchInfo } from "./church.ts";
+import type { ChurchInfo } from "./church.ts";
 import { createPastoralData } from "./data.ts";
 import { logEvent } from "./log.ts";
 import type { CallerRecord, PastoralData } from "./types.ts";
@@ -10,15 +10,19 @@ const MAX_BODY = 64 * 1024;
 const MAX_OPENING = 500;
 const CALL_SID = /^CA[A-Za-z0-9]{8,34}$/;
 
-export const MENU_COPY = "Press 1 if you need something emailed to you, or stay on the line to talk in real time.";
+export const MENU_COPY = "Press 1 for a report, or just ask.";
 const GREETING_BUDGET_MS = 2_500;
 const ANNOUNCEMENT_CACHE_MS = 60_000;
 const announcementCache = new Map<string, { text: string; at: number }>();
 
-/** Exactly what the caller hears before the menu. */
-export function greetingCopy(firstName: string | null, announcement: string): string {
-  const hello = firstName ? `Hey ${firstName}.` : "Welcome to Two Hats.";
-  return [hello, announcement.trim(), MENU_COPY].filter(Boolean).join(" ");
+/**
+ * Exactly what the caller hears first. The schedule is offered, not read: he asks for it and the
+ * agent reads the call announcement (church_schedule). Unknown callers can't get reports.
+ */
+export function greetingCopy(firstName: string | null, known = Boolean(firstName)): string {
+  if (!known) return "Welcome to Two Hats. Want to hear what's coming up at Providence? Just ask.";
+  const hello = firstName ? `Hey ${firstName}.` : "Hey there.";
+  return `${hello} Want to hear what's coming up, look up a number or address, or get a report emailed? ${MENU_COPY}`;
 }
 
 function withBudget<T>(work: Promise<T>, fallback: T, ms: number, step: string): Promise<T> {
@@ -36,15 +40,6 @@ function withBudget<T>(work: Promise<T>, fallback: T, ms: number, step: string):
   ]);
 }
 
-async function cachedAnnouncement(church: ChurchInfo, churchId: string | null): Promise<string> {
-  const key = churchId ?? "public";
-  const hit = announcementCache.get(key);
-  if (hit && Date.now() - hit.at < ANNOUNCEMENT_CACHE_MS) return hit.text;
-  const text = (await church.announcement(churchId)).spoken;
-  announcementCache.set(key, { text, at: Date.now() });
-  return text;
-}
-
 export function clearAnnouncementCache(): void {
   announcementCache.clear();
 }
@@ -58,16 +53,12 @@ export interface GreetingDeps {
 /** Caller by number, then that church's announcement. Any failure or slow read falls back to a plain welcome. */
 export async function buildGreeting(env: Env, from: string, deps: GreetingDeps = {}): Promise<string> {
   const data = deps.data ?? createPastoralData(env);
-  const church = deps.church ?? createChurchInfo(env);
   const budget = deps.budgetMs ?? GREETING_BUDGET_MS;
-  const started = Date.now();
   const caller: CallerRecord | null = from ? await withBudget(data.findCaller(from), null, budget, "caller") : null;
   const known = Boolean(caller?.known);
   const firstName = known && caller?.firstName && caller.firstName !== "pastor" ? caller.firstName : null;
-  const remaining = Math.max(budget - (Date.now() - started), 300);
-  const announcement = church.configured() ? await withBudget(cachedAnnouncement(church, known ? caller!.churchId : null), "", remaining, "announcement") : "";
-  logEvent("agent_greeting", { known, announcement: announcement.length > 0 });
-  return greetingCopy(firstName, announcement);
+  logEvent("agent_greeting", { known });
+  return greetingCopy(firstName, known);
 }
 
 const WELCOME = "I'm here. What's your question?";
@@ -190,7 +181,7 @@ export function relayMenuTwiml(requestUrl: string, callSid: string, greeting: st
   );
 }
 
-export function menuTwiml(requestUrl: string, callSid: string, greeting: string = greetingCopy(null, ""), voice: VoiceConfig = DEFAULT_VOICE): string {
+export function menuTwiml(requestUrl: string, callSid: string, greeting: string = greetingCopy(null, false), voice: VoiceConfig = DEFAULT_VOICE): string {
   return twimlDocument(
     `<Gather input="dtmf speech" numDigits="1" action="${escapeXml(menuAction(requestUrl))}" method="POST" timeout="5" speechTimeout="auto" language="en-US">` +
       say(greeting) +
@@ -235,7 +226,7 @@ export async function handleAgent(request: Request, env: Env, deps: GreetingDeps
   }
   if (step !== "menu") {
     const relay = relayGreeting(env);
-    logEvent("agent_menu", { mode: relay ? "relay" : "gather", tts: voice.provider });
+    logEvent("agent_menu", { mode: relay ? "relay" : "gather", tts: voice.provider.toLowerCase() });
     const greeting = await buildGreeting(env, (form.get("From") ?? "").trim(), deps);
     return twimlResponse(relay ? relayMenuTwiml(request.url, callSid, greeting, voice) : menuTwiml(request.url, callSid, greeting, voice));
   }

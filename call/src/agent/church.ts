@@ -208,17 +208,12 @@ export class ChurchInfo {
     return plainText(rows.map((row) => `${row.title}: ${row.body}`).join("\n\n")).slice(0, 7_000);
   }
 
+  /** What's coming up, short enough to say in two sentences: the pastors' text, or the ProvBot schedule. */
   async schedule(churchId: string | null): Promise<string> {
-    const [announcement, events, services] = await Promise.all([
-      this.announcement(churchId).catch(() => null),
-      this.events(churchId).catch(() => [] as ScheduleItem[]),
-      this.isProvbot(churchId) ? this.serviceTimes().catch(() => null) : Promise.resolve(null),
-    ]);
-    const lines: string[] = [];
-    if (announcement?.source === "dashboard") lines.push(`The pastors' announcement: ${announcement.spoken}`);
-    if (events.length) lines.push(`Upcoming events: ${events.slice(0, 8).map((item) => `${item.title}, ${speakDay(item.date)}`).join("; ")}.`);
-    if (services) lines.push(services);
-    return lines.length ? spokenText(lines.join(" ")) : "No upcoming events are on file. Say so.";
+    const current = await this.announcement(churchId);
+    if (!current.spoken) return "No upcoming events are on file. Say so in one line.";
+    const label = current.source === "dashboard" ? "The pastors' announcement" : "Coming up, from the church schedule";
+    return `${label}. Say it in one or two sentences, at most three items: ${current.spoken}`;
   }
 
   private async serviceTimes(): Promise<string | null> {

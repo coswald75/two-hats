@@ -74,6 +74,7 @@ export type ToolName =
   | "upcoming_dates"
   | "team_prayer_needs"
   | "driver_plan"
+  | "email_report"
   | "send_summary";
 
 export type ToolAccess = "public" | "member" | "pin";
@@ -91,6 +92,7 @@ export const TOOL_ACCESS: Record<ToolName, ToolAccess> = {
   meeting_prep: "pin",
   team_prayer_needs: "pin",
   driver_plan: "member",
+  email_report: "member",
   send_summary: "pin",
 };
 

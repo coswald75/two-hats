@@ -49,7 +49,7 @@ describe("agent menu", () => {
     const xml = await response.text();
     assert.equal(response.headers.get("content-type"), "text/xml; charset=utf-8");
     assert.doesNotMatch(xml, /<Gather|<Say/);
-    assert.match(xml, /welcomeGreeting="[^"]*Press 1 if you need something emailed to you, or stay on the line to talk in real time\."/);
+    assert.match(xml, /welcomeGreeting="[^"]*(Press 1 for a report, or just ask|Just ask)\."/);
     assert.match(xml, /welcomeGreetingInterruptible="any"/);
     assert.match(xml, /ttsProvider="ElevenLabs" voice="nPczCjzI2devNBz1zQrb-v4_turbo" elevenlabsTextNormalization="on"/);
     assert.match(xml, /transcriptionProvider="Deepgram" speechModel="nova-3-general"/);
@@ -67,7 +67,7 @@ describe("agent menu", () => {
     const xml = await (await handleAgent(formRequest(url, { CallSid: "CA12345678", From: "+19135550101" }), env({ AGENT_GREETING_MODE: "gather", AGENT_TTS_PROVIDER: "Amazon", AGENT_VOICE: "Joanna-Neural" }))).text();
     assert.match(xml, /<Gather input="dtmf speech"/);
     assert.match(xml, /action="https:\/\/call\.example\/agent\?step=menu"/);
-    assert.match(xml, /Press 1 if you need something emailed to you/);
+    assert.match(xml, /Press 1 for a report, or just ask|Just ask/);
     assert.match(xml, /ttsProvider="Amazon" voice="Joanna-Neural"/);
     assert.doesNotMatch(xml, /elevenlabsTextNormalization/);
   });
@@ -80,18 +80,27 @@ describe("agent menu", () => {
     assert.match(ended, /<Hangup\/>/);
   });
 
-  test("pressing 1 before the conversation starts ends the relay with the report handoff, but not later", async () => {
+  test("pressing 1 before the conversation starts asks for the report topic, but not later, and strangers are told no", async () => {
     const make = () =>
       new Conversation({ data: sampleData(), stream: async (_s, _m, onText) => { onText("Sure."); return { text: "Sure.", toolCalls: [], stop: "end" }; }, runTool: async () => "" });
-    const ends = [];
-    const outbound = { text() {}, end: (data) => ends.push(data) };
-    const fresh = make();
-    await fresh.handle({ type: "dtmf", digit: "1" }, outbound, new AbortController().signal);
-    assert.deepEqual(ends, [JSON.stringify({ next: "report" })]);
+    const spoken = [];
+    const outbound = { text: (token) => spoken.push(token) };
+    const signal = new AbortController().signal;
+    const known = make();
+    known.caller = { ...unknownCaller(), known: true, firstName: "Chris", name: "Chris Test" };
+    await known.handle({ type: "dtmf", digit: "1" }, outbound, signal);
+    assert.match(spoken.join(""), /What should the report be about\?/);
+    assert.equal(known.messages.length, 2);
+    const stranger = make();
+    spoken.length = 0;
+    await stranger.handle({ type: "dtmf", digit: "1" }, outbound, signal);
+    assert.match(spoken.join(""), /Reports are for the pastors on the team list/);
     const talking = make();
-    await talking.handle({ type: "prompt", voicePrompt: "Hello there", last: true }, outbound, new AbortController().signal);
-    await talking.handle({ type: "dtmf", digit: "1" }, outbound, new AbortController().signal);
-    assert.equal(ends.length, 1);
+    talking.caller = known.caller;
+    await talking.handle({ type: "prompt", voicePrompt: "Hello there", last: true }, outbound, signal);
+    spoken.length = 0;
+    await talking.handle({ type: "dtmf", digit: "1" }, outbound, signal);
+    assert.doesNotMatch(spoken.join(""), /report be about/);
   });
 
   test("press 1 redirects to /voice, and speech connects without putting the words in the log", async () => {

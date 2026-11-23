@@ -175,3 +175,19 @@ export function createMailer(
   if (!env.AGENTMAIL_API_KEY || !env.AGENTMAIL_INBOX_ID) throw new Error("mail_not_configured");
   return new FixedAddressMailer(new AgentMailMailer(env.AGENTMAIL_API_KEY, env.AGENTMAIL_INBOX_ID, fetchImpl), allowed);
 }
+
+/** A report the caller asked for, to the address the server chose. The model never supplies `to`. */
+export async function sendReport(mailer: Mailer, to: string, report: { subject: string; callerName: string; body: string }): Promise<void> {
+  const address = to.trim();
+  if (!EMAIL.test(address)) throw new Error("report_email_missing");
+  const text = [
+    report.subject,
+    report.callerName ? `For: ${report.callerName}` : null,
+    "Preparation from Two Hats, not counseling. Take it to your local church and its elders.",
+    "",
+    sanitizePlan(report.body),
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n");
+  await mailer.send({ to: address, subject: report.subject.slice(0, 120), text });
+}
