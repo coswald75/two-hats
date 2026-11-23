@@ -27,6 +27,10 @@ export interface Env {
   VOYAGE_API_KEY?: string;
   /** Church id written on call_logs when the caller is not on the allowlist. */
   AGENT_CHURCH_ID?: string;
+  /** Twilio account SID. Used with TWILIO_AUTH_TOKEN to fetch MMS media and, once allowed, to send texts. */
+  TWILIO_ACCOUNT_SID?: string;
+  /** "true" only after the A2P 10DLC campaign is approved. Until then replies go by email or are only stored. */
+  SMS_REPLIES_ENABLED?: string;
   /** One Durable Object per call. Bound in wrangler.jsonc. */
   CALL_SESSION?: DurableObjectNamespace;
 }

@@ -11,7 +11,7 @@
     "dev:web": "pnpm --filter @two-hats/web dev",
     "typecheck": "pnpm --filter @two-hats/shared --filter @two-hats/mcp-server --filter @two-hats/web --filter @two-hats/call typecheck",
     "test": "pnpm test:rls && pnpm test:shared && pnpm test:board && pnpm test:supabase && pnpm test:web && pnpm test:call",
-    "test:call": "node --test tests/call.test.mjs tests/agent.test.mjs",
+    "test:call": "node --test tests/call.test.mjs tests/agent.test.mjs tests/sms.test.mjs",
     "test:rls": "node --test tests/rls.test.mjs",
     "test:shared": "node --test tests/shared.test.mjs",
     "test:web": "pnpm --filter @two-hats/web build && pnpm --filter @two-hats/mcp-server build:ui && node --test --test-timeout=300000 tests/web.test.mjs",

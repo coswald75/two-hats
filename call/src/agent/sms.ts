@@ -1,0 +1,554 @@
+// Inbound SMS and MMS for the Almost Analog agent. POST /sms is the number's messaging webhook.
+// Known callers: pictures are saved privately, read by the model, logged in twohats.inbox_items,
+// and the agent asks what to do with them. Unknown numbers: nothing personal is stored, teaching only.
+// Texted replies stay off until the A2P campaign is approved (SMS_REPLIES_ENABLED). Until then the
+// reply goes to the caller's email on file, or is only stored.
+import type { Env } from "../env.ts";
+import { createCallerMailer, sanitizePlan, type Mailer } from "../mail.ts";
+import { twilioSignatureValid } from "../twilio.ts";
+import { createPastoralData } from "./data.ts";
+import { agentModel } from "./llm.ts";
+import { logEvent } from "./log.ts";
+import { agentSystemPrompt } from "./prompt.ts";
+import { readForm } from "./route.ts";
+import { AGENT_TOOL_SCHEMAS, runTool } from "./tools.ts";
+import type { CallerRecord, PastoralData } from "./types.ts";
+import { unknownCaller } from "./types.ts";
+
+export const INBOX_BUCKET = "twohats-inbox";
+const ANTHROPIC_VERSION = "2026-10-21";
+const MAX_MEDIA = 5;
+const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+const PENDING_HOURS = 48;
+const READABLE = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"]);
+export const ASK = "What do you want me to do with this?";
+const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
+
+export interface WaitUntil {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+export interface SmsDeps {
+  fetchImpl?: typeof fetch;
+  data?: PastoralData;
+  mailer?: Mailer;
+  /** Test hook: the promise the background work runs on. */
+  onBackground?: (work: Promise<void>) => void;
+}
+
+export interface InboundMedia {
+  url: string;
+  contentType: string;
+}
+
+export interface InboundSms {
+  messageSid: string;
+  from: string;
+  to: string;
+  body: string;
+  media: InboundMedia[];
+}
+
+export interface Reading {
+  kind: string;
+  summary: string;
+  text: string;
+  vendor: string | null;
+  date: string | null;
+  amount: number | null;
+  currency: string | null;
+}
+
+/** The switch for texted replies. Flip SMS_REPLIES_ENABLED to "true" once the A2P campaign is approved. */
+export function smsRepliesEnabled(env: Pick<Env, "SMS_REPLIES_ENABLED">): boolean {
+  return (env.SMS_REPLIES_ENABLED ?? "").trim().toLowerCase() === "true";
+}
+
+export function parseInbound(form: URLSearchParams): InboundSms {
+  const count = Math.min(Math.max(Number.parseInt(form.get("NumMedia") ?? "0", 10) || 0, 0), MAX_MEDIA);
+  const media: InboundMedia[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const url = (form.get(`MediaUrl${i}`) ?? "").trim();
+    if (!/^https:\/\/api\.twilio\.com\//.test(url)) continue;
+    media.push({ url, contentType: (form.get(`MediaContentType${i}`) ?? "").trim().toLowerCase() });
+  }
+  return {
+    messageSid: (form.get("MessageSid") ?? form.get("SmsMessageSid") ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, 40),
+    from: (form.get("From") ?? "").trim(),
+    to: (form.get("To") ?? "").trim(),
+    body: (form.get("Body") ?? "").trim().slice(0, 1_600),
+    media,
+  };
+}
+
+export async function handleSms(request: Request, env: Env, ctx: WaitUntil, deps: SmsDeps = {}): Promise<Response> {
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  const form = await readForm(request);
+  if (form === "too_large") return new Response("Payload too large", { status: 413 });
+  const valid = await twilioSignatureValid(env.TWILIO_AUTH_TOKEN ?? "", request.url, form, request.headers.get("X-Twilio-Signature"));
+  if (!valid) {
+    logEvent("signature_rejected");
+    return new Response("Forbidden", { status: 403 });
+  }
+  const message = parseInbound(form);
+  logEvent("sms_in", { media: message.media.length, text: message.body.length > 0 });
+  const work = processSms(message, env, deps).catch(() => logEvent("sms_failed"));
+  ctx.waitUntil(work);
+  deps.onBackground?.(work);
+  return new Response(EMPTY_TWIML, { headers: { "content-type": "text/xml; charset=utf-8" } });
+}
+
+export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = {}): Promise<void> {
+  const fetchImpl = deps.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const data = deps.data ?? createPastoralData(env, fetchImpl);
+  let caller: CallerRecord | null = null;
+  try {
+    caller = message.from ? await data.findCaller(message.from) : null;
+  } catch {
+    caller = null;
+  }
+  if (!caller?.known || !caller.churchId) {
+    // Unknown number: store nothing, never read the picture. Teaching answers only, and only by text once allowed.
+    if (!message.body || !smsRepliesEnabled(env)) {
+      logEvent("sms_unknown_ignored", { media: message.media.length });
+      return;
+    }
+    const answer = await answerText(env, unknownCaller(), message.body, data, fetchImpl);
+    await sendSms(env, message.to, message.from, answer, fetchImpl);
+    logEvent("sms_reply", { channel: "sms", known: false });
+    return;
+  }
+  const store = new InboxStore(env, fetchImpl);
+  if (message.media.length) {
+    const summaries: string[] = [];
+    const ids: string[] = [];
+    for (const [index, item] of message.media.entries()) {
+      const saved = await saveMedia(env, store, caller, message, item, index, fetchImpl);
+      if (saved) {
+        ids.push(saved.id);
+        summaries.push(saved.line);
+      }
+    }
+    logEvent("sms_media_saved", { count: ids.length });
+    if (message.body && ids.length) {
+      const outcome = await handleInstruction(env, store, caller, ids, message.body, summaries, fetchImpl, deps.mailer);
+      await reply(env, caller, message, outcome, fetchImpl, deps.mailer);
+      return;
+    }
+    const intro = ids.length ? `Got it. ${summaries.join(" ")}` : "I got your message, but I could not open the picture.";
+    await reply(env, caller, message, ids.length ? `${intro} ${ASK}` : intro, fetchImpl, deps.mailer);
+    return;
+  }
+  if (!message.body) return;
+  const pending = await store.pending(caller);
+  if (pending.length) {
+    const outcome = await handleInstruction(
+      env,
+      store,
+      caller,
+      pending.map((row) => row.id),
+      message.body,
+      pending.map((row) => describeRow(row)),
+      fetchImpl,
+      deps.mailer,
+    );
+    await reply(env, caller, message, outcome, fetchImpl, deps.mailer);
+    return;
+  }
+  const answer = await answerText(env, caller, message.body, data, fetchImpl);
+  await store.insert({
+    church_id: caller.churchId,
+    person_id: caller.personId,
+    message_sid: message.messageSid || null,
+    item_type: "text",
+    body: message.body,
+    status: "answered",
+    handled_at: new Date().toISOString(),
+  });
+  await reply(env, caller, message, answer, fetchImpl, deps.mailer);
+}
+
+function describeRow(row: PendingRow): string {
+  const receipt = row.vendor || row.amount != null ? ` Receipt: ${[row.vendor, row.receipt_date, row.amount != null ? `$${row.amount}` : null].filter(Boolean).join(", ")}.` : "";
+  return `${row.summary ?? "A picture."}${receipt}`;
+}
+
+async function saveMedia(
+  env: Env,
+  store: InboxStore,
+  caller: CallerRecord,
+  message: InboundSms,
+  item: InboundMedia,
+  index: number,
+  fetchImpl: typeof fetch,
+): Promise<{ id: string; line: string } | null> {
+  const bytes = await fetchMedia(env, item.url, fetchImpl);
+  if (!bytes) return null;
+  const type = item.contentType || "application/octet-stream";
+  const ext = type.split("/")[1]?.replace(/[^a-z0-9]/g, "").slice(0, 8) || "bin";
+  const path = `${caller.churchId}/${caller.personId ?? "caller"}/${message.messageSid || crypto.randomUUID()}-${index}.${ext}`;
+  await store.upload(path, bytes, type);
+  let reading: Reading | null = null;
+  if (READABLE.has(type)) {
+    try {
+      reading = await readMedia(env, bytes, type, message.body, fetchImpl);
+    } catch {
+      logEvent("sms_vision_failed");
+      reading = null;
+    }
+  }
+  const id = await store.insert({
+    church_id: caller.churchId!,
+    person_id: caller.personId,
+    message_sid: message.messageSid || null,
+    item_type: "media",
+    body: message.body || null,
+    storage_path: path,
+    content_type: type,
+    kind: reading?.kind ?? null,
+    extracted_text: reading?.text?.slice(0, 20_000) ?? null,
+    summary: reading?.summary?.slice(0, 500) ?? null,
+    vendor: reading?.vendor ?? null,
+    receipt_date: reading?.date ?? null,
+    amount: reading?.amount ?? null,
+    currency: reading?.currency ?? null,
+    status: reading ? "awaiting_instruction" : "unreadable",
+  });
+  if (!reading) return { id, line: "I saved the file but could not read it." };
+  const receipt =
+    reading.kind === "receipt"
+      ? ` Receipt: ${[reading.vendor, reading.date, reading.amount != null ? `$${reading.amount.toFixed(2)}` : null].filter(Boolean).join(", ") || "no details found"}.`
+      : "";
+  return { id, line: `${reading.summary}${receipt}` };
+}
+
+/** Twilio media URLs are fetched with the account SID and auth token. Nothing is logged but the size. */
+export async function fetchMedia(env: Env, url: string, fetchImpl: typeof fetch): Promise<Uint8Array | null> {
+  const sid = env.TWILIO_ACCOUNT_SID?.trim() ?? "";
+  const token = env.TWILIO_AUTH_TOKEN ?? "";
+  if (!sid || !token) {
+    logEvent("sms_media_failed", { reason: "no_twilio_auth" });
+    return null;
+  }
+  let response: Response;
+  try {
+    response = await fetchImpl(url, { headers: { authorization: `Basic ${btoa(`${sid}:${token}`)}` }, signal: AbortSignal.timeout(15_000) });
+  } catch {
+    logEvent("sms_media_failed", { reason: "unreachable" });
+    return null;
+  }
+  if (!response.ok) {
+    logEvent("sms_media_failed", { reason: `http_${response.status}` });
+    return null;
+  }
+  const buffer = new Uint8Array(await response.arrayBuffer());
+  if (buffer.byteLength > MAX_MEDIA_BYTES) {
+    logEvent("sms_media_failed", { reason: "too_large" });
+    return null;
+  }
+  return buffer;
+}
+
+export function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+const READ_PROMPT = [
+  "A pastor texted this to his assistant. Read it carefully, including handwriting.",
+  "Return JSON only, no prose, with these keys:",
+  '{"kind": "receipt" | "handwritten_note" | "document" | "photo" | "other",',
+  ' "summary": "one plain sentence on what this is",',
+  ' "text": "all readable text, transcribed",',
+  ' "vendor": string or null, "date": "YYYY-MM-DD" or null, "amount": number or null (the total paid), "currency": "USD" or another code or null}',
+  "Fill vendor, date, and amount only for a receipt or invoice. Never guess a value you cannot read; use null. Do not use an em dash.",
+].join("\n");
+
+export function parseReading(raw: string): Reading | null {
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  let value: Record<string, unknown>;
+  try {
+    value = JSON.parse(match[0]) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const str = (key: string) => (typeof value[key] === "string" && (value[key] as string).trim() ? (value[key] as string).trim() : null);
+  const date = str("date");
+  const amount = typeof value.amount === "number" && Number.isFinite(value.amount) ? Math.round(value.amount * 100) / 100 : null;
+  const kinds = ["receipt", "handwritten_note", "document", "photo", "other"];
+  return {
+    kind: kinds.includes(str("kind") ?? "") ? (str("kind") as string) : "other",
+    summary: (str("summary") ?? "A picture.").replace(/\u2014/g, ", "),
+    text: str("text") ?? "",
+    vendor: str("vendor"),
+    date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null,
+    amount,
+    currency: str("currency"),
+  };
+}
+
+async function anthropic(env: Env, body: Record<string, unknown>, fetchImpl: typeof fetch): Promise<{ content?: Array<Record<string, unknown>>; stop_reason?: string }> {
+  const key = env.ANTHROPIC_API_KEY ?? "";
+  if (!key) throw new Error("anthropic_not_configured");
+  const response = await fetchImpl("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json" },
+    body: JSON.stringify({ model: agentModel(env, "anthropic"), output_config: { effort: "low" }, ...body }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (!response.ok) throw new Error(`anthropic_http_${response.status}`);
+  return (await response.json()) as { content?: Array<Record<string, unknown>>; stop_reason?: string };
+}
+
+function textOf(content: Array<Record<string, unknown>> | undefined): string {
+  return (content ?? [])
+    .filter((part) => part.type === "text" && typeof part.text === "string")
+    .map((part) => part.text as string)
+    .join("")
+    .trim();
+}
+
+export async function readMedia(env: Env, bytes: Uint8Array, type: string, caption: string, fetchImpl: typeof fetch): Promise<Reading | null> {
+  const source = { type: "base64", media_type: type, data: toBase64(bytes) };
+  const part = type === "application/pdf" ? { type: "document", source } : { type: "image", source };
+  const prompt = caption ? `${READ_PROMPT}\nHis text with it: ${caption.slice(0, 500)}` : READ_PROMPT;
+  const result = await anthropic(env, { max_tokens: 2_000, messages: [{ role: "user", content: [part, { type: "text", text: prompt }] }] }, fetchImpl);
+  return parseReading(textOf(result.content));
+}
+
+const INSTRUCTION_PROMPT = [
+  "A pastor texted pictures to his assistant and was asked what to do with them. Read his reply and choose one action.",
+  "Return JSON only: {\"action\": \"keep\" | \"email\" | \"add_note\" | \"other\", \"person\": string or null, \"note\": string or null, \"reply\": string}",
+  "keep: just save it (for example \"keep this\", \"save\", \"file it\").",
+  "email: email him a summary.",
+  "add_note: add it to a person's notes. person is the name he gave. note is a short factual note built from the picture.",
+  "other: anything else. reply says, in one or two plain sentences, that it is saved and what you understood.",
+  "reply is always one or two short plain sentences for him. Do not use an em dash. Never invent facts that are not in the summaries.",
+].join("\n");
+
+export interface Instruction {
+  action: "keep" | "email" | "add_note" | "other";
+  person: string | null;
+  note: string | null;
+  reply: string;
+}
+
+export function parseInstruction(raw: string): Instruction {
+  const fallback: Instruction = { action: "keep", person: null, note: null, reply: "Saved." };
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return fallback;
+  try {
+    const value = JSON.parse(match[0]) as Record<string, unknown>;
+    const action = ["keep", "email", "add_note", "other"].includes(String(value.action)) ? (value.action as Instruction["action"]) : "keep";
+    const str = (key: string) => (typeof value[key] === "string" && (value[key] as string).trim() ? (value[key] as string).trim() : null);
+    return { action, person: str("person"), note: str("note"), reply: (str("reply") ?? "Saved.").replace(/\u2014/g, ", ") };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function handleInstruction(
+  env: Env,
+  store: InboxStore,
+  caller: CallerRecord,
+  ids: string[],
+  text: string,
+  summaries: string[],
+  fetchImpl: typeof fetch,
+  mailer?: Mailer,
+): Promise<string> {
+  const keyword = /^\s*(keep( this| it)?|save( this| it)?|file( this| it)?|store( this| it)?)\s*[.!]?\s*$/i.test(text);
+  let decision: Instruction;
+  if (keyword) decision = { action: "keep", person: null, note: null, reply: "Saved." };
+  else {
+    try {
+      const result = await anthropic(
+        env,
+        { max_tokens: 400, system: INSTRUCTION_PROMPT, messages: [{ role: "user", content: `Pictures:\n${summaries.join("\n")}\n\nHis reply: ${text.slice(0, 1_000)}` }] },
+        fetchImpl,
+      );
+      decision = parseInstruction(textOf(result.content));
+    } catch {
+      decision = { action: "other", person: null, note: null, reply: "Saved. I could not work out the rest just now." };
+    }
+  }
+  const handled = new Date().toISOString();
+  if (decision.action === "email") {
+    if (!caller.email) {
+      await store.update(ids, { status: "kept", instruction: text, handled_at: handled });
+      return "Saved. There is no email on file for you, so I could not send it.";
+    }
+    const rows = await store.byIds(ids);
+    const body = rows
+      .map((row, i) => [`Item ${i + 1}: ${describeRow(row)}`, row.extracted_text ? `Text:\n${row.extracted_text}` : ""].filter(Boolean).join("\n"))
+      .join("\n\n");
+    const send = mailer ?? createCallerMailer(env, fetchImpl);
+    await send.send({ to: caller.email, subject: "Two Hats: what you texted in", text: sanitizePlan(body || summaries.join("\n")) });
+    await store.update(ids, { status: "emailed", instruction: text, handled_at: handled });
+    logEvent("sms_action", { action: "email" });
+    return "Emailed you a summary.";
+  }
+  if (decision.action === "add_note") {
+    const match = decision.person ? await store.findPerson(caller.churchId!, decision.person) : [];
+    if (match.length !== 1 || !caller.personId) {
+      logEvent("sms_action", { action: "add_note_unmatched", matches: match.length });
+      return match.length > 1
+        ? `More than one person matches ${decision.person}. Text back the full name and I will add it.`
+        : `I don't have notes on that person yet, so I could not add it. Text back the full name of someone on file.`;
+    }
+    await store.addNote(caller.churchId!, match[0]!, caller.personId, (decision.note ?? summaries.join(" ")).slice(0, 2_000));
+    await store.update(ids, { status: "noted", instruction: text, handled_at: handled });
+    logEvent("sms_action", { action: "add_note" });
+    return decision.reply || "Added to his notes.";
+  }
+  await store.update(ids, { status: "kept", instruction: text, handled_at: handled });
+  logEvent("sms_action", { action: decision.action });
+  return decision.action === "keep" ? "Saved." : decision.reply;
+}
+
+/** A text question, answered with the same tools as the phone. PIN-protected callers get teaching only by text. */
+export async function answerText(env: Env, caller: CallerRecord, question: string, data: PastoralData, fetchImpl: typeof fetch): Promise<string> {
+  const pinOk = caller.known && !caller.pinHash;
+  const system = `${agentSystemPrompt(caller, pinOk)}\n\nThis question came in by text message. Answer in plain text, at most four short sentences. A PIN cannot be keyed by text.`;
+  const messages: Array<{ role: "user" | "assistant"; content: unknown }> = [{ role: "user", content: question.slice(0, 1_500) }];
+  for (let round = 0; round < 4; round += 1) {
+    const result = await anthropic(env, { max_tokens: 800, system, tools: AGENT_TOOL_SCHEMAS, messages }, fetchImpl);
+    const uses = (result.content ?? []).filter((part) => part.type === "tool_use");
+    if (!uses.length || result.stop_reason !== "tool_use") return textOf(result.content) || "I could not find an answer to that.";
+    messages.push({ role: "assistant", content: result.content });
+    const results = [];
+    for (const use of uses) {
+      const output = await runTool(String(use.name), (use.input as Record<string, unknown>) ?? {}, { env, caller, pinOk, data, fetchImpl });
+      results.push({ type: "tool_result", tool_use_id: use.id, content: output });
+    }
+    messages.push({ role: "user", content: results });
+  }
+  return "I could not finish that one. Try asking a shorter question.";
+}
+
+/** Texts back when the campaign is approved, otherwise emails the caller, otherwise only stores. */
+export async function reply(env: Env, caller: CallerRecord, message: InboundSms, text: string, fetchImpl: typeof fetch, mailer?: Mailer): Promise<string> {
+  if (smsRepliesEnabled(env)) {
+    await sendSms(env, message.to, message.from, text, fetchImpl);
+    logEvent("sms_reply", { channel: "sms", known: true });
+    return "sms";
+  }
+  if (caller.email) {
+    const send = mailer ?? createCallerMailer(env, fetchImpl);
+    await send.send({
+      to: caller.email,
+      subject: "Two Hats: reply to your text",
+      text: sanitizePlan(`${text}\n\nReply by texting the Two Hats number. Texted replies from Two Hats turn on once carrier registration is approved.`),
+    });
+    logEvent("sms_reply", { channel: "email", known: true });
+    return "email";
+  }
+  logEvent("sms_reply", { channel: "stored", known: true });
+  return "stored";
+}
+
+export async function sendSms(env: Env, from: string, to: string, text: string, fetchImpl: typeof fetch): Promise<void> {
+  const sid = env.TWILIO_ACCOUNT_SID?.trim() ?? "";
+  const token = env.TWILIO_AUTH_TOKEN ?? "";
+  if (!sid || !token || !from || !to) throw new Error("sms_not_configured");
+  const params = new URLSearchParams({ From: from, To: to, Body: text.slice(0, 1_500) });
+  const response = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
+    method: "POST",
+    headers: { authorization: `Basic ${btoa(`${sid}:${token}`)}`, "content-type": "application/x-www-form-urlencoded" },
+    body: params.toString(),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`twilio_sms_http_${response.status}`);
+}
+
+interface PendingRow {
+  id: string;
+  summary: string | null;
+  vendor: string | null;
+  receipt_date: string | null;
+  amount: number | null;
+  extracted_text?: string | null;
+}
+
+/** PostgREST and Storage writes for the inbox. service_role only. */
+export class InboxStore {
+  env: Env;
+  fetchImpl: typeof fetch;
+  constructor(env: Env, fetchImpl: typeof fetch) {
+    this.env = env;
+    this.fetchImpl = fetchImpl;
+  }
+  private base(): string {
+    const origin = (this.env.SUPABASE_URL ?? "").trim().replace(/\/+$/, "");
+    if (!origin || !this.env.SUPABASE_AGENT_KEY) throw new Error("supabase_not_configured");
+    return origin;
+  }
+  private headers(extra: Record<string, string> = {}): Record<string, string> {
+    const key = this.env.SUPABASE_AGENT_KEY ?? "";
+    return { apikey: key, authorization: `Bearer ${key}`, "accept-profile": "twohats", "content-profile": "twohats", "content-type": "application/json", ...extra };
+  }
+  private async call(path: string, init: RequestInit): Promise<unknown> {
+    const response = await this.fetchImpl(`${this.base()}${path}`, { ...init, signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) throw new Error(`supabase_http_${response.status}`);
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  }
+  async upload(path: string, bytes: Uint8Array, type: string): Promise<void> {
+    const key = this.env.SUPABASE_AGENT_KEY ?? "";
+    const safe = path.split("/").map(encodeURIComponent).join("/");
+    const response = await this.fetchImpl(`${this.base()}/storage/v1/object/${INBOX_BUCKET}/${safe}`, {
+      method: "POST",
+      headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": type, "x-upsert": "true" },
+      body: bytes as unknown as BodyInit,
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw new Error(`storage_http_${response.status}`);
+  }
+  async insert(row: Record<string, unknown>): Promise<string> {
+    const rows = (await this.call("/rest/v1/inbox_items?select=id", {
+      method: "POST",
+      headers: this.headers({ prefer: "return=representation" }),
+      body: JSON.stringify(row),
+    })) as { id: string }[];
+    return rows[0]!.id;
+  }
+  async update(ids: string[], patch: Record<string, unknown>): Promise<void> {
+    if (!ids.length) return;
+    await this.call(`/rest/v1/inbox_items?id=in.(${ids.map(encodeURIComponent).join(",")})`, {
+      method: "PATCH",
+      headers: this.headers({ prefer: "return=minimal" }),
+      body: JSON.stringify(patch),
+    });
+  }
+  async pending(caller: CallerRecord): Promise<PendingRow[]> {
+    if (!caller.churchId || !caller.personId) return [];
+    const since = new Date(Date.now() - PENDING_HOURS * 3_600_000).toISOString();
+    return ((await this.call(
+      `/rest/v1/inbox_items?church_id=eq.${encodeURIComponent(caller.churchId)}&person_id=eq.${encodeURIComponent(caller.personId)}&status=eq.awaiting_instruction&created_at=gte.${encodeURIComponent(since)}&select=id,summary,vendor,receipt_date,amount&order=created_at.desc&limit=5`,
+      { headers: this.headers() },
+    )) ?? []) as PendingRow[];
+  }
+  async byIds(ids: string[]): Promise<PendingRow[]> {
+    if (!ids.length) return [];
+    return ((await this.call(`/rest/v1/inbox_items?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,summary,vendor,receipt_date,amount,extracted_text`, {
+      headers: this.headers(),
+    })) ?? []) as PendingRow[];
+  }
+  async findPerson(churchId: string, name: string): Promise<string[]> {
+    const words = name.split(/\s+/).map((w) => w.replace(/[^A-Za-z'-]/g, "")).filter((w) => w.length >= 2).slice(0, 2);
+    if (!words.length) return [];
+    const like = (column: string, word: string) => `${column}.ilike.*${encodeURIComponent(word)}*`;
+    const filter = words.length === 1 ? `or=(${like("first_name", words[0]!)},${like("last_name", words[0]!)})` : `and=(${like("first_name", words[0]!)},${like("last_name", words[1]!)})`;
+    const rows = ((await this.call(`/rest/v1/people?church_id=eq.${encodeURIComponent(churchId)}&${filter}&select=id&limit=3`, { headers: this.headers() })) ?? []) as { id: string }[];
+    return rows.map((row) => row.id);
+  }
+  async addNote(churchId: string, personId: string, authorId: string, body: string): Promise<void> {
+    await this.call("/rest/v1/pastoral_notes", {
+      method: "POST",
+      headers: this.headers({ prefer: "return=minimal" }),
+      body: JSON.stringify({ church_id: churchId, person_id: personId, author_id: authorId, body, visibility: "leaders" }),
+    });
+  }
+}

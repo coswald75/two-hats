@@ -12,7 +12,7 @@ export const MENU_COPY =
 
 const WELCOME = "I'm here. What's your question?";
 
-async function readForm(request: Request): Promise<URLSearchParams | "too_large"> {
+export async function readForm(request: Request): Promise<URLSearchParams | "too_large"> {
   const declared = request.headers.get("content-length");
   if (declared && Number.isFinite(Number(declared)) && Number(declared) > MAX_BODY) return "too_large";
   if (!request.body) return new URLSearchParams();
