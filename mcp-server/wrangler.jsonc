@@ -13,8 +13,8 @@
   "vars": {
     "PUBLIC_URL": "https://mcp.twohats.app",
     "ALLOWED_REDIRECT_ORIGINS": "https://claude.ai",
-    // Dev period, mock data only: "open" skips the passcode. Set to "passcode" to restore sign-in.
-    "AUTH_MODE": "open",
+    // Real sign-in. "open" (dev period, mock data only) skipped the passcode.
+    "AUTH_MODE": "passcode",
     "CALL_WORKER_URL": "https://two-hats-call.chris-386.workers.dev"
   },
   "services": [{ "binding": "CALL_WORKER", "service": "two-hats-call" }],

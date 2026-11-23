@@ -15,6 +15,7 @@ import {
   mockLeaderProps,
   mockManProps,
   normalizeEmail,
+  passcodeLeaderProps,
   passcodeMatches,
   recordFailure,
   sendEmailCode,
@@ -26,6 +27,7 @@ import {
 } from "@two-hats/shared/identity";
 import type { HouseholdEdit } from "@two-hats/shared/elder-prayer";
 import { DEMO_HOUSEHOLD, MAX_TOOL_USES_PER_MAN, SAMPLE_AUDIO_PATH, checkedInHousehold, householdView, manEpisodes, manNeeds, manPeople, manPrayerList, manStudy, type ManTool } from "@two-hats/shared/man";
+import { aaView, BotInputError, saveAa, saveWeb, webView } from "./bots";
 import { MockChurchStore as BaseMockStore } from "@two-hats/shared/mock-store";
 import { operations } from "@two-hats/shared/operations";
 import { applyPlannerAction, currentPlanner, plannerNow, plannerView, publishDue, type PlannerAction, type PlannerState, type PlannerStore } from "@two-hats/shared/planner";
@@ -187,7 +189,9 @@ async function signInWithPasscode(request: Request, env: Env) {
     throw new Refusal(401, PASSCODE_FAILED);
   }
   await clearFailures(env, email);
-  return signedIn(env, request, mockLeaderProps(email));
+  const props = await checkingLeader(() => passcodeLeaderProps(env, email));
+  if (!props) throw new Refusal(403, NOT_A_LEADER);
+  return signedIn(env, request, props);
 }
 
 async function requestCode(request: Request, env: Env) {
@@ -253,6 +257,16 @@ async function callLine<T>(run: () => Promise<T>) {
   }
 }
 
+async function botsCall<T>(run: () => Promise<T>) {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof BotInputError) throw new Refusal(400, error.message);
+    console.error("bots failed", error instanceof Error ? error.message.slice(0, 80) : "unknown");
+    throw new Refusal(502, "Couldn't reach the bot settings just now. Try again.");
+  }
+}
+
 const DRAFT_ROUTE = /^\/api\/drafts\/([^/]+)\/(approve|discard|edit|audience)$/;
 
 async function route(request: Request, env: Env) {
@@ -290,6 +304,21 @@ async function route(request: Request, env: Env) {
     if (!isPost) return json(await callLine(() => getCallAnnouncement(env, props)));
     const edit = await bodyOf(request, z.object({ body: z.string().max(CALL_ANNOUNCEMENT_MAX).nullable() }));
     return json(await callLine(() => setCallAnnouncement(env, props, edit.body, "dashboard")));
+  }
+
+  // Bots pages: settings for the signed-in leader's church only.
+  if (pathname === "/api/bots/aa" && (request.method === "GET" || isPost)) {
+    if (!isPost) return json(await botsCall(() => aaView(env, props)));
+    const change = await bodyOf(request, z.object({
+      settings: z.record(z.string(), z.unknown()).optional(),
+      elder: z.object({ person_id: z.uuid(), phone: z.string().max(40).optional(), email: z.string().max(320).optional() }).optional(),
+    }));
+    return json(await botsCall(() => saveAa(env, props, change)));
+  }
+  if (pathname === "/api/bots/web" && (request.method === "GET" || isPost)) {
+    if (!isPost) return json(await botsCall(() => webView(env, props)));
+    const change = await bodyOf(request, z.object({ resources: z.record(z.string().max(120), z.object({ enabled: z.boolean(), level: z.string().max(20) })) }));
+    return json(await botsCall(() => saveWeb(env, props, change.resources)));
   }
 
   if (pathname === "/api/planner" && (request.method === "GET" || isPost)) {

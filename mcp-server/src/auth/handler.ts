@@ -12,6 +12,7 @@ import {
   isLockedOut,
   leaderProps,
   mockLeaderProps,
+  passcodeLeaderProps,
   normalizeEmail,
   NOT_A_LEADER,
   passcodeMatches,
@@ -94,7 +95,9 @@ async function submitSignIn(request: Request, env: Env) {
       return retrySignIn(env, authRequest, headers, "That passcode didn't match. Check it and try again.", 401);
     }
     await clearFailures(env, email);
-    return finish(env, authRequest, mockLeaderProps(email), headers);
+    const props = await passcodeLeaderProps(env, email);
+    if (!props) return retrySignIn(env, authRequest, headers, NOT_A_LEADER, 403);
+    return finish(env, authRequest, props, headers);
   }
 
   try {

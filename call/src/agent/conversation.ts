@@ -1,3 +1,4 @@
+import { onTheLine } from "./route.ts";
 import { pinMatches } from "./pin.ts";
 import { agentSystemPrompt } from "./prompt.ts";
 import { spokenText, TokenBuffer } from "./speak.ts";
@@ -129,7 +130,7 @@ export class Conversation {
   private async setup(message: RelayInbound, outbound: Outbound, signal: AbortSignal): Promise<void> {
     const from = message.from?.trim() || "";
     if (from) this.phone = from;
-    const found = from ? await this.deps.data.findCaller(from) : null;
+    const found = from ? onTheLine(await this.deps.data.findCaller(from), "calls") : null;
     const next = found ?? unknownCaller();
     const samePerson = Boolean(next.personId && next.personId === this.caller.personId);
     this.caller = next;
@@ -142,7 +143,7 @@ export class Conversation {
   private async digit(digit: string, outbound: Outbound): Promise<void> {
     // The menu: 1 before the conversation starts (and outside PIN entry) means an emailed report.
     // The relay stays up and asks for the topic; email_report does the rest.
-    if (digit === "1" && !this.messages.length && !this.digits) {
+    if (digit === "1" && !this.messages.length && !this.digits && this.caller.line?.pressOne !== false) {
       logEvent("agent_report_key", { known: this.caller.known });
       if (!this.caller.known) {
         this.say(outbound, "Reports are for the pastors on the team list. You can ask what's coming up at Providence.");

@@ -1,22 +1,13 @@
 // Bots: the AA Bot (phone and text line) and the Web Bot (church website chat).
-// The board's sign-in is relaxed, so everything here is the sample church. Settings without a
-// backend are saved in this browser only and say so.
+// Everything here is for the signed-in leader's church. AA Bot settings are read by the phone line;
+// Web Bot permissions are saved per church but not enforced on the website chat yet.
 import type { BoardData } from "@two-hats/shared/types";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { CallLine } from "../CallLine";
-import {
-  AA_NUMBER,
-  AA_STORAGE_KEY,
-  GREETINGS,
-  LIVE_TOPICS,
-  REPORT_TOPICS,
-  restoreAa,
-  sampleElders,
-  type AaSettings,
-  type ElderSetting,
-  type GreetingStyle,
-} from "./aa-settings";
-import { currentLabel, defaults, LEVEL_LABEL, LEVELS, matches, restore, STORAGE_KEY, type Level, type PermissionState } from "./permissions";
+import type { AaBotView, AaSettings, ElderRow, GreetingStyle } from "@two-hats/shared/bot-settings";
+import { api } from "../api";
+import { AA_NUMBER, GREETINGS, LIVE_TOPICS, REPORT_TOPICS, sampleElders, showPhone } from "./aa-settings";
+import { currentLabel, defaults, LEVEL_LABEL, LEVELS, matches, type Level, type PermissionState } from "./permissions";
 import { PROVBOT_INVENTORY as INV } from "./provbot-inventory";
 import "./bots.css";
 
@@ -53,34 +44,6 @@ function Head({ eyebrow, title, intro, go }: { eyebrow: string; title: string; i
   );
 }
 
-function useSaved<T>(key: string, restoreFn: (raw: string | null) => T): [T, (next: T) => void, boolean] {
-  const [value, setValue] = useState<T>(() => restoreFn(safeGet(key)));
-  const [flash, setFlash] = useState(false);
-  useEffect(() => {
-    if (!flash) return;
-    const t = setTimeout(() => setFlash(false), 1400);
-    return () => clearTimeout(t);
-  }, [flash]);
-  const save = (next: T) => {
-    setValue(next);
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      // Private browsing: keep it on screen only.
-    }
-    setFlash(true);
-  };
-  return [value, save, flash];
-}
-
-function safeGet(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
 export function Bots({ pathname, go, board }: { pathname: string; go: (path: string) => void; board: BoardData | null }) {
   const path = pathname.replace(/\/+$/, "");
   if (path === BOTS_PATHS.aa) return <AaBot go={go} board={board} />;
@@ -115,110 +78,196 @@ function Toggle({ label, checked, onChange, disabled }: { label: string; checked
   );
 }
 
+function useFlash(): [boolean, () => void] {
+  const [flash, setFlash] = useState(false);
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(false), 1400);
+    return () => clearTimeout(t);
+  }, [flash]);
+  return [flash, () => setFlash(true)];
+}
+
+function ElderEditor({ row, sample, busy, onSave, onLine }: { row: ElderRow; sample: boolean; busy: boolean; onSave: (patch: { phone?: string; email?: string }) => void; onLine: (patch: { calls?: boolean; texts?: boolean }) => void }) {
+  const [phone, setPhone] = useState(showPhone(row.phone));
+  const [email, setEmail] = useState(row.email);
+  useEffect(() => { setPhone(showPhone(row.phone)); setEmail(row.email); }, [row.phone, row.email]);
+  return (
+    <tr>
+      <td>{row.name}</td>
+      <td>
+        <input aria-label={`${row.name} phone`} value={phone} disabled={sample || busy} onInput={(e) => setPhone((e.target as HTMLInputElement).value.slice(0, 20))}
+          onBlur={() => phone !== showPhone(row.phone) && onSave({ phone })} />
+      </td>
+      <td>
+        <input aria-label={`${row.name} email`} type="email" value={email} disabled={sample || busy} onInput={(e) => setEmail((e.target as HTMLInputElement).value.slice(0, 120))}
+          onBlur={() => email !== row.email && onSave({ email })} />
+      </td>
+      <td><input type="checkbox" aria-label={`${row.name} may call`} checked={row.calls} disabled={busy} onChange={(e) => onLine({ calls: (e.target as HTMLInputElement).checked })} /></td>
+      <td><input type="checkbox" aria-label={`${row.name} may text`} checked={row.texts} disabled={busy} onChange={(e) => onLine({ texts: (e.target as HTMLInputElement).checked })} /></td>
+      <td><Tag kind="soon">Coming soon</Tag></td>
+    </tr>
+  );
+}
+
 function AaBot({ go, board }: { go: (path: string) => void; board: BoardData | null }) {
-  const [settings, save, flash] = useSaved<AaSettings>(AA_STORAGE_KEY, restoreAa);
-  const set = (patch: Partial<AaSettings>) => save({ ...settings, ...patch, updatedAt: new Date().toISOString() });
-  const elders = useMemo(() => sampleElders(board?.team ?? [], settings.elders), [board, settings.elders]);
-  const setElder = (row: ElderSetting, patch: Partial<ElderSetting>) => {
-    const next = { ...row, ...patch };
-    set({ elders: { ...settings.elders, [row.person_id]: { phone: next.phone, email: next.email, calls: next.calls, texts: next.texts } } });
+  const [view, setView] = useState<AaBotView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [flash, saved] = useFlash();
+
+  useEffect(() => {
+    api.aaBot().then(setView).catch((e: Error) => setError(e.message));
+  }, []);
+
+  const save = async (change: { settings?: AaSettings; elder?: { person_id: string; phone?: string; email?: string } }) => {
+    // Show the change straight away; the server's answer replaces it, or the error says it didn't take.
+    if (change.settings) setView((current) => current && { ...current, settings: change.settings! });
+    setBusy(true);
+    setError(null);
+    try {
+      setView(await api.saveAaBot(change));
+      saved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That didn't save.");
+    } finally {
+      setBusy(false);
+    }
   };
+  const settings = view?.settings;
+  const set = (patch: Partial<AaSettings>) => settings && save({ settings: { ...settings, ...patch } });
+  const sample = Boolean(view?.sample);
+  const elders: ElderRow[] = view
+    ? view.elders.length || !sample
+      ? view.elders
+      : sampleElders(board?.team ?? []).map((row) => ({ ...row, calls: view.settings.elders[row.person_id]?.calls ?? true, texts: view.settings.elders[row.person_id]?.texts ?? true }))
+    : [];
+  const setLine = (row: ElderRow, patch: { calls?: boolean; texts?: boolean }) =>
+    settings && set({ elders: { ...settings.elders, [row.person_id]: { calls: patch.calls ?? row.calls, texts: patch.texts ?? row.texts } } });
 
   return (
     <>
-      <Head eyebrow={board?.church.name ?? "Sample church"} title="AA Bot" intro={AA_SUMMARY} go={go} />
+      <Head eyebrow={board?.church.name ?? ""} title="AA Bot" intro={AA_SUMMARY} go={go} />
       <p class="bot-note" role="note">
-        This board is showing the sample church. Settings marked <Tag kind="sample">Sample only</Tag> are saved in this browser for the sample church and don't change the live phone line.
+        {sample
+          ? "You're signed in to the sample church. Changes here are saved for the sample church and don't change the real phone line."
+          : "Changes here are saved for your church and the phone line uses them from the next call."}
         {flash && <span class="bot-saved" role="status"> Saved.</span>}
       </p>
+      {error && <p class="error" role="alert">{error}</p>}
+      {!view && !error && <p class="hint">Loading the line's settings…</p>}
+      {settings && (
+        <>
+          <section class="bot-section" aria-labelledby="aa-greeting">
+            <h2 id="aa-greeting">Greeting <Tag kind="live">Live</Tag></h2>
+            <p class="hint">How the line answers a man it knows by caller ID. Callers it doesn't know always get a plain welcome.</p>
+            {(Object.keys(GREETINGS) as GreetingStyle[]).map((key) => (
+              <label class="bot-radio" key={key}>
+                <input type="radio" name="aa-greeting" checked={settings.greeting === key} disabled={busy} onChange={() => set({ greeting: key })} />
+                <span>
+                  {GREETINGS[key].label}
+                  <span class="bot-quote">"{GREETINGS[key].sample}{settings.pressOne ? " Press 1 for a report, or just ask." : key === "name_and_offer" ? " Just ask." : ""}"</span>
+                </span>
+              </label>
+            ))}
+          </section>
 
-      <section class="bot-section" aria-labelledby="aa-greeting">
-        <h2 id="aa-greeting">Greeting <Tag kind="sample">Sample only</Tag></h2>
-        <p class="hint">How the line answers a man it knows by caller ID. Callers it doesn't know always get a plain welcome.</p>
-        {(Object.keys(GREETINGS) as GreetingStyle[]).map((key) => (
-          <label class="bot-radio" key={key}>
-            <input type="radio" name="aa-greeting" checked={settings.greeting === key} onChange={() => set({ greeting: key })} />
-            <span>
-              {GREETINGS[key].label}
-              <span class="bot-quote">"{GREETINGS[key].sample}"</span>
-            </span>
-          </label>
-        ))}
-      </section>
+          <section class="bot-section" aria-labelledby="aa-announce">
+            <h2 id="aa-announce">What's coming up <Tag kind="live">Live</Tag></h2>
+            <p class="hint">The same announcement as on This Week, for your church.</p>
+            <CallLine />
+          </section>
 
-      <section class="bot-section" aria-labelledby="aa-announce">
-        <h2 id="aa-announce">What's coming up <Tag kind="live">Live</Tag></h2>
-        <p class="hint">The same announcement as on This Week. It saves to the signed-in church, which is the sample church for now.</p>
-        <CallLine />
-      </section>
+          <section class="bot-section" aria-labelledby="aa-press1">
+            <h2 id="aa-press1">Press 1 for a report <Tag kind="live">Live</Tag></h2>
+            <Toggle label={'Offer "Press 1 for a report" in the greeting'} checked={settings.pressOne} disabled={busy} onChange={(v) => set({ pressOne: v })} />
+            <p class="hint">Pressing 1 asks what the report should be about, then emails it. Men can still ask for a report by voice when this is off.</p>
+          </section>
 
-      <section class="bot-section" aria-labelledby="aa-press1">
-        <h2 id="aa-press1">Press 1 for a report <Tag kind="sample">Sample only</Tag></h2>
-        <Toggle label={'Offer "Press 1 for a report" in the greeting'} checked={settings.pressOne} onChange={(v) => set({ pressOne: v })} />
-        <p class="hint">On the live line it's on: pressing 1 asks what the report should be about, then emails it.</p>
-      </section>
+          <section class="bot-section" aria-labelledby="aa-live">
+            <h2 id="aa-live">Answered live on the call <Tag kind="live">Live</Tag></h2>
+            <p class="hint">Quick lookups, one or two sentences each. Anything turned off here is offered as an emailed report instead.</p>
+            <div class="bot-grid">
+              {LIVE_TOPICS.map((t) => (
+                <Toggle key={t.id} label={t.label} checked={settings.live[t.id]} disabled={busy} onChange={(v) => set({ live: { ...settings.live, [t.id]: v } })} />
+              ))}
+            </div>
+            <h3>Sent as an emailed report</h3>
+            <p class="hint">The line confirms the topic in one line, then writes the report and emails it to the caller's address on file.</p>
+            <ul class="bot-list">{REPORT_TOPICS.map((t) => <li key={t}>{t}</li>)}</ul>
+          </section>
 
-      <section class="bot-section" aria-labelledby="aa-live">
-        <h2 id="aa-live">Answered live on the call <Tag kind="sample">Sample only</Tag></h2>
-        <p class="hint">Quick lookups, one or two sentences each.</p>
-        <div class="bot-grid">
-          {LIVE_TOPICS.map((t) => (
-            <Toggle key={t.id} label={t.label} checked={settings.live[t.id] ?? true} onChange={(v) => set({ live: { ...settings.live, [t.id]: v } })} />
-          ))}
-        </div>
-        <h3>Sent as an emailed report</h3>
-        <p class="hint">The line confirms the topic in one line, then writes the report and emails it to the caller's address on file.</p>
-        <ul class="bot-list">{REPORT_TOPICS.map((t) => <li key={t}>{t}</li>)}</ul>
-      </section>
+          <section class="bot-section" aria-labelledby="aa-texts">
+            <h2 id="aa-texts">Texts and photos <Tag kind="live">Live</Tag></h2>
+            <Toggle label="Take photos by text (receipts, handwritten notes, anything) and ask what to do with them" checked={settings.photos} disabled={busy} onChange={(v) => set({ photos: v })} />
+            <p class="hint">A man can answer "keep this", "email me", or "add it to his notes".</p>
+            <div class="bot-row">
+              <span>Text replies</span>
+              <Tag kind="soon">Waiting on Twilio registration</Tag>
+            </div>
+            <p class="hint">Until the carrier approves the texting registration, replies to texts go to the man's email instead.</p>
+          </section>
 
-      <section class="bot-section" aria-labelledby="aa-texts">
-        <h2 id="aa-texts">Texts and photos</h2>
-        <Toggle label="Take photos by text (receipts, handwritten notes, anything) and ask what to do with them" checked={settings.photos} onChange={(v) => set({ photos: v })} />
-        <p class="hint"><Tag kind="sample">Sample only</Tag> Photo intake is on for the live line. A man can answer "keep this", "email me", or "add it to his notes".</p>
-        <div class="bot-row">
-          <span>Text replies</span>
-          <Tag kind="soon">Waiting on Twilio registration</Tag>
-        </div>
-        <p class="hint">Until the carrier approves the texting registration, replies to texts go to the man's email instead.</p>
-      </section>
-
-      <section class="bot-section" aria-labelledby="aa-elders">
-        <h2 id="aa-elders">Elders on the line <Tag kind="sample">Sample only</Tag></h2>
-        <p class="hint">Each man's caller ID, where his reports go, and whether he can call or text. These are the sample church's men with made-up numbers. Real names and numbers come in after real sign-in is back.</p>
-        {!board && <p class="hint">Loading the team…</p>}
-        {board && !elders.length && <p class="hint">No men on the sample team yet.</p>}
-        {elders.length > 0 && (
-          <div class="bot-table-wrap">
-            <table class="bot-table">
-              <thead>
-                <tr><th>Name</th><th>Phone</th><th>Email for reports</th><th>Calls</th><th>Texts</th><th>PIN</th></tr>
-              </thead>
-              <tbody>
-                {elders.map((row) => (
-                  <tr key={row.person_id}>
-                    <td>{row.name}</td>
-                    <td><input aria-label={`${row.name} phone`} value={row.phone} onChange={(e) => setElder(row, { phone: (e.target as HTMLInputElement).value.slice(0, 20) })} /></td>
-                    <td><input aria-label={`${row.name} email`} type="email" value={row.email} onChange={(e) => setElder(row, { email: (e.target as HTMLInputElement).value.slice(0, 120) })} /></td>
-                    <td><input type="checkbox" aria-label={`${row.name} may call`} checked={row.calls} onChange={(e) => setElder(row, { calls: (e.target as HTMLInputElement).checked })} /></td>
-                    <td><input type="checkbox" aria-label={`${row.name} may text`} checked={row.texts} onChange={(e) => setElder(row, { texts: (e.target as HTMLInputElement).checked })} /></td>
-                    <td><Tag kind="soon">Coming soon</Tag></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+          <section class="bot-section" aria-labelledby="aa-elders">
+            <h2 id="aa-elders">Elders on the line <Tag kind={sample ? "sample" : "live"}>{sample ? "Sample only" : "Live"}</Tag></h2>
+            <p class="hint">
+              {sample
+                ? "The sample church's men with made-up numbers. Phone and email can't be edited here."
+                : "Each man's caller ID, where his reports go, and whether he can call or text. The line matches callers by this phone number."}
+            </p>
+            {!elders.length && <p class="hint">No men are on the line for this church yet.</p>}
+            {elders.length > 0 && (
+              <div class="bot-table-wrap">
+                <table class="bot-table">
+                  <thead>
+                    <tr><th>Name</th><th>Phone</th><th>Email for reports</th><th>Calls</th><th>Texts</th><th>PIN</th></tr>
+                  </thead>
+                  <tbody>
+                    {elders.map((row) => (
+                      <ElderEditor key={row.person_id} row={row} sample={sample} busy={busy}
+                        onSave={(patch) => save({ elder: { person_id: row.person_id, ...patch } })}
+                        onLine={(patch) => setLine(row, patch)} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      )}
     </>
   );
 }
 
 function WebBot({ go }: { go: (path: string) => void }) {
-  const [state, save, flash] = useSaved<PermissionState>(STORAGE_KEY, (raw) => restore(INV, raw));
+  const [state, setState] = useState<PermissionState>(() => defaults(INV));
+  const [error, setError] = useState<string | null>(null);
+  const [flash, saved] = useFlash();
   const [query, setQuery] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    api.webBot().then((view) => {
+      if (!view.resources) return;
+      const base = defaults(INV);
+      for (const [id, value] of Object.entries(view.resources)) {
+        if (!base.resources[id]) continue;
+        base.resources[id] = { enabled: value.enabled, level: (LEVELS as readonly string[]).includes(value.level) ? (value.level as Level) : base.resources[id]!.level };
+      }
+      setState({ ...base, updatedAt: view.updated_at });
+    }).catch((e: Error) => setError(e.message));
+  }, []);
+
+  const persist = (next: PermissionState) => {
+    setState(next);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      api.saveWebBot(next.resources).then(() => { setError(null); saved(); }).catch((e: Error) => setError(e.message));
+    }, 400);
+  };
   const get = (id: string) => state.resources[id] ?? { enabled: false, level: "leaders" as Level };
   const change = (id: string, patch: Partial<{ enabled: boolean; level: Level }>) =>
-    save({ ...state, updatedAt: new Date().toISOString(), resources: { ...state.resources, [id]: { ...get(id), ...patch } } });
+    persist({ ...state, updatedAt: new Date().toISOString(), resources: { ...state.resources, [id]: { ...get(id), ...patch } } });
   const items = INV.groups.flatMap((g) => g.items);
   const enabled = items.filter((i) => get(i.id).enabled).length;
   const liveToday = items.filter((i) => i.current && i.current !== "none").length;
@@ -227,10 +276,10 @@ function WebBot({ go }: { go: (path: string) => void }) {
     <>
       <Head eyebrow="Church website chat" title="Web Bot" intro={WEB_SUMMARY} go={go} />
       <p class="bot-note" role="note">
-        <Tag kind="soon">Not enforced yet</Tag> These boxes are a plan, not a switch. Choices are saved in this browser only and don't change the live website chat. Making them enforce access needs a database table and a chat update, and that waits on your OK.
+        <Tag kind="soon">Not enforced yet</Tag> These boxes are a plan, not a switch. Choices are saved for your church but don't change the live website chat. Making them enforce access needs a chat update, and that waits on your OK.
         {flash && <span class="bot-saved" role="status"> Saved.</span>}
       </p>
-
+      {error && <p class="error" role="alert">{error}</p>}
       <section class="bot-section" aria-labelledby="web-perms">
         <h2 id="web-perms">Permissions</h2>
         <p class="hint">
@@ -244,7 +293,7 @@ function WebBot({ go }: { go: (path: string) => void }) {
         </div>
         <div class="bot-search">
           <input type="search" placeholder="Filter by name, table, or column" value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} aria-label="Filter" />
-          <button class="quiet" onClick={() => save(defaults(INV))}>Reset to today's access</button>
+          <button class="quiet" onClick={() => persist(defaults(INV))}>Reset to today's access</button>
         </div>
         {INV.advisories.map((a) => <p class="hint bot-advisory" key={a}>{a}</p>)}
         {INV.groups.map((group) => {

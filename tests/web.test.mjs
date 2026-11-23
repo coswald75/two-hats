@@ -921,9 +921,11 @@ describe("on mock data", () => {
       assert.ok(phones.every((p) => p.includes("555")), "sample numbers only");
       assert.match(aa, /Sample only/);
       await page.getByLabel(/Offer "Press 1 for a report"/).uncheck();
+      await page.getByRole("status").filter({ hasText: "Saved." }).waitFor();
       await page.reload();
       await page.getByRole("heading", { name: "AA Bot", level: 1 }).waitFor();
-      assert.equal(await page.getByLabel(/Offer "Press 1 for a report"/).isChecked(), false, "saved in this browser");
+      await page.getByLabel(/Offer "Press 1 for a report"/).waitFor();
+      assert.equal(await page.getByLabel(/Offer "Press 1 for a report"/).isChecked(), false, "saved for the church");
 
       await page.goto(`${base}/bots/web`);
       await page.getByRole("heading", { name: "Web Bot", level: 1 }).waitFor();
@@ -934,8 +936,9 @@ describe("on mock data", () => {
       const levels = await page.getByLabel("Service Times clearance").locator("option").allInnerTexts();
       assert.deepEqual(levels, ["Public", "Members", "Leaders", "Elders"]);
       await page.getByLabel("Service Times clearance").selectOption("elders");
+      await page.getByRole("status").filter({ hasText: "Saved." }).waitFor();
       await page.reload();
-      assert.equal(await page.getByLabel("Service Times clearance").inputValue(), "elders");
+      await page.waitForFunction(() => document.querySelector('[aria-label="Service Times clearance"]')?.value === "elders", null, { timeout: 5000 });
       await clean();
       await page.screenshot({ path: `${OUT}bots-web.png`, fullPage: true });
       assert.deepEqual(problems, []);
@@ -1491,10 +1494,45 @@ describe("with Supabase secrets", () => {
     }
   });
 
-  test("the passcode reaches the demo church and nothing else", async () => {
+  test("the passcode signs the leader email into the church where it is a leader, and only that one", async () => {
     const who = client(base);
     assert.equal((await who.post("/api/sign-in/passcode", { email: LEADER, passcode: PASSCODE })).status, 200);
     assert.equal((await (await who.get("/api/board")).json()).church.name, "Grace Fellowship (sample)");
+    // Move the address to the other church's leader: the old session ends, and a new one lands there.
+    await fake.db.exec(`update twohats.people set email = null where id = '${SAM}'; update twohats.people set email = '${LEADER}' where id = '${OTHER_LEADER}';`);
+    try {
+      assert.equal((await who.get("/api/board")).status, 401, "the session re-checks the membership");
+      const again = client(base);
+      assert.equal((await again.post("/api/sign-in/passcode", { email: LEADER, passcode: PASSCODE })).status, 200);
+      assert.equal((await (await again.get("/api/board")).json()).church.name, "Other Church (sample)");
+      assert.equal((await client(base).post("/api/sign-in/passcode", { email: LEADER, passcode: "wrong" })).status, 401);
+    } finally {
+      await fake.db.exec(`update twohats.people set email = null where id = '${OTHER_LEADER}'; update twohats.people set email = '${LEADER}' where id = '${SAM}';`);
+    }
+  });
+
+  test("Bots settings are per church, on the database, and signed-out requests get nothing", async () => {
+    assert.equal((await client(base).get("/api/bots/aa")).status, 401);
+    assert.equal((await client(base).get("/api/bots/web")).status, 401);
+    await fake.db.exec(`insert into twohats.agent_callers (church_id, phone, person_id, email) values ('${DEMO_CHURCH}', '+19135550100', '${SAM}', 'sam@example.com') on conflict do nothing;`);
+    const { who: sam } = await signInAs(SAM_USER);
+    const first = await (await sam.get("/api/bots/aa")).json();
+    assert.equal(first.settings.greeting, "name_and_offer");
+    assert.ok(first.elders.some((e) => e.name === "Sam Whitfield"));
+    const saved = await (await sam.post("/api/bots/aa", { settings: { ...first.settings, pressOne: false, elders: { [SAM]: { calls: true, texts: false } } } })).json();
+    assert.equal(saved.settings.pressOne, false);
+    assert.equal(saved.elders.find((e) => e.person_id === SAM).texts, false);
+    const [row] = await rows("select settings->>'pressOne' as press from twohats.bot_settings where church_id = $1 and bot = 'aa'", [DEMO_CHURCH]);
+    assert.equal(row.press, "false");
+    const phone = await sam.post("/api/bots/aa", { elder: { person_id: SAM, phone: "(913) 555-0199" } });
+    assert.equal((await phone.json()).elders.find((e) => e.person_id === SAM).phone, "+19135550199");
+    assert.equal((await sam.post("/api/bots/aa", { elder: { person_id: SAM, phone: "12" } })).status, 400);
+    const { who: lee } = await signInAs(OTHER_USER);
+    assert.equal((await (await lee.get("/api/bots/aa")).json()).settings.pressOne, true, "another church has its own settings");
+    assert.equal((await lee.post("/api/bots/aa", { elder: { person_id: SAM, email: "x@example.com" } })).status, 400, "can't edit another church's man");
+    const web = await (await lee.post("/api/bots/web", { resources: { "faq:service-times": { enabled: false, level: "elders" } } })).json();
+    assert.deepEqual(web.resources["faq:service-times"], { enabled: false, level: "elders" });
+    assert.equal((await (await sam.get("/api/bots/web")).json()).resources, null);
   });
 
   test("another church's leader sees only their own, and can't touch this one's drafts", async () => {
@@ -1600,7 +1638,7 @@ test("the web wrangler config has no route, so nothing here claims a domain", ()
   assert.ok(!/"routes"/.test(config));
   // The only plain vars are the public demo switch and the call line's public origin; secrets never go in this file.
   const vars = config.match(/"vars":\s*\{([^}]*)\}/g) ?? [];
-  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"open"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?\s*\}$/.test(block)));
+  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"(?:open|passcode)"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?\s*\}$/.test(block)));
 });
 
 test("onboarding copy has no em dash and does not name a prohibited network", () => {

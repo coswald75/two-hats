@@ -255,3 +255,47 @@ describe("short live line, emailed reports", async () => {
     assert.doesNotMatch(prompt, /\u2014/);
   });
 });
+
+describe("AA Bot settings on the live line", async () => {
+  const { aaDefaults, callerLine, normalizeAa } = await import("../packages/shared/src/bot-settings.ts");
+  const { onTheLine } = await import("../call/src/agent/route.ts");
+  const { agentSystemPrompt } = await import("../call/src/agent/prompt.ts");
+  const ID = "6645ba00-1b58-43df-a079-dc981a47e3aa";
+
+  test("missing or broken settings mean today's line, word for word", () => {
+    assert.deepEqual(normalizeAa(null), aaDefaults());
+    assert.deepEqual(normalizeAa({ greeting: "shout", pressOne: "yes", live: { phone: 1 }, elders: { "not-a-uuid": { calls: false } } }), aaDefaults());
+    const line = callerLine(aaDefaults(), ID);
+    assert.equal(greetingCopy("Dov", true, line), greetingCopy("Dov", true));
+    assert.equal(greetingCopy("Dov", true), "Hey Dov. Want to hear what's coming up, look up a number or address, or get a report emailed? Press 1 for a report, or just ask.");
+  });
+
+  test("greeting style and press 1 change the greeting; strangers always get the plain welcome", () => {
+    assert.equal(greetingCopy("Dov", true, { greeting: "name_only", pressOne: true }), "Hey Dov. What can I help with? Press 1 for a report, or just ask.");
+    assert.equal(greetingCopy("Dov", true, { greeting: "plain", pressOne: false }), "Welcome to Two Hats. What can I help with?");
+    assert.equal(greetingCopy("Dov", true, { greeting: "name_and_offer", pressOne: false }), "Hey Dov. Want to hear what's coming up, look up a number or address, or get a report emailed? Just ask.");
+    assert.equal(greetingCopy(null, false, { greeting: "name_only", pressOne: false }), "Welcome to Two Hats. Want to hear what's coming up at Providence? Just ask.");
+  });
+
+  test("a man whose calls or texts are off is treated as a stranger on that channel only", () => {
+    const settings = normalizeAa({ elders: { [ID]: { calls: false, texts: true } } });
+    const caller = { ...knownCaller("Dov"), personId: ID, line: callerLine(settings, ID) };
+    assert.equal(onTheLine(caller, "calls"), null);
+    assert.equal(onTheLine(caller, "texts"), caller);
+    assert.equal(onTheLine({ ...knownCaller("Dov") }, "calls")?.firstName, "Dov");
+  });
+
+  test("topics switched off are refused live and named in the prompt, but texts still get them", async () => {
+    const settings = normalizeAa({ live: { schedule: false, phone: false, address: true, email: true, birthday: true, facts: true } });
+    const caller = { ...knownCaller("Dov"), line: callerLine(settings, null) };
+    const data = { lookupPerson: async () => ({ name: "Sam Sample", phone: "+19135550111", homePhone: null, email: "sam@example.org", address: "1 Main St", birthday: null }) };
+    assert.match(await runTool("church_schedule", {}, { env: {}, caller, pinOk: true, data }), /not answered live/);
+    const contact = await runTool("contact_info", { name: "Sam" }, { env: {}, caller, pinOk: true, data });
+    assert.doesNotMatch(contact, /555/);
+    assert.match(contact, /sam@example\.org/);
+    const texted = await runTool("contact_info", { name: "Sam" }, { env: {}, caller, pinOk: true, data, channel: "sms" });
+    assert.match(texted, /555/);
+    assert.match(agentSystemPrompt(caller, true), /does not answer these live on calls: what's coming up, phone numbers/);
+    assert.doesNotMatch(agentSystemPrompt(knownCaller("Dov"), true), /does not answer these live/);
+  });
+});
