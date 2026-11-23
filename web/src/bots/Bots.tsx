@@ -295,6 +295,12 @@ function WebBot({ go }: { go: (path: string) => void }) {
         })}
       </section>
 
+      <section class="bot-section bot-preview" aria-labelledby="web-test-chat">
+        <h2 id="web-test-chat">Test chat <Tag kind="soon">Coming soon</Tag></h2>
+        <p>When the Web Bot is finished, this page will have a test chat box right here. Whoever is setting it up can ask it questions while they work, pick which clearance to test as (Public, Members, Leaders or Elders), and see how each checkbox changes its answers before anything goes on the church website.</p>
+        <p class="hint">Not built yet. Nothing on this page talks to the live chat.</p>
+      </section>
+
       <section class="bot-section">
         <h2>More settings <Tag kind="soon">Coming soon</Tag></h2>
         <p class="hint">Tone, the greeting on the website, hours, and who gets meeting requests.</p>

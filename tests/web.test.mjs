@@ -928,6 +928,8 @@ describe("on mock data", () => {
       await page.goto(`${base}/bots/web`);
       await page.getByRole("heading", { name: "Web Bot", level: 1 }).waitFor();
       await page.getByText("Not enforced yet").waitFor();
+      await page.getByRole("heading", { name: /Test chat/ }).waitFor();
+      await page.getByText(/this page will have a test chat box/).waitFor();
       await page.getByLabel("Service Times clearance").waitFor();
       const levels = await page.getByLabel("Service Times clearance").locator("option").allInnerTexts();
       assert.deepEqual(levels, ["Public", "Members", "Leaders", "Elders"]);
