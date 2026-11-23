@@ -9,6 +9,8 @@
   "migrations": [{ "tag": "v1-call-session", "new_sqlite_classes": ["CallSession"] }],
   // workers.dev only. A custom domain would be a DNS change, which needs Chris's OK.
   "workers_dev": true,
+  // Texted replies stay off until the A2P campaign is approved. Then set this to "true" and deploy.
+  "vars": { "SMS_REPLIES_ENABLED": "false" },
   // Logs are event names only. Invocation logs are off so a Twilio body (the transcript) is not stored.
   "observability": {
     "enabled": true,
