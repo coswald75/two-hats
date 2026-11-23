@@ -126,7 +126,8 @@ export class ChurchInfo {
 
   constructor(env: Env, fetchImpl: typeof fetch = fetch, now: () => Date = () => new Date()) {
     this.env = env;
-    this.fetchImpl = fetchImpl;
+    // Called as a free function: a Workers fetch called as this.fetchImpl() throws Illegal invocation.
+    this.fetchImpl = (input: RequestInfo | URL, init?: RequestInit) => fetchImpl(input, init);
     this.now = now;
   }
 

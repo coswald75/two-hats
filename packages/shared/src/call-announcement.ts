@@ -28,7 +28,8 @@ export const callAnnouncementConfigured = (env: CallAnnouncementEnv) => Boolean(
 async function send(env: CallAnnouncementEnv, init: RequestInit, query = ""): Promise<CallAnnouncement> {
   if (!callAnnouncementConfigured(env)) throw new Error("The call line isn't connected to this board yet.");
   const origin = (env.CALL_WORKER_URL?.trim() || "https://two-hats-call.internal").replace(/\/+$/, "");
-  const go = env.CALL_WORKER ? env.CALL_WORKER.fetch.bind(env.CALL_WORKER) : fetch;
+  const binding = env.CALL_WORKER;
+  const go = (url: string, init: RequestInit) => (binding ? binding.fetch(url, init) : fetch(url, init));
   let response: Response;
   try {
     response = await go(`${origin}/announcement${query}`, {

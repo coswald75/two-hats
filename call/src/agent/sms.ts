@@ -478,7 +478,8 @@ export class InboxStore {
   fetchImpl: typeof fetch;
   constructor(env: Env, fetchImpl: typeof fetch) {
     this.env = env;
-    this.fetchImpl = fetchImpl;
+    // Called as a free function: a Workers fetch called as this.fetchImpl() throws Illegal invocation.
+    this.fetchImpl = (input: RequestInfo | URL, init?: RequestInit) => fetchImpl(input, init);
   }
   private base(): string {
     const origin = (this.env.SUPABASE_URL ?? "").trim().replace(/\/+$/, "");
