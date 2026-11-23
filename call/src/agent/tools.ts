@@ -124,6 +124,9 @@ async function searchTeaching(query: string, ctx: ToolContext): Promise<string> 
 async function lookup(name: string, ctx: ToolContext, prep: boolean): Promise<string> {
   const person = await ctx.data.lookupPerson(name, ctx.caller.churchId);
   if (!person) return "Say: I don't have notes on that person yet. Do not guess a family or any other detail.";
+  if (person.alsoMatches && person.alsoMatches.length > 1) {
+    return spokenText(`More than one person matches: ${person.alsoMatches.join(", ")}. Ask which one he means, then look up the full name.`);
+  }
   const body = points(person);
   if (!hasNotes(person)) return `${body} Say: I don't have notes on him yet beyond his name. Do not guess a family or any other detail.`;
   return prep ? `Give him two or three of these points, not the whole list, unless he asks for more. ${body}` : body;

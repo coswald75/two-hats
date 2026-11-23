@@ -12,6 +12,8 @@ export interface CallerRecord {
 
 export interface PersonBrief {
   name: string;
+  /** Other people on file who also match the name asked for. When set, ask which one he means. */
+  alsoMatches?: string[];
   role: string | null;
   teams: string[];
   family: string | null;

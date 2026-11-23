@@ -217,21 +217,28 @@ export class SupabasePastoralData implements PastoralData {
     if (!filter || !churchId) return null;
     const rows = (await this.request(
       "twohats",
-      `/rest/v1/people?church_id=eq.${encodeURIComponent(churchId)}&${filter}&select=id,first_name,last_name,birthday,last_contact,next_follow_up,prayer_need,household_id&limit=1`,
+      `/rest/v1/people?church_id=eq.${encodeURIComponent(churchId)}&${filter}&select=id,first_name,last_name,birthday,last_contact,next_follow_up,prayer_need,household_id,relationship_note&order=last_name,first_name&limit=6`,
     )) as PersonRow[] | null;
-    const row = rows?.[0];
-    if (!row?.id) return null;
+    const list = (rows ?? []).filter((item) => item?.id);
+    if (!list.length) return null;
+    const fullName = (item: PersonRow) => `${item.first_name ?? ""} ${item.last_name ?? ""}`.trim();
+    const asked = name.trim().toLowerCase().replace(/\s+/g, " ");
+    const exact = list.filter((item) => fullName(item).toLowerCase() === asked);
+    const row = exact.length === 1 ? exact[0]! : list[0]!;
+    if (list.length > 1 && exact.length !== 1) {
+      return { name: fullName(row) || "a brother", alsoMatches: list.map(fullName).filter(Boolean), role: null, teams: [], family: null, birthday: null, anniversary: null, kids: null, lastContact: null, nextFollowUp: null, prayerNeed: null };
+    }
     const [household, role, teams] = await Promise.all([
-      row.household_id ? this.household(row.household_id) : Promise.resolve(null),
-      this.role(row.id),
-      this.teams(row.id),
+      row.household_id ? this.household(row.household_id!) : Promise.resolve(null),
+      this.role(row.id!),
+      this.teams(row.id!),
     ]);
     const full = `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim();
     return {
       name: full || "a brother",
       role,
       teams,
-      family: household?.notes ?? null,
+      family: [household?.notes?.trim(), row.relationship_note?.trim()].filter(Boolean).join(" ") || null,
       birthday: speakDate(row.birthday),
       anniversary: speakDate(household?.anniversary),
       kids: household?.kids ?? null,
@@ -362,6 +369,7 @@ interface PersonRow {
   next_follow_up?: string | null;
   prayer_need?: string | null;
   household_id?: string | null;
+  relationship_note?: string | null;
 }
 
 function nameFilter(name: string): string | null {
