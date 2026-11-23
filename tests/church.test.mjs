@@ -123,6 +123,20 @@ describe("announcement from ProvBot", () => {
   });
 });
 
+describe("fetch is never called as a method", () => {
+  test("the data classes call fetch without a this, as Workers requires", async () => {
+    const { SupabasePastoralData } = await import("../call/src/agent/supabase.ts");
+    const strictFetch = function (url) {
+      "use strict";
+      if (this !== undefined) throw new TypeError("Illegal invocation");
+      return Promise.resolve(jsonResponse(String(url).includes("faq_content") ? [] : []));
+    };
+    const env = { SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" };
+    await new ChurchInfo(env, strictFetch, () => NOW).announcement(CHURCH);
+    assert.equal(await new SupabasePastoralData(env, strictFetch).findCaller("+15555550123"), null);
+  });
+});
+
 describe("/announcement endpoint", () => {
   const url = "https://call.example/announcement";
   test("no token configured, or a wrong one, is refused", async () => {

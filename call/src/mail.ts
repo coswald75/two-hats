@@ -105,7 +105,8 @@ export class AgentMailMailer implements Mailer {
   constructor(apiKey: string, inboxId: string, fetchImpl: typeof fetch) {
     this.apiKey = apiKey;
     this.inboxId = inboxId;
-    this.fetchImpl = fetchImpl;
+    // Called as a free function: a Workers fetch called as this.fetchImpl() throws Illegal invocation.
+    this.fetchImpl = (input: RequestInfo | URL, init?: RequestInit) => fetchImpl(input, init);
   }
 
   async send(message: OutboundMail): Promise<{ id: string }> {

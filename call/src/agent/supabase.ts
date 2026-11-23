@@ -147,7 +147,8 @@ export class SupabasePastoralData implements PastoralData {
 
   constructor(env: Env, fetchImpl: typeof fetch, churchId: string | null = null) {
     this.env = env;
-    this.fetchImpl = fetchImpl;
+    // Called as a free function: a Workers fetch called as this.fetchImpl() throws Illegal invocation.
+    this.fetchImpl = (input: RequestInfo | URL, init?: RequestInit) => fetchImpl(input, init);
     this.churchId = churchId ?? env.AGENT_CHURCH_ID?.trim() ?? null;
   }
 
