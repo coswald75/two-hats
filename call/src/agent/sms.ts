@@ -10,6 +10,7 @@ import { createPastoralData } from "./data.ts";
 import { agentModel } from "./llm.ts";
 import { logEvent } from "./log.ts";
 import { agentSystemPrompt } from "./prompt.ts";
+import { withoutAiPrayer } from "./speak.ts";
 import { readForm } from "./route.ts";
 import { AGENT_TOOL_SCHEMAS, runTool } from "./tools.ts";
 import type { CallerRecord, PastoralData } from "./types.ts";
@@ -325,7 +326,7 @@ const INSTRUCTION_PROMPT = [
   "email: email him a summary.",
   "add_note: add it to a person's notes. person is the name he gave. note is a short factual note built from the picture.",
   "other: anything else. reply says, in one or two plain sentences, that it is saved and what you understood.",
-  "reply is always one or two short plain sentences for him. Do not use an em dash. Never invent facts that are not in the summaries.",
+  "reply is always one or two short plain sentences for him. Do not use an em dash. Never invent facts that are not in the summaries. You are an AI: never say you pray or will pray, and never add a blessing.",
 ].join("\n");
 
 export interface Instruction {
@@ -430,6 +431,7 @@ export async function answerText(env: Env, caller: CallerRecord, question: strin
 
 /** Texts back when the campaign is approved, otherwise emails the caller, otherwise only stores. */
 export async function reply(env: Env, caller: CallerRecord, message: InboundSms, text: string, fetchImpl: typeof fetch, mailer?: Mailer): Promise<string> {
+  text = withoutAiPrayer(text);
   if (smsRepliesEnabled(env)) {
     await sendSms(env, message.to, message.from, text, fetchImpl);
     logEvent("sms_reply", { channel: "sms", known: true });
