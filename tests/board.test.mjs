@@ -101,15 +101,22 @@ describe("with a passcode (mock mode)", () => {
   test("every tool is registered with its card and the right hints", async () => {
     const { tools } = await mcp.listTools();
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
-    assert.deepEqual(Object.keys(byName).sort(), ["approve_draft", "create_item", "discard_draft", "dispatch_item", "list_drafts", "show_board"]);
+    assert.deepEqual(Object.keys(byName).sort(), ["approve_draft", "create_item", "discard_draft", "dispatch_item", "get_call_announcement", "list_drafts", "set_call_announcement", "show_board"]);
     assert.equal(byName.show_board._meta.ui.resourceUri, "ui://two-hats/board");
     assert.equal(byName.create_item._meta.ui.resourceUri, "ui://two-hats/draft");
     assert.equal(byName.list_drafts._meta.ui.resourceUri, "ui://two-hats/drafts");
     assert.equal(byName.show_board.annotations.readOnlyHint, true);
     assert.match(byName.approve_draft.description, /explicitly/);
+    assert.match(byName.set_call_announcement.description, /explicitly/);
     for (const tool of tools) {
       assert.ok(!JSON.stringify(tool.inputSchema).includes("church_id"), `${tool.name} must not accept church_id`);
     }
+  });
+
+  test("the call line tools refuse cleanly when the call worker isn't connected", async () => {
+    const result = await mcp.callTool({ name: "get_call_announcement", arguments: {} });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /isn't connected/);
   });
 
   test("the card resource is an MCP App that declares its font origin", async () => {

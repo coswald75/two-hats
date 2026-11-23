@@ -1,0 +1,74 @@
+// What callers hear on the Two Hats phone line after their name. Blank means the line reads the
+// upcoming schedule from ProvBot. The church is always the signed-in leader's.
+import { useEffect, useState } from "preact/hooks";
+import { CALL_ANNOUNCEMENT_MAX, type CallAnnouncement } from "@two-hats/shared/call-announcement";
+import { api } from "./api";
+
+export function CallLine() {
+  const [current, setCurrent] = useState<CallAnnouncement | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
+
+  useEffect(() => {
+    api.callAnnouncement().then((data) => {
+      if ("configured" in data) return setOffline(true);
+      setCurrent(data);
+      setText(data.body ?? "");
+    }).catch((e: Error) => setError(e.message));
+  }, []);
+
+  const save = async (body: string | null) => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const data = await api.setCallAnnouncement(body);
+      setCurrent(data);
+      setText(data.body ?? "");
+      setMessage(data.body ? "Saved. Callers hear this from the next call." : "Cleared. Callers hear the ProvBot schedule.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That didn't save.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (offline) {
+    return (
+      <section class="call-line" aria-labelledby="call-line-title">
+        <h2 id="call-line-title">Call line announcement</h2>
+        <p class="hint">The phone line isn't connected to this board yet.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section class="call-line" aria-labelledby="call-line-title">
+      <h2 id="call-line-title">Call line announcement</h2>
+      <p class="intro">Callers hear their name, then this, then "Press 1 if you need something emailed to you, or stay on the line to talk in real time." Leave it blank to read the upcoming schedule from ProvBot. About 20 seconds is plenty. Callers who aren't on the team list hear it too, so keep it public.</p>
+      {error && <p class="error" role="alert">{error}</p>}
+      <div class="field">
+      <label for="call-line-text">What callers hear</label>
+      <textarea
+        id="call-line-text"
+        rows={4}
+        maxLength={CALL_ANNOUNCEMENT_MAX}
+        value={text}
+        placeholder={current?.source === "provbot" ? current.spoken : "Coming up this week..."}
+        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+        disabled={busy || !current}
+      />
+      </div>
+      <p class="hint">{text.length}/{CALL_ANNOUNCEMENT_MAX}{current?.source === "provbot" && !text ? " · Using the ProvBot schedule" : ""}</p>
+      <div class="actions">
+        <button class="primary" disabled={busy || !current || text.trim() === (current.body ?? "")} onClick={() => save(text)}>Save</button>
+        {current?.body && <button class="quiet" disabled={busy} onClick={() => save(null)}>Use ProvBot schedule</button>}
+      </div>
+      {message && <p class="hint" role="status">{message}</p>}
+      {current && <p class="hint">Callers hear: {current.preview}</p>}
+    </section>
+  );
+}

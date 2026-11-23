@@ -1047,3 +1047,20 @@ button.wide {
     min-height: 44px;
   }
 }
+
+/* The phone line's announcement, under This Week */
+.call-line {
+  margin-top: 28px;
+  padding: 22px 24px;
+  background: var(--th-surface);
+}
+
+.call-line h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+
+.call-line textarea {
+  width: 100%;
+  box-sizing: border-box;
+}

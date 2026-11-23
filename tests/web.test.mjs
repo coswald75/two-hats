@@ -1548,9 +1548,9 @@ test("the web Worker reaches the data only through the shared layer", () => {
 test("the web wrangler config has no route, so nothing here claims a domain", () => {
   const config = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
   assert.ok(!/"routes"/.test(config));
-  // The only plain var is the public demo switch; secrets never go in this file.
+  // The only plain vars are the public demo switch and the call line's public origin; secrets never go in this file.
   const vars = config.match(/"vars":\s*\{([^}]*)\}/g) ?? [];
-  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"open"\s*\}$/.test(block)));
+  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"open"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?\s*\}$/.test(block)));
 });
 
 test("onboarding copy has no em dash and does not name a prohibited network", () => {
