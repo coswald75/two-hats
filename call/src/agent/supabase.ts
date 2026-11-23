@@ -206,17 +206,18 @@ export class SupabasePastoralData implements PastoralData {
     };
   }
 
-  async hasPeople(): Promise<boolean> {
-    const rows = (await this.request("twohats", "/rest/v1/people?select=id&limit=1")) as unknown[] | null;
+  async hasPeople(churchId: string | null): Promise<boolean> {
+    if (!churchId) return false;
+    const rows = (await this.request("twohats", `/rest/v1/people?church_id=eq.${encodeURIComponent(churchId)}&select=id&limit=1`)) as unknown[] | null;
     return Array.isArray(rows) && rows.length > 0;
   }
 
-  async lookupPerson(name: string): Promise<PersonBrief | null> {
+  async lookupPerson(name: string, churchId: string | null): Promise<PersonBrief | null> {
     const filter = nameFilter(name);
-    if (!filter) return null;
+    if (!filter || !churchId) return null;
     const rows = (await this.request(
       "twohats",
-      `/rest/v1/people?${filter}&select=id,first_name,last_name,birthday,last_contact,next_follow_up,prayer_need,household_id&limit=1`,
+      `/rest/v1/people?church_id=eq.${encodeURIComponent(churchId)}&${filter}&select=id,first_name,last_name,birthday,last_contact,next_follow_up,prayer_need,household_id&limit=1`,
     )) as PersonRow[] | null;
     const row = rows?.[0];
     if (!row?.id) return null;
@@ -240,10 +241,11 @@ export class SupabasePastoralData implements PastoralData {
     };
   }
 
-  async prayerNeeds(): Promise<PrayerNeed[]> {
+  async prayerNeeds(churchId: string | null): Promise<PrayerNeed[]> {
+    if (!churchId) return [];
     const rows = (await this.request(
       "twohats",
-      "/rest/v1/people?prayer_need=not.is.null&select=first_name,last_name,prayer_need&limit=8",
+      `/rest/v1/people?church_id=eq.${encodeURIComponent(churchId)}&prayer_need=not.is.null&select=first_name,last_name,prayer_need&limit=8`,
     )) as { first_name?: string | null; last_name?: string | null; prayer_need?: string | null }[] | null;
     return (rows ?? [])
       .filter((row) => row.prayer_need?.trim())

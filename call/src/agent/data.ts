@@ -1,7 +1,13 @@
 import type { Env } from "../env.ts";
+import { DEMO_CHURCH_ID } from "../../../packages/shared/src/seed.ts";
 import { sampleCaller, sampleLookup, samplePrayer, sampleTeaching } from "./sample.ts";
 import { sourceAbsent, SupabasePastoralData } from "./supabase.ts";
 import type { CallerRecord, CallRecordInput, PastoralData, PersonBrief, PrayerNeed, TeachingHit } from "./types.ts";
+
+/** Sample people may only be spoken to the sample church (or when no church is known, as in tests). Never to a real church. */
+export function sampleAllowed(churchId: string | null): boolean {
+  return !churchId || churchId === DEMO_CHURCH_ID;
+}
 
 export class SamplePastoralData implements PastoralData {
   now: () => Date;
@@ -14,14 +20,14 @@ export class SamplePastoralData implements PastoralData {
   findCaller(phone: string): Promise<CallerRecord | null> {
     return Promise.resolve(sampleCaller(phone, this.now()));
   }
-  hasPeople(): Promise<boolean> {
-    return Promise.resolve(true);
+  hasPeople(churchId: string | null): Promise<boolean> {
+    return Promise.resolve(sampleAllowed(churchId));
   }
-  lookupPerson(name: string): Promise<PersonBrief | null> {
-    return Promise.resolve(sampleLookup(name, this.now()));
+  lookupPerson(name: string, churchId: string | null): Promise<PersonBrief | null> {
+    return Promise.resolve(sampleAllowed(churchId) ? sampleLookup(name, this.now()) : null);
   }
-  prayerNeeds(): Promise<PrayerNeed[]> {
-    return Promise.resolve(samplePrayer(this.now()));
+  prayerNeeds(churchId: string | null): Promise<PrayerNeed[]> {
+    return Promise.resolve(sampleAllowed(churchId) ? samplePrayer(this.now()) : []);
   }
   searchTeaching(): Promise<TeachingHit[]> {
     return Promise.resolve(sampleTeaching());
@@ -51,22 +57,15 @@ export class FallbackPastoralData implements PastoralData {
       throw error;
     }
   }
-  async hasPeople(): Promise<boolean> {
-    if (!this.live.configured()) return true;
-    return this.live.hasPeople();
+  async hasPeople(churchId: string | null): Promise<boolean> {
+    if (!this.live.configured()) return this.sample.hasPeople(churchId);
+    return this.live.hasPeople(churchId);
   }
-  async lookupPerson(name: string): Promise<PersonBrief | null> {
-    return this.orSample(name, (value) => this.live.lookupPerson(value), (value) => this.sample.lookupPerson(value));
+  async lookupPerson(name: string, churchId: string | null): Promise<PersonBrief | null> {
+    return this.orSample(churchId, () => this.live.lookupPerson(name, churchId), () => this.sample.lookupPerson(name, churchId), null);
   }
-  async prayerNeeds(): Promise<PrayerNeed[]> {
-    if (!this.live.configured()) return this.sample.prayerNeeds();
-    try {
-      if (!(await this.live.hasPeople())) return this.sample.prayerNeeds();
-      return await this.live.prayerNeeds();
-    } catch (error) {
-      if (sourceAbsent(error)) return this.sample.prayerNeeds();
-      throw error;
-    }
+  async prayerNeeds(churchId: string | null): Promise<PrayerNeed[]> {
+    return this.orSample(churchId, () => this.live.prayerNeeds(churchId), () => this.sample.prayerNeeds(churchId), []);
   }
   async searchTeaching(query: string): Promise<TeachingHit[]> {
     if (!this.live.configured()) return this.sample.searchTeaching(query);
@@ -86,17 +85,15 @@ export class FallbackPastoralData implements PastoralData {
       throw error;
     }
   }
-  private async orSample(
-    name: string,
-    live: (name: string) => Promise<PersonBrief | null>,
-    sample: (name: string) => Promise<PersonBrief | null>,
-  ): Promise<PersonBrief | null> {
-    if (!this.live.configured()) return sample(name);
+  /** A real church never falls back to sample people: an empty live answer stays empty. */
+  private async orSample<T>(churchId: string | null, live: () => Promise<T>, sample: () => Promise<T>, empty: T): Promise<T> {
+    const allowed = sampleAllowed(churchId);
+    if (!this.live.configured()) return allowed ? sample() : empty;
     try {
-      if (!(await this.live.hasPeople())) return sample(name);
-      return await live(name);
+      if (!(await this.live.hasPeople(churchId))) return allowed ? sample() : empty;
+      return await live();
     } catch (error) {
-      if (sourceAbsent(error)) return sample(name);
+      if (sourceAbsent(error) && allowed) return sample();
       throw error;
     }
   }

@@ -395,3 +395,45 @@ describe("spoken cleanup", () => {
     assert.equal(new DataError(404, "supabase_http_404").status, 404);
   });
 });
+
+describe("real church scoping", () => {
+  const REAL = "11111111-2222-4333-8444-555555555555";
+  const realCaller = { ...unknownCaller(), known: true, churchId: REAL, personId: "p1", name: "Test Pastor", firstName: "Test" };
+
+  test("a real church never hears sample people, even with no live source", async () => {
+    const data = sampleData();
+    const reply = await runTool("lookup_person", { name: "Dave Turner" }, { env: {}, caller: realCaller, pinOk: true, data });
+    assert.match(reply, /I don't have notes on that person yet/);
+    assert.doesNotMatch(reply, /Turner\./);
+    const prayer = await runTool("team_prayer_needs", {}, { env: {}, caller: realCaller, pinOk: true, data });
+    assert.match(prayer, /No prayer needs/);
+  });
+
+  test("live people reads are filtered to the caller's church, and an empty church does not fall back", async () => {
+    const urls = [];
+    const live = new SupabasePastoralData({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, async (url) => {
+      urls.push(String(url));
+      return Response.json(String(url).includes("select=id&limit=1") ? [{ id: "p1" }] : []);
+    });
+    const data = new FallbackPastoralData(live, sampleData());
+    const reply = await runTool("meeting_prep", { name: "Dave Turner" }, { env: {}, caller: realCaller, pinOk: true, data });
+    assert.match(reply, /I don't have notes on that person yet/);
+    const people = urls.filter((url) => url.includes("/rest/v1/people"));
+    assert.ok(people.length >= 2);
+    for (const url of people) assert.match(url, new RegExp(`church_id=eq\\.${REAL}`));
+  });
+
+  test("a man found with no notes gets the no-notes line, not invented detail", async () => {
+    const live = new SupabasePastoralData({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, async (url) => {
+      const u = String(url);
+      if (u.includes("/people?") && u.includes("ilike")) return Response.json([{ id: "p2", first_name: "Sample", last_name: "Brother" }]);
+      if (u.includes("/people?")) return Response.json([{ id: "p2" }]);
+      if (u.includes("/memberships")) return Response.json([{ role: "member" }]);
+      return Response.json([]);
+    });
+    const data = new FallbackPastoralData(live, sampleData());
+    const reply = await runTool("lookup_person", { name: "Sample Brother" }, { env: {}, caller: realCaller, pinOk: true, data });
+    assert.match(reply, /Sample Brother\. Role: member\./);
+    assert.match(reply, /I don't have notes on him yet/);
+  });
+});
