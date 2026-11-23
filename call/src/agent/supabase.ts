@@ -217,7 +217,7 @@ export class SupabasePastoralData implements PastoralData {
     if (!filter || !churchId) return null;
     const rows = (await this.request(
       "twohats",
-      `/rest/v1/people?church_id=eq.${encodeURIComponent(churchId)}&${filter}&select=id,first_name,last_name,birthday,last_contact,next_follow_up,prayer_need,household_id,relationship_note&order=last_name,first_name&limit=6`,
+      `/rest/v1/people?church_id=eq.${encodeURIComponent(churchId)}&${filter}&select=id,first_name,last_name,birthday,last_contact,next_follow_up,prayer_need,household_id,relationship_note,phone,email,address&order=last_name,first_name&limit=6`,
     )) as PersonRow[] | null;
     const list = (rows ?? []).filter((item) => item?.id);
     if (!list.length) return null;
@@ -245,6 +245,10 @@ export class SupabasePastoralData implements PastoralData {
       lastContact: speakDate(row.last_contact),
       nextFollowUp: speakDate(row.next_follow_up),
       prayerNeed: row.prayer_need?.trim() || null,
+      phone: row.phone?.trim() || null,
+      email: row.email?.trim() || null,
+      address: row.address?.trim() || household?.address?.trim() || null,
+      homePhone: household?.phone?.trim() || null,
     };
   }
 
@@ -293,11 +297,11 @@ export class SupabasePastoralData implements PastoralData {
     }
   }
 
-  private async household(id: string): Promise<{ anniversary?: string | null; kids?: string | null; notes?: string | null } | null> {
+  private async household(id: string): Promise<HouseholdRow | null> {
     const rows = (await this.request(
       "twohats",
-      `/rest/v1/households?id=eq.${encodeURIComponent(id)}&select=anniversary,kids,notes&limit=1`,
-    )) as { anniversary?: string | null; kids?: string | null; notes?: string | null }[] | null;
+      `/rest/v1/households?id=eq.${encodeURIComponent(id)}&select=anniversary,kids,notes,address,phone&limit=1`,
+    )) as HouseholdRow[] | null;
     return rows?.[0] ?? null;
   }
 
@@ -360,6 +364,14 @@ export class SupabasePastoralData implements PastoralData {
   }
 }
 
+interface HouseholdRow {
+  anniversary?: string | null;
+  kids?: string | null;
+  notes?: string | null;
+  address?: string | null;
+  phone?: string | null;
+}
+
 interface PersonRow {
   id?: string;
   first_name?: string | null;
@@ -370,6 +382,9 @@ interface PersonRow {
   prayer_need?: string | null;
   household_id?: string | null;
   relationship_note?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
 }
 
 function nameFilter(name: string): string | null {

@@ -43,14 +43,12 @@ function sampleData() {
 }
 
 describe("agent menu", () => {
-  test("the greeting offers press 1 or a question, and a timeout can join the relay", async () => {
+  test("the greeting offers press 1 or a live talk, and a timeout can join the relay", async () => {
     const url = "https://call.example/agent";
     const response = await handleAgent(formRequest(url, { CallSid: "CA12345678", From: "+19135550101" }), env());
     const xml = await response.text();
     assert.equal(response.headers.get("content-type"), "text/xml; charset=utf-8");
-    assert.match(xml, /This is Two Hats/);
-    assert.match(xml, /press 1/);
-    assert.match(xml, /ask your question/);
+    assert.match(xml, /Press 1 if you need something emailed to you, or stay on the line to talk in real time\./);
     assert.match(xml, /<Gather input="dtmf speech"/);
     assert.match(xml, /action="https:\/\/call\.example\/agent\?step=menu"/);
     assert.match(xml, /wss:\/\/call\.example\/relay\/CA12345678/);

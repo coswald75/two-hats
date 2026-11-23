@@ -2,6 +2,7 @@ import { buildDriverPrompt, completeWithLlm, safetyFlags, type DriverPrompt } fr
 import type { Env } from "../env.ts";
 import { expandVerses } from "../esv.ts";
 import { createCallerMailer, createMailer, sendCallerNote, sendPlan, type Mailer } from "../mail.ts";
+import { createChurchInfo, speakDay, type ChurchInfo } from "./church.ts";
 import { logEvent } from "./log.ts";
 import { spokenText } from "./speak.ts";
 import type { CallerRecord, PastoralData, PersonBrief, ToolName } from "./types.ts";
@@ -18,6 +19,41 @@ export const AGENT_TOOL_SCHEMAS: ToolSchema[] = [
     name: "search_teaching",
     description: "Search Providence sermons and the Watson, Gouge, and Baxter books. Call this before a teaching question. Summarize. Do not read a long excerpt aloud.",
     input_schema: { type: "object", properties: { query: { type: "string", description: "The topic or question." } }, required: ["query"] },
+  },
+  {
+    name: "church_info",
+    description: "The church's approved facts from ProvBot: service times, location, what to expect, kids, beliefs, ministries, community groups, giving, leadership, contact. Call this before answering any question about the church itself.",
+    input_schema: { type: "object", properties: { topic: { type: "string", description: "What he is asking about, like service times or kids." } }, required: ["topic"] },
+  },
+  {
+    name: "church_schedule",
+    description: "What is coming up at church: the pastors' announcement, upcoming events with dates, and the Sunday service time.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "recent_sermons",
+    description: "The most recent sermons, newest first, with dates and series.",
+    input_schema: { type: "object", properties: { limit: { type: "integer", description: "How many, 1 to 8. Default 5." } } },
+  },
+  {
+    name: "teaching_topic",
+    description: "The church's own written teaching on a felt-need topic: anxiety, marriage, suffering, generosity, prayer, parenting, forgiveness, community, or envy.",
+    input_schema: { type: "object", properties: { topic: { type: "string", description: "One of: anxiety, marriage, suffering, generosity, prayer, parenting, forgiveness, community, envy." } }, required: ["topic"] },
+  },
+  {
+    name: "pastor_availability",
+    description: "Open windows on the pastor's calendar for a meeting. You cannot book; a pastor confirms.",
+    input_schema: { type: "object", properties: { days: { type: "integer", description: "How many days ahead. Default 14." } } },
+  },
+  {
+    name: "contact_info",
+    description: "Phone, email, and address on file for one person in this church. Read a phone number digit by digit. Read an address only if he asks for it.",
+    input_schema: { type: "object", properties: { name: { type: "string", description: "The person." } }, required: ["name"] },
+  },
+  {
+    name: "upcoming_dates",
+    description: "Birthdays, anniversaries, and follow-ups in this church in the next N days, plus church events.",
+    input_schema: { type: "object", properties: { days: { type: "integer", description: "How many days ahead, 1 to 90. Default 14." } } },
   },
   {
     name: "lookup_person",
@@ -55,12 +91,13 @@ export interface ToolContext {
   complete?: (prompt: DriverPrompt) => Promise<string>;
   mailer?: Mailer;
   callerMailer?: Mailer;
+  church?: ChurchInfo;
 }
 
 export function gateTool(name: ToolName, caller: CallerRecord, pinOk: boolean): string | null {
   const access = TOOL_ACCESS[name];
   if (access === "public") return null;
-  if (!caller.known) return "This number is not on the team list. You can only search teaching. Say that, and do not invent member details.";
+  if (!caller.known) return "This number is not on the team list. You can only share teaching and public church information. Say that, and do not invent member details.";
   if (access === "pin" && caller.pinHash && !pinOk) {
     return "PIN required. Ask him to key his four digit PIN on the keypad, then call this tool again. Do not ask him to say the digits.";
   }
@@ -101,6 +138,14 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
   const fetchImpl = ctx.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   try {
     if (name === "search_teaching") return await searchTeaching(String(input.query ?? ""), ctx);
+    const church = ctx.church ?? createChurchInfo(ctx.env, fetchImpl);
+    if (name === "church_info") return await church.churchInfo();
+    if (name === "church_schedule") return await church.schedule(ctx.caller.churchId);
+    if (name === "recent_sermons") return await church.recentSermons(Number(input.limit ?? 5));
+    if (name === "teaching_topic") return await church.topic(String(input.topic ?? ""));
+    if (name === "pastor_availability") return await church.openSlots(Number(input.days ?? 14));
+    if (name === "contact_info") return await contact(String(input.name ?? ""), ctx);
+    if (name === "upcoming_dates") return await upcoming(Number(input.days ?? 14), ctx, church);
     if (name === "lookup_person") return await lookup(String(input.name ?? ""), ctx, false);
     if (name === "meeting_prep") return await lookup(String(input.name ?? ""), ctx, true);
     if (name === "team_prayer_needs") return await prayer(ctx);
@@ -130,6 +175,38 @@ async function lookup(name: string, ctx: ToolContext, prep: boolean): Promise<st
   const body = points(person);
   if (!hasNotes(person)) return `${body} Say: I don't have notes on him yet beyond his name. Do not guess a family or any other detail.`;
   return prep ? `Give him two or three of these points, not the whole list, unless he asks for more. ${body}` : body;
+}
+
+async function contact(name: string, ctx: ToolContext): Promise<string> {
+  const person = await ctx.data.lookupPerson(name, ctx.caller.churchId);
+  if (!person) return "Say: I don't have that person on file. Do not guess a number or address.";
+  if (person.alsoMatches && person.alsoMatches.length > 1) {
+    return spokenText(`More than one person matches: ${person.alsoMatches.join(", ")}. Ask which one he means.`);
+  }
+  const lines = [`${person.name}.`];
+  if (person.phone) lines.push(`Mobile: ${person.phone}.`);
+  if (person.homePhone && person.homePhone !== person.phone) lines.push(`Home phone: ${person.homePhone}.`);
+  if (person.email) lines.push(`Email: ${person.email}.`);
+  if (person.address) lines.push(`Address: ${person.address}.`);
+  if (lines.length === 1) return `${lines[0]} Say: I don't have a phone, email, or address on file for them.`;
+  return `Contact on file. Read a phone number digit by digit. ${spokenText(lines.join(" "))}`;
+}
+
+async function upcoming(days: number, ctx: ToolContext, church: ChurchInfo): Promise<string> {
+  const span = Math.min(Math.max(Math.trunc(days) || 14, 1), 90);
+  const [dates, events] = await Promise.all([
+    ctx.caller.churchId ? church.upcomingDates(ctx.caller.churchId, span).catch(() => null) : Promise.resolve([]),
+    church.events(ctx.caller.churchId).catch(() => []),
+  ]);
+  if (dates === null) return "Those dates are not available right now. Say so, and do not invent them.";
+  const label = { birthday: "birthday", anniversary: "anniversary", follow_up: "follow-up due" } as const;
+  const parts: string[] = [];
+  if (dates.length) parts.push(`In the next ${span} days: ${dates.slice(0, 15).map((item) => `${item.name}, ${label[item.kind]}, ${speakDay(item.date)}`).join("; ")}.`);
+  if (dates.length > 15) parts.push(`And ${dates.length - 15} more.`);
+  const soon = events.filter((item) => item.date <= new Date(Date.now() + span * 86_400_000).toISOString().slice(0, 10));
+  if (soon.length) parts.push(`Church events: ${soon.map((item) => `${item.title}, ${speakDay(item.date)}`).join("; ")}.`);
+  if (!parts.length) return `No birthdays, anniversaries, follow-ups, or events in the next ${span} days. Say so.`;
+  return `Give the few that matter most unless he asks for all. ${spokenText(parts.join(" "))}`;
 }
 
 async function prayer(ctx: ToolContext): Promise<string> {

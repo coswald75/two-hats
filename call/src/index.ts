@@ -1,4 +1,5 @@
 import { handleAgent, handleRelay } from "./agent/route.ts";
+import { handleAnnouncement } from "./agent/announce.ts";
 import { handleSms } from "./agent/sms.ts";
 import { CallSession } from "./agent/session.ts";
 import type { Env } from "./env.ts";
@@ -15,6 +16,7 @@ export default {
       });
     }
     if (url.pathname === "/agent") return handleAgent(request, env);
+    if (url.pathname === "/announcement") return handleAnnouncement(request, env);
     if (url.pathname === "/sms") return handleSms(request, env, ctx);
     if (url.pathname.startsWith("/relay/")) return handleRelay(request, env);
     return handleVoice(request, env, ctx);
