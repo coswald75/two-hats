@@ -140,6 +140,32 @@ export class FixedAddressMailer implements Mailer {
   }
 }
 
+/** Emails the address on the caller record. The model never supplies `to`. */
+export async function sendCallerNote(
+  mailer: Mailer,
+  callerEmail: string,
+  note: { callerName: string; text: string },
+): Promise<void> {
+  const to = callerEmail.trim();
+  if (!EMAIL.test(to)) throw new Error("caller_email_missing");
+  const text = [
+    "Notes from your Two Hats call",
+    note.callerName ? `For: ${note.callerName}` : null,
+    "This is a short recap, not a transcript, and not counseling. Take it to your local church and its elders.",
+    "",
+    sanitizePlan(note.text),
+  ]
+    .filter((line): line is string => line !== null)
+    .join("\n");
+  await mailer.send({ to, subject: "Notes from your Two Hats call", text });
+}
+
+/** The caller's own inbox. This is not wrapped in the fixed test address. */
+export function createCallerMailer(env: { AGENTMAIL_API_KEY?: string; AGENTMAIL_INBOX_ID?: string }, fetchImpl: typeof fetch = fetch): Mailer {
+  if (!env.AGENTMAIL_API_KEY || !env.AGENTMAIL_INBOX_ID) throw new Error("mail_not_configured");
+  return new AgentMailMailer(env.AGENTMAIL_API_KEY, env.AGENTMAIL_INBOX_ID, fetchImpl);
+}
+
 export function createMailer(
   env: { AGENTMAIL_API_KEY?: string; AGENTMAIL_INBOX_ID?: string; TEST_EMAIL_TO?: string },
   fetchImpl: typeof fetch = fetch,

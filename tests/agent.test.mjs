@@ -1,0 +1,397 @@
+// The live /agent line: menu, signature, tool gates, streaming, and the sample fallback.
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { describe, test } from "node:test";
+import { Conversation } from "../call/src/agent/conversation.ts";
+import { FallbackPastoralData, SamplePastoralData } from "../call/src/agent/data.ts";
+import { agentAnthropicRequest, agentModel, streamAgentTurn } from "../call/src/agent/llm.ts";
+import { hashPin } from "../call/src/agent/pin.ts";
+import { agentSystemPrompt } from "../call/src/agent/prompt.ts";
+import { handleAgent, handleRelay, MENU_COPY, relaySignatureOk } from "../call/src/agent/route.ts";
+import { sampleLookup, samplePrayer } from "../call/src/agent/sample.ts";
+import { spokenText, TokenBuffer } from "../call/src/agent/speak.ts";
+import { bookSearchRequest, DataError, sermonSearchRequest, SupabasePastoralData, voyageRequest } from "../call/src/agent/supabase.ts";
+import { runTool } from "../call/src/agent/tools.ts";
+import { unknownCaller } from "../call/src/agent/types.ts";
+import worker from "../call/src/index.ts";
+
+const TOKEN = "test-auth-token";
+const NOW = new Date("2026-11-05T18:00:00.000Z");
+const TEST_EMAIL = "plans@example.com";
+const SPEECH = "Tell me about Dave, he is struggling and I need a plan.";
+
+function sign(url, params, token = TOKEN) {
+  const names = [...new Set(params.keys())].sort();
+  let data = url;
+  for (const name of names) data += name + params.get(name);
+  return createHmac("sha1", token).update(data).digest("base64");
+}
+
+function formRequest(url, fields, token = TOKEN) {
+  const params = new URLSearchParams(fields);
+  return new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": sign(url, params, token) },
+    body: params.toString(),
+  });
+}
+
+const env = (extra = {}) => ({ TWILIO_AUTH_TOKEN: TOKEN, TEST_EMAIL_TO: TEST_EMAIL, ...extra });
+
+function sampleData() {
+  return new SamplePastoralData(() => NOW);
+}
+
+describe("agent menu", () => {
+  test("the greeting offers press 1 or a question, and a timeout can join the relay", async () => {
+    const url = "https://call.example/agent";
+    const response = await handleAgent(formRequest(url, { CallSid: "CA12345678", From: "+19135550101" }), env());
+    const xml = await response.text();
+    assert.equal(response.headers.get("content-type"), "text/xml; charset=utf-8");
+    assert.match(xml, /This is Two Hats/);
+    assert.match(xml, /press 1/);
+    assert.match(xml, /ask your question/);
+    assert.match(xml, /<Gather input="dtmf speech"/);
+    assert.match(xml, /action="https:\/\/call\.example\/agent\?step=menu"/);
+    assert.match(xml, /wss:\/\/call\.example\/relay\/CA12345678/);
+    assert.match(xml, /dtmfDetection="true"/);
+    assert.match(xml, /interruptible="speech"/);
+    assert.match(xml, /Bye-vocational/);
+    assert.doesNotMatch(xml, /\u2014/);
+    assert.doesNotMatch(xml, /Sovereign Grace/);
+    assert.equal(MENU_COPY.includes("\u2014"), false);
+  });
+
+  test("press 1 redirects to /voice, and speech connects without putting the words in the log", async () => {
+    const lines = [];
+    const log = console.log;
+    console.log = (...args) => lines.push(args.map(String).join(" "));
+    try {
+      const pressed = await (
+        await handleAgent(formRequest("https://call.example/agent?step=menu", { CallSid: "CA12345678", Digits: "1", From: "+19135550101" }), env())
+      ).text();
+      assert.match(pressed, /<Redirect method="POST">https:\/\/call\.example\/voice<\/Redirect>/);
+      assert.doesNotMatch(pressed, /ConversationRelay/);
+
+      const spoken = await (
+        await handleAgent(
+          formRequest("https://call.example/agent?step=menu", { CallSid: "CA12345678", SpeechResult: SPEECH, From: "+19135550101" }),
+          env(),
+        )
+      ).text();
+      assert.match(spoken, /<Parameter name="opening"/);
+      assert.match(spoken, /ConversationRelay/);
+      assert.doesNotMatch(spoken, /welcomeGreeting/);
+    } finally {
+      console.log = log;
+    }
+    const joined = lines.join("\n");
+    assert.match(joined, /agent_report/);
+    assert.match(joined, /agent_connect/);
+    assert.doesNotMatch(joined, /struggling/);
+    assert.doesNotMatch(joined, /555/);
+  });
+
+  test("a bad signature is refused, and /voice through the worker is unchanged", async () => {
+    const url = "https://call.example/agent";
+    const unsigned = new Request(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "CallSid=CA12345678" });
+    assert.equal((await handleAgent(unsigned, env())).status, 403);
+    assert.equal((await handleAgent(formRequest(url, { CallSid: "CA12345678" }, "other"), env())).status, 403);
+
+    const voice = await worker.fetch(formRequest("https://call.example/voice", { From: "+19135550101", CallSid: "CA1" }), env(), { waitUntil() {} });
+    const xml = await voice.text();
+    assert.match(xml, /Hello, Dave/);
+    assert.match(xml, /action="https:\/\/call\.example\/voice\?step=heard"/);
+    assert.doesNotMatch(xml, /ConversationRelay/);
+  });
+});
+
+describe("relay handshake", () => {
+  test("accepts the signature on the wss url Twilio requested", async () => {
+    const wss = "wss://call.example/relay/CA12345678";
+    const https = "https://call.example/relay/CA12345678";
+    const request = new Request(https, { headers: { Upgrade: "websocket", "X-Twilio-Signature": sign(wss, new URLSearchParams()) } });
+    assert.equal(await relaySignatureOk(TOKEN, request), true);
+    let forwarded = "";
+    const namespace = {
+      idFromName(name) {
+        forwarded = name;
+        return name;
+      },
+      get() {
+        return { fetch: async () => new Response("forwarded", { status: 200 }) };
+      },
+    };
+    const response = await handleRelay(request, env({ CALL_SESSION: namespace }));
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "forwarded");
+    assert.equal(forwarded, "CA12345678");
+    const bad = new Request(https, { headers: { Upgrade: "websocket", "X-Twilio-Signature": "nope" } });
+    assert.equal((await handleRelay(bad, env({ CALL_SESSION: namespace }))).status, 403);
+  });
+});
+
+describe("sample tools and gates", () => {
+  test("an unknown caller can search teaching and cannot read a household", async () => {
+    const data = sampleData();
+    const caller = unknownCaller();
+    const teaching = await runTool("search_teaching", { query: "hope" }, { env: {}, caller, pinOk: false, data });
+    assert.match(teaching, /Psalm 23/);
+    assert.match(teaching, /Sample library/);
+    const hidden = await runTool("lookup_person", { name: "Dave Turner" }, { env: {}, caller, pinOk: true, data });
+    assert.match(hidden, /not on the team list/);
+    assert.doesNotMatch(hidden, /Laura/);
+  });
+
+  test("a sample caller hears Dave's household, and private sample needs stay out", async () => {
+    const data = sampleData();
+    const caller = await data.findCaller("+1 (913) 555-0101");
+    assert.equal(caller.firstName, "Dave");
+    assert.equal(caller.email, "dave@example.com");
+    const prep = await runTool("meeting_prep", { name: "Dave Turner" }, { env: {}, caller, pinOk: true, data });
+    assert.match(prep, /Laura/);
+    assert.match(prep, /Owen/);
+    assert.match(prep, /Claire/);
+    assert.match(prep, /Bivo men/);
+    const prayer = samplePrayer(NOW).map((need) => need.name + " " + need.need).join(" ");
+    assert.match(prayer, /Walt Brenner/);
+    assert.doesNotMatch(prayer, /Greg Novak/);
+    assert.doesNotMatch(prayer, /biopsy/);
+    assert.equal(sampleLookup("Greg Novak", NOW), null);
+  });
+
+  test("a PIN gates person tools, and the digits are not logged", async () => {
+    const pinHash = await hashPin("2468");
+    const data = sampleData();
+    const base = await data.findCaller("+19135550100");
+    const caller = { ...base, pinHash };
+    const blocked = await runTool("lookup_person", { name: "Dave" }, { env: {}, caller, pinOk: false, data });
+    assert.match(blocked, /PIN required/);
+    assert.doesNotMatch(blocked, /Laura/);
+
+    const lines = [];
+    const log = console.log;
+    console.log = (...args) => lines.push(args.map(String).join(" "));
+    const spoken = [];
+    const convo = new Conversation({
+      data,
+      stream: async () => ({ text: "", toolCalls: [], stop: "end" }),
+      runTool: async () => "",
+    });
+    convo.caller = caller;
+    try {
+      for (const digit of "2468") {
+        await convo.handle({ type: "dtmf", digit }, { text: (token) => spoken.push(token) }, new AbortController().signal);
+      }
+    } finally {
+      console.log = log;
+    }
+    assert.equal(convo.pinOk, true);
+    assert.match(spoken.join(" "), /Thank you/);
+    assert.doesNotMatch(lines.join("\n"), /2468/);
+    const open = await runTool("lookup_person", { name: "Dave" }, { env: {}, caller, pinOk: true, data });
+    assert.match(open, /Laura/);
+  });
+
+  test("driver_plan emails only TEST_EMAIL_TO, and send_summary uses the address on file", async () => {
+    const data = sampleData();
+    const caller = await data.findCaller("+19135550101");
+    const plans = [];
+    const notes = [];
+    const plan = await runTool(
+      "driver_plan",
+      { situation: "Meeting with Mike about the job site.", to: "pastor@realchurch.org" },
+      {
+        env: env({ ANTHROPIC_API_KEY: "k" }),
+        caller,
+        pinOk: true,
+        data,
+        complete: async (prompt) => {
+          assert.match(prompt.user, /Mike/);
+          assert.match(prompt.system, /DRIVER/);
+          return "Data. Ask plenty of questions.\n\nVerses.\nJohn 11:35\n\nEncouragement. Hope.";
+        },
+        mailer: { async send(message) { plans.push(message); return { id: "1" }; } },
+      },
+    );
+    assert.match(plan, /on its way/);
+    assert.equal(plans.length, 1);
+    assert.equal(plans[0].to, TEST_EMAIL);
+    assert.doesNotMatch(plans[0].text, /pastor@realchurch.org/);
+
+    const note = await runTool(
+      "send_summary",
+      { summary: "He asked about Dave's week.", to: "pastor@realchurch.org", email: "pastor@realchurch.org" },
+      {
+        env: {},
+        caller,
+        pinOk: true,
+        data,
+        callerMailer: { async send(message) { notes.push(message); return { id: "2" }; } },
+      },
+    );
+    assert.match(note, /address on file/);
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].to, "dave@example.com");
+    assert.match(notes[0].text, /Dave's week/);
+    assert.doesNotMatch(notes[0].text, /pastor@realchurch.org/);
+  });
+
+  test("a live miss is not filled in from the sample list, and a missing table is", async () => {
+    const empty = new SupabasePastoralData({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, async () => Response.json([]));
+    const strict = new FallbackPastoralData(empty, sampleData());
+    assert.equal(await strict.findCaller("+19135550101"), null);
+
+    const missing = new SupabasePastoralData({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, async () => new Response("no", { status: 404 }));
+    const loose = new FallbackPastoralData(missing, sampleData());
+    assert.equal((await loose.findCaller("+19135550101")).firstName, "Dave");
+    assert.equal(await loose.findCaller("+19135550999"), null);
+  });
+});
+
+describe("teaching requests", () => {
+  test("sermon search matches ProvBot's RPC shape, and books filter Watson, Gouge, and Baxter", () => {
+    const cfg = { SUPABASE_URL: "https://db.example/", SUPABASE_AGENT_KEY: "service-key", SERMON_SEARCH_RPC: "bot_search_sermons" };
+    const sermon = sermonSearchRequest(cfg, "hope", [0.25, 0.5]);
+    assert.equal(sermon.url, "https://db.example/rest/v1/rpc/bot_search_sermons");
+    assert.equal(sermon.init.headers.apikey, "service-key");
+    assert.equal(sermon.init.headers.authorization, "Bearer service-key");
+    const body = JSON.parse(sermon.init.body);
+    assert.equal(body.p_query_text, "hope");
+    assert.equal(body.p_query_embedding, "[0.25,0.5]");
+    assert.equal(body.p_match_count, 3);
+    const voyage = voyageRequest("voyage-key", "hope");
+    assert.equal(voyage.url, "https://api.voyageai.com/v1/embeddings");
+    assert.equal(JSON.parse(voyage.init.body).model, "voyage-3.5");
+    assert.equal(JSON.parse(voyage.init.body).input_type, "query");
+    for (const author of ["Watson", "Gouge", "Baxter"]) {
+      const book = bookSearchRequest(cfg, "conscience", author);
+      assert.equal(book.url, "https://db.example/rest/v1/rpc/book_semantic_search_text");
+      assert.equal(JSON.parse(book.init.body).author_filter, author);
+    }
+  });
+});
+
+describe("streaming", () => {
+  test("low effort is set, the first token is timed, and the token is not logged", async () => {
+    const prompt = { system: "Be brief.", user: "Hi" };
+    const request = agentAnthropicRequest("key", agentModel({ AGENT_MODEL: "claude-sonnet-5-5" }, "anthropic"), prompt.system, [{ role: "user", content: prompt.user }]);
+    const body = JSON.parse(request.init.body);
+    assert.equal(body.model, "claude-sonnet-5-5");
+    assert.equal(body.stream, true);
+    assert.equal(body.output_config.effort, "low");
+    assert.equal(body.temperature, undefined);
+    assert.equal(request.init.headers["anthropic-version"], "2026-10-21");
+
+    const sse = [
+      'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello there."}}',
+      "",
+      'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}',
+      "",
+    ].join("\n");
+    const lines = [];
+    const log = console.log;
+    console.log = (...args) => lines.push(args.map(String).join(" "));
+    let seen = "";
+    try {
+      const result = await streamAgentTurn({ ANTHROPIC_API_KEY: "key" }, "sys", [{ role: "user", content: "hi" }], { onText: (delta) => (seen += delta) }, async (url, init) => {
+        assert.equal(url, "https://api.anthropic.com/v1/messages");
+        assert.equal(JSON.parse(init.body).output_config.effort, "low");
+        return new Response(sse, { status: 200 });
+      });
+      assert.equal(result.text, "Hello there.");
+      assert.equal(seen, "Hello there.");
+    } finally {
+      console.log = log;
+    }
+    const joined = lines.join("\n");
+    assert.match(joined, /agent_first_token/);
+    assert.match(joined, /"ms":\d+/);
+    assert.match(joined, /anthropic/);
+    assert.doesNotMatch(joined, /Hello/);
+  });
+
+  test("a tool call is assembled, then the spoken reply is a short sentence", async () => {
+    const calls = [];
+    const convo = new Conversation({
+      data: sampleData(),
+      async stream(_system, messages, onText) {
+        const last = messages.at(-1);
+        if (typeof last?.content === "string") {
+          return { text: "", toolCalls: [{ id: "toolu_1", name: "search_teaching", input: { query: "hope" } }], stop: "tool_use" };
+        }
+        onText("Psalm 23 is a good place to start.");
+        return { text: "Psalm 23 is a good place to start.", toolCalls: [], stop: "end" };
+      },
+      async runTool(name, input) {
+        calls.push({ name, input });
+        return "Sample. Psalm 23.";
+      },
+    });
+    const sent = [];
+    await convo.handle(
+      { type: "setup", from: "+19135550999", customParameters: { opening: "What does the church say about hope?" } },
+      { text: (token, last) => sent.push({ token, last }) },
+      new AbortController().signal,
+    );
+    assert.equal(calls[0].name, "search_teaching");
+    assert.equal(calls[0].input.query, "hope");
+    assert.match(sent.map((item) => item.token).join(""), /Psalm 23 is a good place to start/);
+    assert.equal(sent.at(-1).last, true);
+    assert.equal(convo.caller.known, false);
+  });
+
+  test("an interrupt keeps only the words already heard", async () => {
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const convo = new Conversation({
+      data: sampleData(),
+      async stream(_system, _messages, onText, signal) {
+        onText("Hello there, friend. This sentence keeps going past the cutoff so the rest can be dropped.");
+        await gate;
+        if (signal.aborted) throw new DOMException("The operation was aborted", "AbortError");
+        onText(" Do not say this part.");
+        return { text: "nope", toolCalls: [], stop: "end" };
+      },
+      async runTool() {
+        return "";
+      },
+    });
+    const sent = [];
+    const controller = new AbortController();
+    const pending = convo.handle({ type: "prompt", voicePrompt: "Hello", last: true }, { text: (token) => sent.push(token) }, controller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const heard = sent.filter(Boolean).join("");
+    assert.match(heard, /Hello there/);
+    convo.interrupt(heard.slice(0, 12));
+    controller.abort();
+    release();
+    await pending;
+    const last = convo.messages.at(-1);
+    assert.equal(last.role, "assistant");
+    assert.equal(last.content, heard.slice(0, 12));
+    assert.doesNotMatch(last.content, /Do not say/);
+  });
+});
+
+describe("spoken cleanup", () => {
+  test("an em dash, the network name, and bivocational are cleaned before they are spoken", () => {
+    const buffer = new TokenBuffer();
+    const first = buffer.push("He is a bivocational pastor \u2014 ");
+    const rest = buffer.finish();
+    assert.doesNotMatch(first + rest, /\u2014/);
+    assert.match(first + rest, /Bye-vocational/);
+    assert.equal(spokenText("Sovereign Grace men"), "your church men");
+    const prompt = agentSystemPrompt(unknownCaller(), false);
+    assert.match(prompt, /911/);
+    assert.match(prompt, /988/);
+    assert.match(prompt, /mandatory reporting/);
+    assert.match(prompt, /ESV/);
+    assert.match(prompt, /Bye-vocational/);
+    assert.match(prompt, /not a counselor/);
+    assert.doesNotMatch(prompt, /\u2014/);
+    assert.equal(new DataError(404, "supabase_http_404").status, 404);
+  });
+});

@@ -26,3 +26,21 @@ TEST_EMAIL_TO=
 
 # Optional. Crossway ESV API token. Without it, verses stay references only.
 ESV_API_KEY=
+
+# Live assistant (/agent). See call/README.md. None of these belong in the repo.
+# AGENT_MODEL defaults to claude-sonnet-5-5 at low effort. The DRIVER plan still uses ANTHROPIC_MODEL.
+AGENT_MODEL=
+
+# PostgREST origin and a server key that can read the twohats schema and call the public search RPCs.
+SUPABASE_URL=
+SUPABASE_AGENT_KEY=
+
+# Optional RPC names. Defaults: bot_search_sermons and book_semantic_search_text.
+SERMON_SEARCH_RPC=
+BOOK_SEARCH_RPC=
+
+# Optional. Needed for sermon search, same Voyage call ProvBot uses. Book search embeds itself.
+VOYAGE_API_KEY=
+
+# Optional. Church id stored on call_logs when the caller is not on the allowlist.
+AGENT_CHURCH_ID=

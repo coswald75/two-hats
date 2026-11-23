@@ -1,0 +1,253 @@
+import { pinMatches } from "./pin.ts";
+import { agentSystemPrompt } from "./prompt.ts";
+import { spokenText, TokenBuffer } from "./speak.ts";
+import type { CallerRecord, ChatMessage, PastoralData, ToolCall } from "./types.ts";
+import { isToolName, unknownCaller } from "./types.ts";
+import { logEvent } from "./log.ts";
+
+export interface Outbound {
+  text(token: string, last: boolean): void;
+}
+
+export interface RelayInbound {
+  type?: string;
+  from?: string;
+  voicePrompt?: string;
+  last?: boolean;
+  digit?: string;
+  utteranceUntilInterrupt?: string;
+  connectionType?: string;
+  customParameters?: { opening?: string };
+}
+
+export interface StreamResult {
+  text: string;
+  toolCalls: ToolCall[];
+  stop: "end" | "tool_use";
+}
+
+export interface ConversationDeps {
+  data: PastoralData;
+  stream: (system: string, messages: ChatMessage[], onText: (delta: string) => void, signal: AbortSignal) => Promise<StreamResult>;
+  runTool: (name: string, input: Record<string, unknown>, caller: CallerRecord, pinOk: boolean) => Promise<string>;
+}
+
+export interface Snapshot {
+  caller: CallerRecord;
+  phone: string | null;
+  pinOk: boolean;
+  digits: string;
+  pinAttempts: number;
+  messages: ChatMessage[];
+  toolsUsed: string[];
+  partial: string;
+  logged: boolean;
+}
+
+const MAX_MESSAGES = 24;
+const MAX_SPEECH = 2_000;
+
+export function callSummary(tools: string[]): string {
+  const used = tools.filter((name) => isToolName(name));
+  return used.length ? `Live conversation. Tools: ${used.join(", ")}. No transcript stored.` : "Live conversation. No transcript stored.";
+}
+
+export class Conversation {
+  caller: CallerRecord = unknownCaller();
+  phone: string | null = null;
+  pinOk = false;
+  digits = "";
+  pinAttempts = 0;
+  messages: ChatMessage[] = [];
+  toolsUsed: string[] = [];
+  partial = "";
+  logged = false;
+  private cancel = 0;
+  private deps: ConversationDeps;
+
+  constructor(deps: ConversationDeps) {
+    this.deps = deps;
+  }
+
+  snapshot(): Snapshot {
+    return {
+      caller: this.caller,
+      phone: this.phone,
+      pinOk: this.pinOk,
+      digits: this.digits,
+      pinAttempts: this.pinAttempts,
+      messages: this.messages,
+      toolsUsed: this.toolsUsed,
+      partial: this.partial,
+      logged: this.logged,
+    };
+  }
+
+  restore(snapshot: Snapshot): void {
+    this.caller = snapshot.caller;
+    this.phone = snapshot.phone;
+    this.pinOk = snapshot.pinOk;
+    this.digits = snapshot.digits;
+    this.pinAttempts = snapshot.pinAttempts;
+    this.messages = snapshot.messages;
+    this.toolsUsed = snapshot.toolsUsed;
+    this.partial = snapshot.partial;
+    this.logged = snapshot.logged;
+  }
+
+  /** Stop the in-flight reply and keep only what the caller actually heard. */
+  interrupt(utterance: string): void {
+    this.cancel += 1;
+    const heard = utterance.trim();
+    const source = this.partial;
+    if (!source && !heard) return;
+    let kept = heard || source;
+    if (heard && source) {
+      const at = source.indexOf(heard);
+      kept = at >= 0 ? source.slice(0, at + heard.length) : heard;
+    }
+    this.commitPartial(kept);
+  }
+
+  async handle(message: RelayInbound, outbound: Outbound, signal: AbortSignal): Promise<void> {
+    if (message.type === "setup") {
+      await this.setup(message, outbound, signal);
+      return;
+    }
+    if (message.type === "prompt") {
+      if (message.last === false) return;
+      const speech = (message.voicePrompt ?? "").trim();
+      if (!speech) return;
+      await this.turn(speech, outbound, signal);
+      return;
+    }
+    if (message.type === "dtmf") await this.digit(message.digit ?? "", outbound);
+  }
+
+  private async setup(message: RelayInbound, outbound: Outbound, signal: AbortSignal): Promise<void> {
+    const from = message.from?.trim() || "";
+    if (from) this.phone = from;
+    const found = from ? await this.deps.data.findCaller(from) : null;
+    const next = found ?? unknownCaller();
+    const samePerson = Boolean(next.personId && next.personId === this.caller.personId);
+    this.caller = next;
+    if (!samePerson) this.pinOk = next.known && !next.pinHash;
+    if (message.connectionType === "reconnect") return;
+    const opening = message.customParameters?.opening?.trim();
+    if (opening) await this.turn(opening, outbound, signal);
+  }
+
+  private async digit(digit: string, outbound: Outbound): Promise<void> {
+    if (!this.caller.pinHash || this.pinOk || this.pinAttempts >= 5) return;
+    if (digit === "*" || digit === "#") {
+      this.digits = "";
+      return;
+    }
+    if (!/^[0-9]$/.test(digit)) return;
+    this.digits += digit;
+    if (this.digits.length < 4) return;
+    const attempt = this.digits;
+    this.digits = "";
+    const ok = await pinMatches(attempt, this.caller.pinHash);
+    if (ok) {
+      this.pinOk = true;
+      this.pinAttempts = 0;
+      this.say(outbound, "Thank you.");
+      logEvent("agent_pin", { ok: true });
+      return;
+    }
+    this.pinAttempts += 1;
+    this.say(outbound, this.pinAttempts >= 5 ? "That PIN didn't match. I can still help with a teaching question." : "That PIN didn't match. Please try again.");
+    logEvent("agent_pin", { ok: false });
+  }
+
+  private say(outbound: Outbound, line: string): void {
+    const text = spokenText(line);
+    if (text) outbound.text(text, false);
+    outbound.text("", true);
+  }
+
+  private commitPartial(text: string): void {
+    const clean = spokenText(text).trim();
+    this.partial = "";
+    if (!clean) return;
+    const last = this.messages.at(-1);
+    if (last?.role === "assistant" && last.content === clean) return;
+    this.messages.push({ role: "assistant", content: clean });
+    this.trim();
+  }
+
+  private trim(): void {
+    if (this.messages.length > MAX_MESSAGES) this.messages.splice(0, this.messages.length - MAX_MESSAGES);
+  }
+
+  private async turn(speech: string, outbound: Outbound, signal: AbortSignal): Promise<void> {
+    const token = this.cancel;
+    const still = () => token === this.cancel && !signal.aborted;
+    this.messages.push({ role: "user", content: speech.slice(0, MAX_SPEECH) });
+    this.trim();
+    let streamed = "";
+    const buffer = new TokenBuffer();
+    const flush = (delta: string, last: boolean) => {
+      if (!still()) return;
+      if (delta) {
+        streamed += delta;
+        this.partial = spokenText(streamed).trim();
+        outbound.text(delta, false);
+      }
+      if (last) outbound.text("", true);
+    };
+    for (let round = 0; round < 4 && still(); round++) {
+      let result: StreamResult;
+      try {
+        result = await this.deps.stream(
+          agentSystemPrompt(this.caller, this.pinOk),
+          this.messages,
+          (delta) => {
+            const piece = buffer.push(delta);
+            if (piece) flush(piece, false);
+          },
+          signal,
+        );
+      } catch (error) {
+        if (!still() || (error instanceof Error && error.name === "AbortError")) return;
+        logEvent("agent_turn_failed", { reason: "stream" });
+        this.say(outbound, "I lost my place. Please say that again.");
+        return;
+      }
+      if (!still()) return;
+      const tail = buffer.finish();
+      if (tail) flush(tail, false);
+      if (result.toolCalls.length) {
+        if (streamed.trim()) flush("", true);
+        const blocks: Extract<ChatMessage, { role: "assistant" }>["content"] = spokenText(result.text).trim()
+          ? [{ type: "text", text: spokenText(result.text) }, ...result.toolCalls.map((call) => ({ type: "tool_use" as const, id: call.id, name: call.name, input: call.input }))]
+          : result.toolCalls.map((call) => ({ type: "tool_use" as const, id: call.id, name: call.name, input: call.input }));
+        this.messages.push({ role: "assistant", content: blocks });
+        const results = [];
+        for (const call of result.toolCalls) {
+          if (!still()) return;
+          let content = "That tool is not available.";
+          try {
+            content = await this.deps.runTool(call.name, call.input, this.caller, this.pinOk);
+            if (isToolName(call.name) && !this.toolsUsed.includes(call.name)) this.toolsUsed.push(call.name);
+          } catch {
+            content = "That lookup is not available right now.";
+            logEvent("agent_tool_failed", { tool: isToolName(call.name) ? call.name : "unknown" });
+          }
+          results.push({ type: "tool_result" as const, tool_use_id: call.id, content: content.slice(0, MAX_SPEECH) });
+        }
+        this.messages.push({ role: "user", content: results });
+        streamed = "";
+        this.partial = "";
+        continue;
+      }
+      const spoken = spokenText(result.text).trim() || spokenText(streamed).trim();
+      if (spoken) this.messages.push({ role: "assistant", content: spoken });
+      flush("", true);
+      this.partial = "";
+      this.trim();
+      return;
+    }
+  }
+}
