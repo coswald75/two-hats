@@ -17,6 +17,7 @@
     "AUTH_MODE": "open",
     "CALL_WORKER_URL": "https://two-hats-call.chris-386.workers.dev"
   },
+  "services": [{ "binding": "CALL_WORKER", "service": "two-hats-call" }],
   "durable_objects": {
     "bindings": [
       { "name": "MCP_OBJECT", "class_name": "TwoHatsMCP" },
