@@ -10,7 +10,14 @@
   // workers.dev only. A custom domain would be a DNS change, which needs Chris's OK.
   "workers_dev": true,
   // Texted replies stay off until the A2P campaign is approved. Then set this to "true" and deploy.
-  "vars": { "SMS_REPLIES_ENABLED": "false" },
+  // Voice: ElevenLabs "Brian" on v4 Turbo. Rollback: AGENT_TTS_PROVIDER "Amazon", AGENT_VOICE "Joanna-Neural",
+  // AGENT_GREETING_MODE "gather", then npx wrangler deploy.
+  "vars": {
+    "SMS_REPLIES_ENABLED": "false",
+    "AGENT_TTS_PROVIDER": "ElevenLabs",
+    "AGENT_VOICE": "nPczCjzI2devNBz1zQrb-v4_turbo",
+    "AGENT_GREETING_MODE": "relay"
+  },
   // Logs are event names only. Invocation logs are off so a Twilio body (the transcript) is not stored.
   "observability": {
     "enabled": true,
