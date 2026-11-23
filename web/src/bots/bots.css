@@ -1,0 +1,49 @@
+/* Bots pages. Same paper, teal, and serif as the rest of the board. */
+.bot-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 8px; }
+.bot-card { display: block; padding: 20px; border: 1px solid var(--th-rule); border-radius: var(--th-radius); background: var(--th-surface); color: inherit; text-decoration: none; }
+.bot-card:hover, .bot-card:focus-visible { border-color: var(--th-teal); }
+.bot-card h2 { margin: 0 0 2px; font-family: var(--th-serif); font-size: 1.35rem; color: var(--th-teal-dark); }
+.bot-card p { margin: 0 0 10px; color: var(--th-text-2); }
+.bot-sub { font-size: 0.85rem; color: var(--th-text-3) !important; }
+.bot-open { color: var(--th-teal); font-weight: 500; }
+.page-head .eyebrow a { color: inherit; }
+.bot-note { margin: 0 0 20px; padding: 10px 14px; background: var(--th-highlight); border-radius: var(--th-radius); color: var(--th-text-2); font-size: 0.92rem; }
+.bot-saved { color: var(--th-teal-dark); font-weight: 500; }
+.bot-section { margin: 0 0 28px; padding: 0 0 20px; border-bottom: 1px solid var(--th-rule); }
+.bot-section h2 { margin: 0 0 6px; font-family: var(--th-serif); font-size: 1.2rem; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bot-section h3 { margin: 16px 0 4px; font-size: 1rem; }
+.bot-section .call-line { margin: 8px 0 0; }
+.bot-section .call-line h2 { display: none; }
+.bot-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font: 500 0.72rem/1.6 Inter, system-ui, sans-serif; letter-spacing: 0.02em; vertical-align: middle; }
+.bot-tag.live { background: var(--th-tint); color: var(--th-teal-dark); }
+.bot-tag.sample { background: var(--th-highlight); color: #7a5a12; }
+.bot-tag.soon { background: #f3e3de; color: var(--th-rust); }
+.bot-toggle, .bot-radio { display: flex; gap: 10px; align-items: flex-start; padding: 5px 0; cursor: pointer; }
+.bot-toggle input, .bot-radio input { margin-top: 4px; accent-color: var(--th-teal); }
+.bot-quote { display: block; color: var(--th-text-3); font-size: 0.88rem; }
+.bot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
+.bot-list { margin: 4px 0 0; padding-left: 20px; color: var(--th-text-2); }
+.bot-row { display: flex; gap: 12px; align-items: center; margin-top: 10px; }
+.bot-table-wrap { overflow-x: auto; }
+.bot-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.bot-table th { text-align: left; font-weight: 500; color: var(--th-text-3); padding: 6px 8px; border-bottom: 1px solid var(--th-rule); }
+.bot-table td { padding: 6px 8px; border-bottom: 1px solid var(--th-rule); }
+.bot-table input[type="email"], .bot-table input:not([type]) { width: 100%; min-width: 9rem; padding: 4px 6px; border: 1px solid var(--th-rule); border-radius: 6px; background: var(--th-surface); font: inherit; }
+.bot-table input[type="checkbox"] { accent-color: var(--th-teal); }
+.bot-stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.bot-stats span { padding: 2px 10px; border: 1px solid var(--th-rule); border-radius: 999px; font-size: 0.85rem; color: var(--th-text-2); }
+.bot-search { display: flex; gap: 10px; margin: 0 0 12px; }
+.bot-search input { flex: 1; padding: 6px 10px; border: 1px solid var(--th-rule); border-radius: 6px; font: inherit; background: var(--th-surface); }
+.bot-advisory { margin-bottom: 10px; }
+.bot-group { border: 1px solid var(--th-rule); border-radius: var(--th-radius); background: var(--th-surface); margin: 0 0 10px; padding: 0 14px; }
+.bot-group.warning { border-color: #e2c3b9; }
+.bot-group summary { display: flex; justify-content: space-between; padding: 12px 0; cursor: pointer; font-weight: 500; }
+.bot-group-count { color: var(--th-text-3); font-weight: 400; }
+.bot-perms { list-style: none; margin: 8px 0 12px; padding: 0; }
+.bot-perms li { padding: 8px 0; border-top: 1px solid var(--th-rule); }
+.bot-perms li.dim .bot-toggle span, .bot-perm.dim .bot-toggle span { color: var(--th-text-3); }
+.bot-perm { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.bot-perm.child { margin-left: 26px; }
+.bot-perm select { padding: 3px 6px; border: 1px solid var(--th-rule); border-radius: 6px; background: var(--th-surface); font: inherit; font-size: 0.88rem; }
+.bot-meta, .bot-cols { margin: 2px 0 0 26px; font-size: 0.82rem; color: var(--th-text-3); }
+.bot-cols { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; }

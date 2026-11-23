@@ -892,6 +892,54 @@ describe("on mock data", () => {
       await context.close();
     });
 
+    test("Bots: AA Bot and Web Bot pages show the sample church, say what is live, and keep choices in this browser", async () => {
+      const { page, context, problems } = await open();
+      await signInOnPage(page);
+      const clean = async () => {
+        const text = await page.locator("main").innerText();
+        assert.doesNotMatch(text, /\u2014/);
+        assert.doesNotMatch(text, /Sovereign Grace/);
+        return text;
+      };
+      await nav(page, "Bots").click();
+      await page.getByRole("heading", { name: "Bots", level: 1 }).waitFor();
+      await page.getByText(/AA Bot stands for Almost Analog Bot/).waitFor();
+      await clean();
+
+      await page.getByRole("link", { name: /AA Bot/ }).click();
+      await page.getByRole("heading", { name: "AA Bot", level: 1 }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/bots/aa");
+      await page.getByText("(913) 513-2698", { exact: false }).first().waitFor();
+      await page.getByText("Waiting on Twilio registration").waitFor();
+      await page.getByRole("table").waitFor();
+      const aa = await clean();
+      // Only made-up contact details: 555 numbers and example.org addresses.
+      const emails = await page.locator(".bot-table input[type=email]").evaluateAll((els) => els.map((el) => el.value));
+      assert.ok(emails.length > 0);
+      assert.ok(emails.every((e) => e.endsWith("@example.org")), "sample addresses only");
+      const phones = await page.locator(".bot-table td:nth-child(2) input").evaluateAll((els) => els.map((el) => el.value));
+      assert.ok(phones.every((p) => p.includes("555")), "sample numbers only");
+      assert.match(aa, /Sample only/);
+      await page.getByLabel(/Offer "Press 1 for a report"/).uncheck();
+      await page.reload();
+      await page.getByRole("heading", { name: "AA Bot", level: 1 }).waitFor();
+      assert.equal(await page.getByLabel(/Offer "Press 1 for a report"/).isChecked(), false, "saved in this browser");
+
+      await page.goto(`${base}/bots/web`);
+      await page.getByRole("heading", { name: "Web Bot", level: 1 }).waitFor();
+      await page.getByText("Not enforced yet").waitFor();
+      await page.getByLabel("Service Times clearance").waitFor();
+      const levels = await page.getByLabel("Service Times clearance").locator("option").allInnerTexts();
+      assert.deepEqual(levels, ["Public", "Members", "Leaders", "Elders"]);
+      await page.getByLabel("Service Times clearance").selectOption("elders");
+      await page.reload();
+      assert.equal(await page.getByLabel("Service Times clearance").inputValue(), "elders");
+      await clean();
+      await page.screenshot({ path: `${OUT}bots-web.png`, fullPage: true });
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
     test("a pastor can walk the onboarding intake and resume it on this browser", async () => {
       const { page, context, problems } = await open();
       await signInOnPage(page);
@@ -1554,7 +1602,7 @@ test("the web wrangler config has no route, so nothing here claims a domain", ()
 });
 
 test("onboarding copy has no em dash and does not name a prohibited network", () => {
-  for (const file of ["../web/src/Onboarding.tsx", "../web/src/onboarding/crm.ts", "../web/src/onboarding/model.ts", "../web/src/onboarding/onboarding.css", "../web/src/onboarding/DatabaseSection.tsx", "../web/src/onboarding/spreadsheet.ts", "../web/src/onboarding/planning-center.ts", "../web/src/App.tsx"]) {
+  for (const file of ["../web/src/Onboarding.tsx", "../web/src/onboarding/crm.ts", "../web/src/onboarding/model.ts", "../web/src/onboarding/onboarding.css", "../web/src/onboarding/DatabaseSection.tsx", "../web/src/onboarding/spreadsheet.ts", "../web/src/onboarding/planning-center.ts", "../web/src/App.tsx", "../web/src/bots/Bots.tsx", "../web/src/bots/aa-settings.ts", "../web/src/bots/permissions.ts", "../web/src/bots/provbot-inventory.ts", "../web/src/bots/bots.css"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.ok(!source.includes("\u2014"), file);
     assert.ok(!source.includes("Sovereign Grace"), file);

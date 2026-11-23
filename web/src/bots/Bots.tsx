@@ -1,0 +1,304 @@
+// Bots: the AA Bot (phone and text line) and the Web Bot (church website chat).
+// The board's sign-in is relaxed, so everything here is the sample church. Settings without a
+// backend are saved in this browser only and say so.
+import type { BoardData } from "@two-hats/shared/types";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { CallLine } from "../CallLine";
+import {
+  AA_NUMBER,
+  AA_STORAGE_KEY,
+  GREETINGS,
+  LIVE_TOPICS,
+  REPORT_TOPICS,
+  restoreAa,
+  sampleElders,
+  type AaSettings,
+  type ElderSetting,
+  type GreetingStyle,
+} from "./aa-settings";
+import { currentLabel, defaults, LEVEL_LABEL, LEVELS, matches, restore, STORAGE_KEY, type Level, type PermissionState } from "./permissions";
+import { PROVBOT_INVENTORY as INV } from "./provbot-inventory";
+import "./bots.css";
+
+export const BOTS_PATHS = { index: "/bots", aa: "/bots/aa", web: "/bots/web" } as const;
+
+export function isBotsPath(pathname: string): boolean {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  return path === "/bots" || path.startsWith("/bots/");
+}
+
+export function botsTitle(pathname: string): string {
+  const path = pathname.replace(/\/+$/, "");
+  return path === BOTS_PATHS.aa ? "AA Bot" : path === BOTS_PATHS.web ? "Web Bot" : "Bots";
+}
+
+const AA_SUMMARY = `AA Bot stands for Almost Analog Bot. It connects AI to your elders' phone number, ${AA_NUMBER}, by voice and text. It's the least technically intrusive way in, so it works well for older guys: no app, no password, just call or text.`;
+const WEB_SUMMARY = "Web Bot is a traditional chat assistant on the church website. Visitors and members type a question and get an answer from what the church has published. You decide here what it may see, and at what clearance.";
+
+function Tag({ kind, children }: { kind: "live" | "sample" | "soon"; children: string }) {
+  return <span class={`bot-tag ${kind}`}>{children}</span>;
+}
+
+function Head({ eyebrow, title, intro, go }: { eyebrow: string; title: string; intro: string; go: (path: string) => void }) {
+  return (
+    <header class="page-head">
+      <p class="eyebrow">
+        <a href={BOTS_PATHS.index} onClick={(e) => { e.preventDefault(); go(BOTS_PATHS.index); }}>Bots</a>
+        {eyebrow ? ` · ${eyebrow}` : ""}
+      </p>
+      <h1>{title}</h1>
+      <hr class="rule" />
+      <p class="intro">{intro}</p>
+    </header>
+  );
+}
+
+function useSaved<T>(key: string, restoreFn: (raw: string | null) => T): [T, (next: T) => void, boolean] {
+  const [value, setValue] = useState<T>(() => restoreFn(safeGet(key)));
+  const [flash, setFlash] = useState(false);
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(false), 1400);
+    return () => clearTimeout(t);
+  }, [flash]);
+  const save = (next: T) => {
+    setValue(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Private browsing: keep it on screen only.
+    }
+    setFlash(true);
+  };
+  return [value, save, flash];
+}
+
+function safeGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function Bots({ pathname, go, board }: { pathname: string; go: (path: string) => void; board: BoardData | null }) {
+  const path = pathname.replace(/\/+$/, "");
+  if (path === BOTS_PATHS.aa) return <AaBot go={go} board={board} />;
+  if (path === BOTS_PATHS.web) return <WebBot go={go} />;
+  return (
+    <>
+      <Head eyebrow="" title="Bots" intro="The assistants that answer for your church, and how each one behaves." go={go} />
+      <div class="bot-cards">
+        <a class="bot-card" href={BOTS_PATHS.aa} onClick={(e) => { e.preventDefault(); go(BOTS_PATHS.aa); }}>
+          <h2>AA Bot</h2>
+          <p class="bot-sub">Phone and text line · {AA_NUMBER}</p>
+          <p>{AA_SUMMARY}</p>
+          <span class="bot-open">Open settings</span>
+        </a>
+        <a class="bot-card" href={BOTS_PATHS.web} onClick={(e) => { e.preventDefault(); go(BOTS_PATHS.web); }}>
+          <h2>Web Bot</h2>
+          <p class="bot-sub">Church website chat</p>
+          <p>{WEB_SUMMARY}</p>
+          <span class="bot-open">Open permissions</span>
+        </a>
+      </div>
+    </>
+  );
+}
+
+function Toggle({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <label class="bot-toggle">
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange((e.target as HTMLInputElement).checked)} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+function AaBot({ go, board }: { go: (path: string) => void; board: BoardData | null }) {
+  const [settings, save, flash] = useSaved<AaSettings>(AA_STORAGE_KEY, restoreAa);
+  const set = (patch: Partial<AaSettings>) => save({ ...settings, ...patch, updatedAt: new Date().toISOString() });
+  const elders = useMemo(() => sampleElders(board?.team ?? [], settings.elders), [board, settings.elders]);
+  const setElder = (row: ElderSetting, patch: Partial<ElderSetting>) => {
+    const next = { ...row, ...patch };
+    set({ elders: { ...settings.elders, [row.person_id]: { phone: next.phone, email: next.email, calls: next.calls, texts: next.texts } } });
+  };
+
+  return (
+    <>
+      <Head eyebrow={board?.church.name ?? "Sample church"} title="AA Bot" intro={AA_SUMMARY} go={go} />
+      <p class="bot-note" role="note">
+        This board is showing the sample church. Settings marked <Tag kind="sample">Sample only</Tag> are saved in this browser for the sample church and don't change the live phone line.
+        {flash && <span class="bot-saved" role="status"> Saved.</span>}
+      </p>
+
+      <section class="bot-section" aria-labelledby="aa-greeting">
+        <h2 id="aa-greeting">Greeting <Tag kind="sample">Sample only</Tag></h2>
+        <p class="hint">How the line answers a man it knows by caller ID. Callers it doesn't know always get a plain welcome.</p>
+        {(Object.keys(GREETINGS) as GreetingStyle[]).map((key) => (
+          <label class="bot-radio" key={key}>
+            <input type="radio" name="aa-greeting" checked={settings.greeting === key} onChange={() => set({ greeting: key })} />
+            <span>
+              {GREETINGS[key].label}
+              <span class="bot-quote">"{GREETINGS[key].sample}"</span>
+            </span>
+          </label>
+        ))}
+      </section>
+
+      <section class="bot-section" aria-labelledby="aa-announce">
+        <h2 id="aa-announce">What's coming up <Tag kind="live">Live</Tag></h2>
+        <p class="hint">The same announcement as on This Week. It saves to the signed-in church, which is the sample church for now.</p>
+        <CallLine />
+      </section>
+
+      <section class="bot-section" aria-labelledby="aa-press1">
+        <h2 id="aa-press1">Press 1 for a report <Tag kind="sample">Sample only</Tag></h2>
+        <Toggle label={'Offer "Press 1 for a report" in the greeting'} checked={settings.pressOne} onChange={(v) => set({ pressOne: v })} />
+        <p class="hint">On the live line it's on: pressing 1 asks what the report should be about, then emails it.</p>
+      </section>
+
+      <section class="bot-section" aria-labelledby="aa-live">
+        <h2 id="aa-live">Answered live on the call <Tag kind="sample">Sample only</Tag></h2>
+        <p class="hint">Quick lookups, one or two sentences each.</p>
+        <div class="bot-grid">
+          {LIVE_TOPICS.map((t) => (
+            <Toggle key={t.id} label={t.label} checked={settings.live[t.id] ?? true} onChange={(v) => set({ live: { ...settings.live, [t.id]: v } })} />
+          ))}
+        </div>
+        <h3>Sent as an emailed report</h3>
+        <p class="hint">The line confirms the topic in one line, then writes the report and emails it to the caller's address on file.</p>
+        <ul class="bot-list">{REPORT_TOPICS.map((t) => <li key={t}>{t}</li>)}</ul>
+      </section>
+
+      <section class="bot-section" aria-labelledby="aa-texts">
+        <h2 id="aa-texts">Texts and photos</h2>
+        <Toggle label="Take photos by text (receipts, handwritten notes, anything) and ask what to do with them" checked={settings.photos} onChange={(v) => set({ photos: v })} />
+        <p class="hint"><Tag kind="sample">Sample only</Tag> Photo intake is on for the live line. A man can answer "keep this", "email me", or "add it to his notes".</p>
+        <div class="bot-row">
+          <span>Text replies</span>
+          <Tag kind="soon">Waiting on Twilio registration</Tag>
+        </div>
+        <p class="hint">Until the carrier approves the texting registration, replies to texts go to the man's email instead.</p>
+      </section>
+
+      <section class="bot-section" aria-labelledby="aa-elders">
+        <h2 id="aa-elders">Elders on the line <Tag kind="sample">Sample only</Tag></h2>
+        <p class="hint">Each man's caller ID, where his reports go, and whether he can call or text. These are the sample church's men with made-up numbers. Real names and numbers come in after real sign-in is back.</p>
+        {!board && <p class="hint">Loading the team…</p>}
+        {board && !elders.length && <p class="hint">No men on the sample team yet.</p>}
+        {elders.length > 0 && (
+          <div class="bot-table-wrap">
+            <table class="bot-table">
+              <thead>
+                <tr><th>Name</th><th>Phone</th><th>Email for reports</th><th>Calls</th><th>Texts</th><th>PIN</th></tr>
+              </thead>
+              <tbody>
+                {elders.map((row) => (
+                  <tr key={row.person_id}>
+                    <td>{row.name}</td>
+                    <td><input aria-label={`${row.name} phone`} value={row.phone} onChange={(e) => setElder(row, { phone: (e.target as HTMLInputElement).value.slice(0, 20) })} /></td>
+                    <td><input aria-label={`${row.name} email`} type="email" value={row.email} onChange={(e) => setElder(row, { email: (e.target as HTMLInputElement).value.slice(0, 120) })} /></td>
+                    <td><input type="checkbox" aria-label={`${row.name} may call`} checked={row.calls} onChange={(e) => setElder(row, { calls: (e.target as HTMLInputElement).checked })} /></td>
+                    <td><input type="checkbox" aria-label={`${row.name} may text`} checked={row.texts} onChange={(e) => setElder(row, { texts: (e.target as HTMLInputElement).checked })} /></td>
+                    <td><Tag kind="soon">Coming soon</Tag></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+function WebBot({ go }: { go: (path: string) => void }) {
+  const [state, save, flash] = useSaved<PermissionState>(STORAGE_KEY, (raw) => restore(INV, raw));
+  const [query, setQuery] = useState("");
+  const get = (id: string) => state.resources[id] ?? { enabled: false, level: "leaders" as Level };
+  const change = (id: string, patch: Partial<{ enabled: boolean; level: Level }>) =>
+    save({ ...state, updatedAt: new Date().toISOString(), resources: { ...state.resources, [id]: { ...get(id), ...patch } } });
+  const items = INV.groups.flatMap((g) => g.items);
+  const enabled = items.filter((i) => get(i.id).enabled).length;
+  const liveToday = items.filter((i) => i.current && i.current !== "none").length;
+
+  return (
+    <>
+      <Head eyebrow="Church website chat" title="Web Bot" intro={WEB_SUMMARY} go={go} />
+      <p class="bot-note" role="note">
+        <Tag kind="soon">Not enforced yet</Tag> These boxes are a plan, not a switch. Choices are saved in this browser only and don't change the live website chat. Making them enforce access needs a database table and a chat update, and that waits on your OK.
+        {flash && <span class="bot-saved" role="status"> Saved.</span>}
+      </p>
+
+      <section class="bot-section" aria-labelledby="web-perms">
+        <h2 id="web-perms">Permissions</h2>
+        <p class="hint">
+          Check what the assistant may use, and pick who may see it: {LEVELS.map((l) => LEVEL_LABEL[l]).join(", ")}. The website chat is public today, so anything above Public stays out of it until a members sign-in exists.
+          Inventory from {INV.generatedAt}: names and counts only, no personal data.
+        </p>
+        <div class="bot-stats">
+          <span><strong>{enabled}</strong> of {items.length} checked</span>
+          <span><strong>{liveToday}</strong> in the live chat today</span>
+          <span>{INV.counts.publicTables} tables · {INV.counts.edgeFunctions} functions</span>
+        </div>
+        <div class="bot-search">
+          <input type="search" placeholder="Filter by name, table, or column" value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} aria-label="Filter" />
+          <button class="quiet" onClick={() => save(defaults(INV))}>Reset to today's access</button>
+        </div>
+        {INV.advisories.map((a) => <p class="hint bot-advisory" key={a}>{a}</p>)}
+        {INV.groups.map((group) => {
+          const shown = group.items.filter((item) => matches(group, item, query));
+          if (!shown.length) return null;
+          return (
+            <details class={group.warning ? "bot-group warning" : "bot-group"} key={group.id} open={Boolean(query) || group.id === "faq"}>
+              <summary>
+                <span class="bot-group-title">{group.title}</span>
+                <span class="bot-group-count">{shown.filter((i) => get(i.id).enabled).length}/{shown.length}</span>
+              </summary>
+              <p class="hint">{group.blurb}</p>
+              <ul class="bot-perms">
+                {shown.map((item) => {
+                  const access = get(item.id);
+                  return (
+                    <li key={item.id} class={access.enabled ? "" : "dim"}>
+                      <div class="bot-perm">
+                        <Toggle label={item.label} checked={access.enabled} onChange={(v) => change(item.id, { enabled: v })} />
+                        <select aria-label={`${item.label} clearance`} value={access.level} onChange={(e) => change(item.id, { level: (e.target as HTMLSelectElement).value as Level })}>
+                          {LEVELS.map((l) => <option value={l} key={l}>{LEVEL_LABEL[l]}</option>)}
+                        </select>
+                      </div>
+                      <p class="bot-meta">
+                        {currentLabel(item.current)}
+                        {item.rows != null ? ` · ${item.rows.toLocaleString("en-US")} ${item.rows === 1 ? "row" : "rows"}` : ""}
+                        {item.rls === false ? " · RLS off" : ""}
+                        {item.currentNote ? ` · ${item.currentNote}` : ""}
+                      </p>
+                      {item.columns && <p class="bot-cols">{item.columns}</p>}
+                      {(item.sensitive ?? []).map((col) => {
+                        const c = get(col.id);
+                        return (
+                          <div class={c.enabled ? "bot-perm child" : "bot-perm child dim"} key={col.id}>
+                            <Toggle label={`${col.label}${col.current ? " (used today)" : ""}`} checked={c.enabled} onChange={(v) => change(col.id, { enabled: v })} />
+                            <select aria-label={`${col.label} clearance`} value={c.level} onChange={(e) => change(col.id, { level: (e.target as HTMLSelectElement).value as Level })}>
+                              {LEVELS.map((l) => <option value={l} key={l}>{LEVEL_LABEL[l]}</option>)}
+                            </select>
+                          </div>
+                        );
+                      })}
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
+          );
+        })}
+      </section>
+
+      <section class="bot-section">
+        <h2>More settings <Tag kind="soon">Coming soon</Tag></h2>
+        <p class="hint">Tone, the greeting on the website, hours, and who gets meeting requests.</p>
+      </section>
+    </>
+  );
+}
