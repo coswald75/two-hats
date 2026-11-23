@@ -1,6 +1,8 @@
 // The phone line's announcement, read and set from a leader's board. The call worker holds the
 // data; this sends the church from the leader's session, never from input, with a shared token.
 export interface CallAnnouncementEnv {
+  /** Service binding to the call worker. Workers on one account can't reach each other over workers.dev. */
+  CALL_WORKER?: { fetch: (input: string, init?: RequestInit) => Promise<Response> };
   /** Origin of the call worker, like https://two-hats-call.example.workers.dev. */
   CALL_WORKER_URL?: string;
   /** Shared secret, also set on the call worker. */
@@ -21,14 +23,15 @@ export interface CallAnnouncement {
 
 export const CALL_ANNOUNCEMENT_MAX = 600;
 
-export const callAnnouncementConfigured = (env: CallAnnouncementEnv) => Boolean(env.CALL_WORKER_URL?.trim() && env.ANNOUNCE_TOKEN?.trim());
+export const callAnnouncementConfigured = (env: CallAnnouncementEnv) => Boolean((env.CALL_WORKER || env.CALL_WORKER_URL?.trim()) && env.ANNOUNCE_TOKEN?.trim());
 
 async function send(env: CallAnnouncementEnv, init: RequestInit, query = ""): Promise<CallAnnouncement> {
   if (!callAnnouncementConfigured(env)) throw new Error("The call line isn't connected to this board yet.");
-  const origin = env.CALL_WORKER_URL!.trim().replace(/\/+$/, "");
+  const origin = (env.CALL_WORKER_URL?.trim() || "https://two-hats-call.internal").replace(/\/+$/, "");
+  const go = env.CALL_WORKER ? env.CALL_WORKER.fetch.bind(env.CALL_WORKER) : fetch;
   let response: Response;
   try {
-    response = await fetch(`${origin}/announcement${query}`, {
+    response = await go(`${origin}/announcement${query}`, {
       ...init,
       headers: { authorization: `Bearer ${env.ANNOUNCE_TOKEN!.trim()}`, "content-type": "application/json", ...(init.headers as Record<string, string> | undefined) },
       signal: AbortSignal.timeout(8_000),
