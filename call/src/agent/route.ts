@@ -1,14 +1,63 @@
 // Twilio voice webhook for the live assistant. /voice stays the one-turn DRIVER path.
 import type { Env } from "../env.ts";
 import { escapeXml, say, twilioSignatureValid, twimlDocument, twimlResponse } from "../twilio.ts";
+import { createChurchInfo, type ChurchInfo } from "./church.ts";
+import { createPastoralData } from "./data.ts";
 import { logEvent } from "./log.ts";
+import type { CallerRecord, PastoralData } from "./types.ts";
 
 const MAX_BODY = 64 * 1024;
 const MAX_OPENING = 500;
 const CALL_SID = /^CA[A-Za-z0-9]{8,34}$/;
 
-export const MENU_COPY =
-  "This is Two Hats. If you need a report emailed to you, press 1. Otherwise, stay on the line and ask your question.";
+export const MENU_COPY = "Press 1 if you need something emailed to you, or stay on the line to talk in real time.";
+const GREETING_BUDGET_MS = 2_500;
+const ANNOUNCEMENT_CACHE_MS = 60_000;
+const announcementCache = new Map<string, { text: string; at: number }>();
+
+/** Exactly what the caller hears before the menu. */
+export function greetingCopy(firstName: string | null, announcement: string): string {
+  const hello = firstName ? `Hey ${firstName}.` : "Welcome to Two Hats.";
+  return [hello, announcement.trim(), MENU_COPY].filter(Boolean).join(" ");
+}
+
+function withBudget<T>(work: Promise<T>, fallback: T, ms: number): Promise<T> {
+  return Promise.race([work.catch(() => fallback), new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
+}
+
+async function cachedAnnouncement(church: ChurchInfo, churchId: string | null): Promise<string> {
+  const key = churchId ?? "public";
+  const hit = announcementCache.get(key);
+  if (hit && Date.now() - hit.at < ANNOUNCEMENT_CACHE_MS) return hit.text;
+  const text = (await church.announcement(churchId)).spoken;
+  announcementCache.set(key, { text, at: Date.now() });
+  return text;
+}
+
+export function clearAnnouncementCache(): void {
+  announcementCache.clear();
+}
+
+export interface GreetingDeps {
+  data?: PastoralData;
+  church?: ChurchInfo;
+  budgetMs?: number;
+}
+
+/** Caller by number, then that church's announcement. Any failure or slow read falls back to a plain welcome. */
+export async function buildGreeting(env: Env, from: string, deps: GreetingDeps = {}): Promise<string> {
+  const data = deps.data ?? createPastoralData(env);
+  const church = deps.church ?? createChurchInfo(env);
+  const budget = deps.budgetMs ?? GREETING_BUDGET_MS;
+  const started = Date.now();
+  const caller: CallerRecord | null = from ? await withBudget(data.findCaller(from), null, budget) : null;
+  const known = Boolean(caller?.known);
+  const firstName = known && caller?.firstName && caller.firstName !== "pastor" ? caller.firstName : null;
+  const remaining = Math.max(budget - (Date.now() - started), 300);
+  const announcement = church.configured() ? await withBudget(cachedAnnouncement(church, known ? caller!.churchId : null), "", remaining) : "";
+  logEvent("agent_greeting", { known, announcement: announcement.length > 0 });
+  return greetingCopy(firstName, announcement);
+}
 
 const WELCOME = "I'm here. What's your question?";
 
@@ -83,10 +132,10 @@ function connectRelay(url: string, welcome: string | null, opening?: string): st
   );
 }
 
-export function menuTwiml(requestUrl: string, callSid: string): string {
+export function menuTwiml(requestUrl: string, callSid: string, greeting: string = greetingCopy(null, "")): string {
   return twimlDocument(
     `<Gather input="dtmf speech" numDigits="1" action="${escapeXml(menuAction(requestUrl))}" method="POST" timeout="5" speechTimeout="auto" language="en-US">` +
-      say(MENU_COPY) +
+      say(greeting) +
       `</Gather>` +
       connectRelay(relaySocketUrl(requestUrl, callSid), WELCOME),
   );
@@ -102,7 +151,7 @@ export function liveTwiml(requestUrl: string, callSid: string, opening: string):
   return twimlDocument(connectRelay(relaySocketUrl(requestUrl, callSid), welcome, opening || undefined));
 }
 
-export async function handleAgent(request: Request, env: Env): Promise<Response> {
+export async function handleAgent(request: Request, env: Env, deps: GreetingDeps = {}): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname !== "/agent") return new Response("Not found", { status: 404 });
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
@@ -119,7 +168,8 @@ export async function handleAgent(request: Request, env: Env): Promise<Response>
   const menu = url.searchParams.get("step") === "menu";
   if (!menu) {
     logEvent("agent_menu");
-    return twimlResponse(menuTwiml(request.url, callSid));
+    const greeting = await buildGreeting(env, (form.get("From") ?? "").trim(), deps);
+    return twimlResponse(menuTwiml(request.url, callSid, greeting));
   }
   if (digits === "1") {
     logEvent("agent_report");

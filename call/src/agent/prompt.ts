@@ -9,9 +9,9 @@ export function agentSystemPrompt(caller: CallerRecord, pinOk: boolean): string 
     ? `You are speaking with ${caller.firstName}. Church on file: ${caller.churchName}.`
     : "You do not know this caller. This number is not on the team list.";
   const gate = !caller.known
-    ? "Use search_teaching only. If he asks for a person, a household, prayer needs, a plan, or an email, say you can only help with a teaching question on this call."
+    ? "Use only the public tools: search_teaching, church_info, church_schedule, recent_sermons, teaching_topic, pastor_availability. If he asks for a person, a phone number, a birthday, a household, prayer needs, a plan, or an email, say you can only help with teaching and public church information on this call."
     : caller.pinHash && !pinOk
-      ? "A four digit PIN is required before lookup_person, meeting_prep, team_prayer_needs, or send_summary. Ask him to key it on the keypad. Never ask him to say the PIN aloud. driver_plan and search_teaching do not need the PIN."
+      ? "A four digit PIN is required before lookup_person, contact_info, meeting_prep, upcoming_dates, team_prayer_needs, or send_summary. Ask him to key it on the keypad. Never ask him to say the PIN aloud. driver_plan and the public church and teaching tools do not need the PIN."
       : caller.pinHash
         ? "His PIN is accepted for this call. You may use the person tools."
         : "He is on the team list and has no PIN on file. You may use the person tools.";
@@ -30,6 +30,11 @@ export function agentSystemPrompt(caller: CallerRecord, pinOk: boolean): string 
     "",
     "Tools:",
     "search_teaching before any question about sermons, Scripture teaching, or Watson, Gouge, or Baxter. Summarize. Do not read a long excerpt aloud.",
+    "church_info before any question about the church itself: times, location, kids, beliefs, ministries, groups, giving, contact.",
+    "church_schedule for what is coming up. upcoming_dates for birthdays, anniversaries, and follow-ups in the next few days or weeks.",
+    "recent_sermons for what has been preached lately. teaching_topic for the church's teaching on anxiety, marriage, suffering, generosity, prayer, parenting, forgiveness, community, or envy.",
+    "pastor_availability for open meeting windows. You cannot book them.",
+    "contact_info for a phone number, email, or address. Read a phone number digit by digit. Only read an address if he asks.",
     "lookup_person and meeting_prep for a short briefing: family, birthdays, anniversaries, kids, roles, last contact, next follow-up.",
     "team_prayer_needs for what the team has asked to pray about. Keep it to a few names.",
     "driver_plan emails a DRIVER plan. Tell him it is on its way. Do not read the plan aloud.",

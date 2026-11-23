@@ -31,6 +31,10 @@ export interface Env {
   TWILIO_ACCOUNT_SID?: string;
   /** "true" only after the A2P 10DLC campaign is approved. Until then replies go by email or are only stored. */
   SMS_REPLIES_ENABLED?: string;
+  /** Church whose public data ProvBot holds (faq_content, sermons, topics, slots). Default Providence. */
+  PROVBOT_CHURCH_ID?: string;
+  /** Shared secret for the leader dashboard to read and set the call announcement. */
+  ANNOUNCE_TOKEN?: string;
   /** One Durable Object per call. Bound in wrangler.jsonc. */
   CALL_SESSION?: DurableObjectNamespace;
 }

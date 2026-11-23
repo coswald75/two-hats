@@ -23,6 +23,10 @@ export interface PersonBrief {
   lastContact: string | null;
   nextFollowUp: string | null;
   prayerNeed: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  homePhone?: string | null;
 }
 
 export interface TeachingHit {
@@ -57,12 +61,32 @@ export interface PastoralData {
   recordCall(record: CallRecordInput): Promise<void>;
 }
 
-export type ToolName = "search_teaching" | "lookup_person" | "meeting_prep" | "team_prayer_needs" | "driver_plan" | "send_summary";
+export type ToolName =
+  | "search_teaching"
+  | "church_info"
+  | "church_schedule"
+  | "recent_sermons"
+  | "teaching_topic"
+  | "pastor_availability"
+  | "lookup_person"
+  | "contact_info"
+  | "meeting_prep"
+  | "upcoming_dates"
+  | "team_prayer_needs"
+  | "driver_plan"
+  | "send_summary";
 
 export type ToolAccess = "public" | "member" | "pin";
 
 export const TOOL_ACCESS: Record<ToolName, ToolAccess> = {
   search_teaching: "public",
+  church_info: "public",
+  church_schedule: "public",
+  recent_sermons: "public",
+  teaching_topic: "public",
+  pastor_availability: "public",
+  contact_info: "pin",
+  upcoming_dates: "pin",
   lookup_person: "pin",
   meeting_prep: "pin",
   team_prayer_needs: "pin",
