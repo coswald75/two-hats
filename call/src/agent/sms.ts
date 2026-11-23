@@ -411,7 +411,7 @@ export async function handleInstruction(
 /** A text question, answered with the same tools as the phone. PIN-protected callers get teaching only by text. */
 export async function answerText(env: Env, caller: CallerRecord, question: string, data: PastoralData, fetchImpl: typeof fetch): Promise<string> {
   const pinOk = caller.known && !caller.pinHash;
-  const system = `${agentSystemPrompt(caller, pinOk)}\n\nThis question came in by text message. Answer in plain text, at most four short sentences. A PIN cannot be keyed by text.`;
+  const system = `${agentSystemPrompt(caller, pinOk, "sms")}\n\nThis question came in by text message. For a study question, meeting prep, or anything long, call email_report and say the report is on its way. Answer in plain text, at most four short sentences. A PIN cannot be keyed by text.`;
   const messages: Array<{ role: "user" | "assistant"; content: unknown }> = [{ role: "user", content: question.slice(0, 1_500) }];
   for (let round = 0; round < 4; round += 1) {
     const result = await anthropic(env, { max_tokens: 800, system, tools: AGENT_TOOL_SCHEMAS, messages }, fetchImpl);

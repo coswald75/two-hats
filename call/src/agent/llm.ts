@@ -4,7 +4,7 @@
 import { chooseProvider, DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MODEL, type LlmProvider } from "../driver.ts";
 import type { Env } from "../env.ts";
 import { logEvent } from "./log.ts";
-import { AGENT_TOOL_SCHEMAS } from "./tools.ts";
+import { VOICE_TOOL_SCHEMAS } from "./tools.ts";
 import type { ChatMessage, ToolCall } from "./types.ts";
 
 const ANTHROPIC_VERSION = "2026-10-21";
@@ -37,11 +37,11 @@ export function agentAnthropicRequest(apiKey: string, model: string, system: str
       },
       body: JSON.stringify({
         model,
-        max_tokens: 800,
+        max_tokens: 400,
         stream: true,
         output_config: { effort: "low" },
         system,
-        tools: AGENT_TOOL_SCHEMAS,
+        tools: VOICE_TOOL_SCHEMAS,
         messages,
       }),
     },
@@ -83,7 +83,7 @@ export function agentOpenaiRequest(apiKey: string, model: string, system: string
         store: false,
         stream: true,
         messages: [{ role: "system", content: system }, ...openAiMessages(messages)],
-        tools: AGENT_TOOL_SCHEMAS.map((tool) => ({
+        tools: VOICE_TOOL_SCHEMAS.map((tool) => ({
           type: "function",
           function: { name: tool.name, description: tool.description, parameters: tool.input_schema },
         })),

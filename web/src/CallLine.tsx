@@ -48,7 +48,7 @@ export function CallLine() {
   return (
     <section class="call-line" aria-labelledby="call-line-title">
       <h2 id="call-line-title">Call line announcement</h2>
-      <p class="intro">Callers hear their name, then this, then "Press 1 if you need something emailed to you, or stay on the line to talk in real time." Leave it blank to read the upcoming schedule from ProvBot. About 20 seconds is plenty. Callers who aren't on the team list hear it too, so keep it public.</p>
+      <p class="intro">Callers are greeted by name and offered what's coming up. When they ask, the line reads this. Leave it blank to read the upcoming schedule from ProvBot. A sentence or two is plenty. Callers who aren't on the team list hear it too, so keep it public.</p>
       {error && <p class="error" role="alert">{error}</p>}
       <div class="field">
       <label for="call-line-text">What callers hear</label>
@@ -68,7 +68,7 @@ export function CallLine() {
         {current?.body && <button class="quiet" disabled={busy} onClick={() => save(null)}>Use ProvBot schedule</button>}
       </div>
       {message && <p class="hint" role="status">{message}</p>}
-      {current && <p class="hint">Callers hear: {current.preview}</p>}
+      {current && <p class="hint">{current.preview}</p>}
     </section>
   );
 }
