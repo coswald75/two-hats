@@ -437,3 +437,37 @@ describe("real church scoping", () => {
     assert.match(reply, /I don't have notes on him yet/);
   });
 });
+
+describe("church CRM lookups", () => {
+  const REAL = "11111111-2222-4333-8444-555555555555";
+  const caller = { ...unknownCaller(), known: true, churchId: REAL, personId: "p1", name: "Test Pastor", firstName: "Test" };
+  const db = (people) =>
+    new FallbackPastoralData(
+      new SupabasePastoralData({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, async (url) => {
+        const u = decodeURIComponent(String(url));
+        if (u.includes("select=id&limit=1")) return Response.json([{ id: "x" }]);
+        if (u.includes("/people?")) return Response.json(people.filter((p) => u.includes(p.first_name) || u.includes(p.last_name)));
+        if (u.includes("/households?")) return Response.json([{ anniversary: "2010-06-05", kids: "Kid A, born 2015-01-02", notes: "Husband: Sam Able. Wife: Jo Able." }]);
+        return Response.json([]);
+      }),
+      sampleData(),
+    );
+
+  test("a shared name asks which one he means", async () => {
+    const data = db([
+      { id: "a", first_name: "Sam", last_name: "Able" },
+      { id: "b", first_name: "Sam", last_name: "Baker" },
+    ]);
+    const reply = await runTool("lookup_person", { name: "Sam" }, { env: {}, caller, pinOk: true, data });
+    assert.match(reply, /More than one person matches: Sam Able, Sam Baker/);
+  });
+
+  test("household, kids, anniversary and relationship note are read for a real church", async () => {
+    const data = db([{ id: "a", first_name: "Sam", last_name: "Able", household_id: "h1", birthday: "1980-03-04", relationship_note: "Brother of Lee Able." }]);
+    const reply = await runTool("meeting_prep", { name: "Sam Able" }, { env: {}, caller, pinOk: true, data });
+    assert.match(reply, /Wife: Jo Able/);
+    assert.match(reply, /Brother of Lee Able/);
+    assert.match(reply, /Kids: Kid A/);
+    assert.doesNotMatch(reply, /I don't have notes/);
+  });
+});
