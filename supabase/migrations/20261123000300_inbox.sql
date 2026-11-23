@@ -30,6 +30,7 @@ alter table twohats.inbox_items enable row level security;
 revoke all on twohats.inbox_items from authenticated, anon, public;
 grant select, insert, update, delete on twohats.inbox_items to service_role;
 
-insert into storage.buckets (id, name, public, file_size_limit)
-values ('twohats-inbox', 'twohats-inbox', false, 10485760)
+-- Private bucket. The Worker refuses media over 10 MB; the live bucket also has a 10 MB file_size_limit.
+insert into storage.buckets (id, name, public)
+values ('twohats-inbox', 'twohats-inbox', false)
 on conflict (id) do nothing;
