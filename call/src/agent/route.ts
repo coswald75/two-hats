@@ -21,8 +21,19 @@ export function greetingCopy(firstName: string | null, announcement: string): st
   return [hello, announcement.trim(), MENU_COPY].filter(Boolean).join(" ");
 }
 
-function withBudget<T>(work: Promise<T>, fallback: T, ms: number): Promise<T> {
-  return Promise.race([work.catch(() => fallback), new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
+function withBudget<T>(work: Promise<T>, fallback: T, ms: number, step: string): Promise<T> {
+  return Promise.race([
+    work.catch((error: unknown) => {
+      logEvent("agent_greeting_fallback", { step, reason: error instanceof Error ? error.message.slice(0, 60) : "unknown" });
+      return fallback;
+    }),
+    new Promise<T>((resolve) =>
+      setTimeout(() => {
+        logEvent("agent_greeting_fallback", { step, reason: "timeout" });
+        resolve(fallback);
+      }, ms),
+    ),
+  ]);
 }
 
 async function cachedAnnouncement(church: ChurchInfo, churchId: string | null): Promise<string> {
@@ -50,11 +61,11 @@ export async function buildGreeting(env: Env, from: string, deps: GreetingDeps =
   const church = deps.church ?? createChurchInfo(env);
   const budget = deps.budgetMs ?? GREETING_BUDGET_MS;
   const started = Date.now();
-  const caller: CallerRecord | null = from ? await withBudget(data.findCaller(from), null, budget) : null;
+  const caller: CallerRecord | null = from ? await withBudget(data.findCaller(from), null, budget, "caller") : null;
   const known = Boolean(caller?.known);
   const firstName = known && caller?.firstName && caller.firstName !== "pastor" ? caller.firstName : null;
   const remaining = Math.max(budget - (Date.now() - started), 300);
-  const announcement = church.configured() ? await withBudget(cachedAnnouncement(church, known ? caller!.churchId : null), "", remaining) : "";
+  const announcement = church.configured() ? await withBudget(cachedAnnouncement(church, known ? caller!.churchId : null), "", remaining, "announcement") : "";
   logEvent("agent_greeting", { known, announcement: announcement.length > 0 });
   return greetingCopy(firstName, announcement);
 }
