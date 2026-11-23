@@ -3,6 +3,7 @@
 // @two-hats/shared/operations, which the web board calls too.
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { CALL_ANNOUNCEMENT_MAX, getCallAnnouncement, setCallAnnouncement, type CallAnnouncement } from "@two-hats/shared/call-announcement";
 import { NOT_A_LEADER, stillLeader } from "@two-hats/shared/identity";
 import { operations, type Result } from "@two-hats/shared/operations";
 import { approvalEditsSchema, audienceSchema, newItemShape } from "@two-hats/shared/schemas";
@@ -35,7 +36,47 @@ function leaderOnly<A>(ctx: Context, run: (args: A, props: Props) => Promise<Res
   };
 }
 
+/** Plain text answers for the phone line's announcement. Leader-only, church from the token. */
+function callLineTool<A>(ctx: Context, run: (args: A, props: Props) => Promise<CallAnnouncement>) {
+  return async (args: A) => {
+    const props = ctx.props();
+    try {
+      if (!(await stillLeader(ctx.env, props))) return { content: [{ type: "text" as const, text: NOT_A_LEADER }], isError: true };
+      const result = await run(args, props);
+      const text = result.body
+        ? `The call line reads the pastors' text. Callers hear: ${result.preview}`
+        : `No text is set, so the call line reads the ProvBot schedule. Callers hear: ${result.preview}`;
+      return { content: [{ type: "text" as const, text }] };
+    } catch (error) {
+      return { content: [{ type: "text" as const, text: error instanceof Error ? error.message : "Something went wrong." }], isError: true };
+    }
+  };
+}
+
 export function registerTools(server: McpServer, ctx: Context) {
+  server.registerTool(
+    "get_call_announcement",
+    {
+      title: "Call line announcement",
+      description: "Show what callers to the Two Hats phone line hear after their name: the pastors' text, or the ProvBot schedule when none is set.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    callLineTool(ctx, (_args: Record<string, never>, props) => getCallAnnouncement(ctx.env, props)),
+  );
+
+  server.registerTool(
+    "set_call_announcement",
+    {
+      title: "Set call line announcement",
+      description:
+        "Set the short announcement callers hear on the Two Hats phone line, about 20 seconds spoken. Only when the pastor explicitly gives the text in this conversation. Pass an empty string to go back to the ProvBot schedule. No em dashes.",
+      inputSchema: { text: z.string().max(CALL_ANNOUNCEMENT_MAX).describe("What callers hear after their name. Empty to use the ProvBot schedule.") },
+      annotations: { destructiveHint: false, openWorldHint: true },
+    },
+    callLineTool(ctx, (args: { text: string }, props) => setCallAnnouncement(ctx.env, props, args.text, "claude")),
+  );
+
   const actAs = (props: Props) => operations(ctx.storeFor(props.church_id), props);
 
   registerAppTool(

@@ -1,11 +1,12 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import type { CallAnnouncementEnv } from "@two-hats/shared/call-announcement";
 import type { IdentityEnv, Props } from "@two-hats/shared/identity";
 import type { MockChurchStore } from "@two-hats/shared/mock-store";
 import type { TwoHatsMCP } from "./index";
 
 export type { Props };
 
-export interface Env extends IdentityEnv {
+export interface Env extends IdentityEnv, CallAnnouncementEnv {
   MCP_OBJECT: DurableObjectNamespace<TwoHatsMCP>;
   MOCK_STORE: DurableObjectNamespace<MockChurchStore>;
   OAUTH_PROVIDER: OAuthHelpers;

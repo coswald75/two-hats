@@ -7,7 +7,7 @@
   // Public demo on workers.dev only. app.twohats.app gets a route here later, with Chris's OK.
   "workers_dev": true,
   // "open": every visitor is the sample leader on mock data. Ignored if Supabase secrets are set.
-  "vars": { "AUTH_MODE": "open" },
+  "vars": { "AUTH_MODE": "open", "CALL_WORKER_URL": "https://two-hats-call.chris-386.workers.dev" },
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",

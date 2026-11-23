@@ -7,6 +7,7 @@ import { api, ApiError, type Session } from "./api";
 import { Kickoff, KICKOFF_PATH } from "./Kickoff";
 import { Onboarding } from "./Onboarding";
 import { isOnboardingPath, onboardingTitle } from "./onboarding/model";
+import { CallLine } from "./CallLine";
 import { Planner } from "./Planner";
 import { SignIn } from "./SignIn";
 
@@ -212,6 +213,7 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
         {!onboarding && board && actions && (
           <>
             {page.tab === "week" && <Stats board={board} />}
+            {page.tab === "week" && !kickoff && <CallLine />}
             {kickoff && <Kickoff onFailure={failed} go={go} />}
             {page.tab === "podcasts" && !kickoff && <Planner onFailure={failed} go={go} />}
             {!kickoff && <TabView tab={page.tab} board={board} actions={actions} />}

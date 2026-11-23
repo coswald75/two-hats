@@ -1,6 +1,7 @@
 // The web board's Worker. Static files come from dist/; everything under /api lands here. It uses the
 // same sign-in, data layer and tool logic as the MCP server, so the church always comes from the
 // signed-in leader, and only the approve route publishes.
+import { CALL_ANNOUNCEMENT_MAX, callAnnouncementConfigured, getCallAnnouncement, setCallAnnouncement, type CallAnnouncementEnv } from "@two-hats/shared/call-announcement";
 import {
   authMode,
   clearFailures,
@@ -113,7 +114,7 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
   }
 }
 
-interface Env extends IdentityEnv {
+interface Env extends IdentityEnv, CallAnnouncementEnv {
   MOCK_STORE: DurableObjectNamespace<MockChurchStore>;
   ASSETS: Fetcher;
   /** Public OAuth client id. Absent until Planning Center is set up, and the intake then stays on sample data. */
@@ -244,6 +245,14 @@ const boardOf = async (actions: ReturnType<typeof operations>, weekOf?: string) 
   return card as { view: "full" } & BoardData;
 };
 
+async function callLine<T>(run: () => Promise<T>) {
+  try {
+    return await run();
+  } catch (error) {
+    throw new Refusal(502, error instanceof Error ? error.message : "Couldn't reach the call line.");
+  }
+}
+
 const DRAFT_ROUTE = /^\/api\/drafts\/([^/]+)\/(approve|discard|edit|audience)$/;
 
 async function route(request: Request, env: Env) {
@@ -270,6 +279,17 @@ async function route(request: Request, env: Env) {
     const weekOf = z.iso.date().optional().safeParse(url.searchParams.get("week_of") ?? undefined);
     if (!weekOf.success) throw new Refusal(400, "That week wasn't valid.");
     return json(await boardOf(actions, weekOf.data));
+  }
+
+  // The phone line's announcement for this leader's church. The church comes from the session only.
+  if (pathname === "/api/call-announcement" && (request.method === "GET" || isPost)) {
+    if (!callAnnouncementConfigured(env)) {
+      if (isPost) throw new Refusal(503, "The call line isn't connected to this board yet.");
+      return json({ configured: false });
+    }
+    if (!isPost) return json(await callLine(() => getCallAnnouncement(env, props)));
+    const edit = await bodyOf(request, z.object({ body: z.string().max(CALL_ANNOUNCEMENT_MAX).nullable() }));
+    return json(await callLine(() => setCallAnnouncement(env, props, edit.body, "dashboard")));
   }
 
   if (pathname === "/api/planner" && (request.method === "GET" || isPost)) {
