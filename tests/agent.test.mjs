@@ -418,6 +418,27 @@ describe("streaming", () => {
 });
 
 describe("spoken cleanup", () => {
+  test("the assistant never prays in its own voice, but prayer stays a topic", async () => {
+    const { withoutAiPrayer } = await import("../call/src/agent/speak.ts");
+    assert.equal(spokenText("Praying for your meeting."), "Hoping the best for your meeting.");
+    assert.equal(spokenText("Got it. I'll be praying for you."), "Got it. Hoping the best for you.");
+    assert.equal(spokenText("Thanks, and I'm praying for your meeting."), "Thanks, and hoping the best for your meeting.");
+    assert.doesNotMatch(spokenText("I'll keep you in my prayers. God bless."), /pray|bless/i);
+    assert.doesNotMatch(spokenText("Blessings."), /bless/i);
+    assert.equal(withoutAiPrayer("You might pray with him before you meet."), "You might pray with him before you meet.");
+    assert.equal(withoutAiPrayer("Mike's prayer need is steady joy in his work."), "Mike's prayer need is steady joy in his work.");
+    const buffer = new TokenBuffer();
+    let said = "";
+    for (const token of ["Sounds good. ", "I'm pray", "ing for ", "your meeting ", "tomorrow. ", "Talk soon."]) said += buffer.push(token);
+    said += buffer.finish();
+    assert.doesNotMatch(said, /pray/i);
+    for (const channel of ["voice", "sms"]) {
+      const prompt = agentSystemPrompt({ ...unknownCaller(), known: true, firstName: "Chris" }, true, channel);
+      assert.match(prompt, /AIs do not pray/);
+      assert.match(prompt, /Hope the meeting goes well/);
+    }
+  });
+
   test("an em dash, the network name, and bivocational are cleaned before they are spoken", () => {
     const buffer = new TokenBuffer();
     const first = buffer.push("He is a bivocational pastor \u2014 ");

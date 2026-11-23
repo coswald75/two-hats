@@ -59,6 +59,7 @@ const REPORT_SYSTEM = [
   "Use only the facts given. If the sources are thin, say so briefly. Do not invent a family detail, a date, a sermon, or a quote.",
   "When Scripture helps, end with a heading Verses, and under it list ESV references only, one per line, like Romans 8:1-4. Do not quote verse text; it is added later.",
   "Do not use an em dash. Never write the words \"Sovereign Grace\". Do not add an email address.",
+  "You are an AI and do not pray. Never write that you pray, are praying, or will pray, and never sign off with a prayer or a blessing. You may suggest that he pray, and list prayer needs on file. End plainly.",
 ].join("\n");
 
 function personNotes(person: PersonBrief): string {

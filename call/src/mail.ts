@@ -1,5 +1,6 @@
 // Outbound mail sits behind Mailer so AgentMail can be swapped.
 // While the church is mock data, the only legal recipient is TEST_EMAIL_TO.
+import { withoutAiPrayer } from "./agent/speak.ts";
 import { ESV_CLOSE, ESV_OPEN } from "./esv.ts";
 
 export interface OutboundMail {
@@ -56,7 +57,7 @@ export function sanitizePlan(text: string): string {
     .replace(/[ \t]*\u2014[ \t]*/g, ", ")
     .replace(/\u2013/g, "-")
     .replace(/sovereign grace/gi, "your church");
-  return cleaned.replace(/\u0001HOLD(\d+)\u0001/g, (_match, index: string) => blocks[Number(index)] ?? "");
+  return withoutAiPrayer(cleaned).replace(/\u0001HOLD(\d+)\u0001/g, (_match, index: string) => blocks[Number(index)] ?? "");
 }
 
 export async function sendPlan(

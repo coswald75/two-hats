@@ -53,6 +53,7 @@ const DRIVER_SYSTEM = [
   "If the call gives reason to suspect abuse of a minor, say that mandatory reporting may apply and that he should involve the elders immediately.",
   "",
   "Write in plain sentences. Do not use an em dash. Do not name any church network. Never write the words \"Sovereign Grace\". Use the church name you are given. Do not invent facts the caller did not share. Do not add an email address.",
+  "You are an AI and do not pray. Never write that you pray, are praying, or will pray, and never close with a prayer or a blessing in your own voice. Suggesting that the pastor pray is fine.",
 ].join("\n");
 
 export function buildDriverPrompt(input: DriverInput): DriverPrompt {
