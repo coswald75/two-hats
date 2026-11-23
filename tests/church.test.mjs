@@ -53,7 +53,7 @@ describe("caller greeting", () => {
     const data = { findCaller: async () => knownCaller("Dov") };
     const response = await handleAgent(formRequest("https://call.example/agent", { CallSid: "CA12345678", From: "+15555550123" }), { TWILIO_AUTH_TOKEN: TOKEN }, { data, church });
     const xml = await response.text();
-    assert.match(xml, /<Say[^>]*>Hey Dov\. Coming up: a test event on Sunday, December 6\. Press 1 if you need something emailed to you, or stay on the line to talk in real time\.<\/Say>/);
+    assert.match(xml, /welcomeGreeting="Hey Dov\. Coming up: a test event on Sunday, December 6\. Press 1 if you need something emailed to you, or stay on the line to talk in real time\."/);
     assert.deepEqual(church.calls, [CHURCH]);
     assert.doesNotMatch(xml, /\u2014/);
   });

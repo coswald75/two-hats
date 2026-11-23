@@ -43,21 +43,55 @@ function sampleData() {
 }
 
 describe("agent menu", () => {
-  test("the greeting offers press 1 or a live talk, and a timeout can join the relay", async () => {
+  test("the greeting, schedule, and press 1 play in the relay's ElevenLabs voice, and the session can hand off", async () => {
     const url = "https://call.example/agent";
     const response = await handleAgent(formRequest(url, { CallSid: "CA12345678", From: "+19135550101" }), env());
     const xml = await response.text();
     assert.equal(response.headers.get("content-type"), "text/xml; charset=utf-8");
-    assert.match(xml, /Press 1 if you need something emailed to you, or stay on the line to talk in real time\./);
-    assert.match(xml, /<Gather input="dtmf speech"/);
-    assert.match(xml, /action="https:\/\/call\.example\/agent\?step=menu"/);
+    assert.doesNotMatch(xml, /<Gather|<Say/);
+    assert.match(xml, /welcomeGreeting="[^"]*Press 1 if you need something emailed to you, or stay on the line to talk in real time\."/);
+    assert.match(xml, /welcomeGreetingInterruptible="any"/);
+    assert.match(xml, /ttsProvider="ElevenLabs" voice="nPczCjzI2devNBz1zQrb-v4_turbo" elevenlabsTextNormalization="on"/);
+    assert.match(xml, /transcriptionProvider="Deepgram" speechModel="nova-3-general"/);
+    assert.match(xml, /<Connect action="https:\/\/call\.example\/agent\?step=done" method="POST">/);
     assert.match(xml, /wss:\/\/call\.example\/relay\/CA12345678/);
     assert.match(xml, /dtmfDetection="true"/);
-    assert.match(xml, /interruptible="speech"/);
     assert.match(xml, /Bye-vocational/);
     assert.doesNotMatch(xml, /\u2014/);
     assert.doesNotMatch(xml, /Sovereign Grace/);
     assert.equal(MENU_COPY.includes("\u2014"), false);
+  });
+
+  test("the voice comes from config, and gather mode keeps the old menu", async () => {
+    const url = "https://call.example/agent";
+    const xml = await (await handleAgent(formRequest(url, { CallSid: "CA12345678", From: "+19135550101" }), env({ AGENT_GREETING_MODE: "gather", AGENT_TTS_PROVIDER: "Amazon", AGENT_VOICE: "Joanna-Neural" }))).text();
+    assert.match(xml, /<Gather input="dtmf speech"/);
+    assert.match(xml, /action="https:\/\/call\.example\/agent\?step=menu"/);
+    assert.match(xml, /Press 1 if you need something emailed to you/);
+    assert.match(xml, /ttsProvider="Amazon" voice="Joanna-Neural"/);
+    assert.doesNotMatch(xml, /elevenlabsTextNormalization/);
+  });
+
+  test("when the session ends, a press-1 handoff goes to the report and anything else hangs up", async () => {
+    const done = "https://call.example/agent?step=done";
+    const report = await (await handleAgent(formRequest(done, { CallSid: "CA12345678", HandoffData: JSON.stringify({ next: "report" }) }), env())).text();
+    assert.match(report, /<Redirect method="POST">https:\/\/call\.example\/voice<\/Redirect>/);
+    const ended = await (await handleAgent(formRequest(done, { CallSid: "CA12345678" }), env())).text();
+    assert.match(ended, /<Hangup\/>/);
+  });
+
+  test("pressing 1 before the conversation starts ends the relay with the report handoff, but not later", async () => {
+    const make = () =>
+      new Conversation({ data: sampleData(), stream: async (_s, _m, onText) => { onText("Sure."); return { text: "Sure.", toolCalls: [], stop: "end" }; }, runTool: async () => "" });
+    const ends = [];
+    const outbound = { text() {}, end: (data) => ends.push(data) };
+    const fresh = make();
+    await fresh.handle({ type: "dtmf", digit: "1" }, outbound, new AbortController().signal);
+    assert.deepEqual(ends, [JSON.stringify({ next: "report" })]);
+    const talking = make();
+    await talking.handle({ type: "prompt", voicePrompt: "Hello there", last: true }, outbound, new AbortController().signal);
+    await talking.handle({ type: "dtmf", digit: "1" }, outbound, new AbortController().signal);
+    assert.equal(ends.length, 1);
   });
 
   test("press 1 redirects to /voice, and speech connects without putting the words in the log", async () => {

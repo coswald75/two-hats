@@ -35,6 +35,12 @@ export interface Env {
   PROVBOT_CHURCH_ID?: string;
   /** Shared secret for the leader dashboard to read and set the call announcement. */
   ANNOUNCE_TOKEN?: string;
+  /** Live line text-to-speech provider: "ElevenLabs" (default), "Amazon", or "Google". */
+  AGENT_TTS_PROVIDER?: string;
+  /** Voice string for that provider. ElevenLabs: <voiceId>-<model>, e.g. nPczCjzI2devNBz1zQrb-v4_turbo. */
+  AGENT_VOICE?: string;
+  /** "relay" (default): greeting and press 1 run inside ConversationRelay in the same voice. "gather": the old <Say> menu. */
+  AGENT_GREETING_MODE?: string;
   /** One Durable Object per call. Bound in wrangler.jsonc. */
   CALL_SESSION?: DurableObjectNamespace;
 }

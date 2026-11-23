@@ -72,6 +72,28 @@ export async function buildGreeting(env: Env, from: string, deps: GreetingDeps =
 
 const WELCOME = "I'm here. What's your question?";
 
+/** Brian, a warm, deep American male ElevenLabs voice, on the low-latency v4 Turbo model. */
+export const DEFAULT_VOICE = { provider: "ElevenLabs", voice: "nPczCjzI2devNBz1zQrb-v4_turbo" } as const;
+const FALLBACK_VOICES: Record<string, string> = { Amazon: "Joanna-Neural", Google: "en-US-Journey-D" };
+/** Handoff data the relay session sends when the caller presses 1 for the emailed report. */
+export const REPORT_HANDOFF = JSON.stringify({ next: "report" });
+
+export interface VoiceConfig {
+  provider: string;
+  voice: string;
+}
+
+export function voiceConfig(env: Pick<Env, "AGENT_TTS_PROVIDER" | "AGENT_VOICE">): VoiceConfig {
+  const raw = env.AGENT_TTS_PROVIDER?.trim() || DEFAULT_VOICE.provider;
+  const provider = ["ElevenLabs", "Amazon", "Google"].find((name) => name.toLowerCase() === raw.toLowerCase()) ?? DEFAULT_VOICE.provider;
+  const voice = env.AGENT_VOICE?.trim() || (provider === "ElevenLabs" ? DEFAULT_VOICE.voice : FALLBACK_VOICES[provider]!);
+  return { provider, voice: /^[A-Za-z0-9_.-]{2,80}$/.test(voice) ? voice : DEFAULT_VOICE.voice };
+}
+
+export function relayGreeting(env: Pick<Env, "AGENT_GREETING_MODE">): boolean {
+  return (env.AGENT_GREETING_MODE?.trim().toLowerCase() || "relay") !== "gather";
+}
+
 export async function readForm(request: Request): Promise<URLSearchParams | "too_large"> {
   const declared = request.headers.get("content-length");
   if (declared && Number.isFinite(Number(declared)) && Number(declared) > MAX_BODY) return "too_large";
@@ -132,23 +154,48 @@ export async function relaySignatureOk(token: string, request: Request): Promise
   return false;
 }
 
-function connectRelay(url: string, welcome: string | null, opening?: string): string {
-  const welcomeAttr = welcome ? ` welcomeGreeting="${escapeXml(welcome)}"` : "";
-  const parameter = opening ? `<Parameter name="opening" value="${escapeXml(opening.slice(0, MAX_OPENING))}"/>` : "";
+interface RelayOptions {
+  welcome: string | null;
+  opening?: string;
+  voice?: VoiceConfig;
+  /** Where Twilio posts when the session ends (press 1 hands off here). */
+  action?: string;
+  /** Let a key press or speech cut the greeting short. */
+  greetingInterruptible?: boolean;
+}
+
+function connectRelay(url: string, options: RelayOptions): string {
+  const voice = options.voice ?? DEFAULT_VOICE;
+  const welcomeAttr = options.welcome ? ` welcomeGreeting="${escapeXml(options.welcome)}"` : "";
+  const greetingAttr = options.greetingInterruptible ? ` welcomeGreetingInterruptible="any"` : "";
+  const elevenAttr = voice.provider === "ElevenLabs" ? ` elevenlabsTextNormalization="on"` : "";
+  const actionAttr = options.action ? ` action="${escapeXml(options.action)}" method="POST"` : "";
+  const parameter = options.opening ? `<Parameter name="opening" value="${escapeXml(options.opening.slice(0, MAX_OPENING))}"/>` : "";
   return (
-    `<Connect><ConversationRelay url="${escapeXml(url)}" ttsProvider="Amazon" voice="Joanna-Neural" ` +
+    `<Connect${actionAttr}><ConversationRelay url="${escapeXml(url)}" ttsProvider="${escapeXml(voice.provider)}" voice="${escapeXml(voice.voice)}"${elevenAttr} ` +
     `transcriptionProvider="Deepgram" speechModel="nova-3-general" language="en-US" interruptible="speech" ` +
-    `dtmfDetection="true" reportInputDuringAgentSpeech="dtmf" hints="Bye-vocational,DRIVER,Providence,ESV"${welcomeAttr}>` +
+    `dtmfDetection="true" reportInputDuringAgentSpeech="dtmf" hints="Bye-vocational,DRIVER,Providence,ESV,Lenexa"${welcomeAttr}${greetingAttr}>` +
     `${parameter}</ConversationRelay></Connect>`
   );
 }
 
-export function menuTwiml(requestUrl: string, callSid: string, greeting: string = greetingCopy(null, "")): string {
+export function doneAction(requestUrl: string): string {
+  return `${new URL(requestUrl).origin}/agent?step=done`;
+}
+
+/** Greeting, schedule, and menu spoken by ConversationRelay itself, so it is the same voice as the rest of the call. */
+export function relayMenuTwiml(requestUrl: string, callSid: string, greeting: string, voice: VoiceConfig = DEFAULT_VOICE): string {
+  return twimlDocument(
+    connectRelay(relaySocketUrl(requestUrl, callSid), { welcome: greeting, voice, action: doneAction(requestUrl), greetingInterruptible: true }),
+  );
+}
+
+export function menuTwiml(requestUrl: string, callSid: string, greeting: string = greetingCopy(null, ""), voice: VoiceConfig = DEFAULT_VOICE): string {
   return twimlDocument(
     `<Gather input="dtmf speech" numDigits="1" action="${escapeXml(menuAction(requestUrl))}" method="POST" timeout="5" speechTimeout="auto" language="en-US">` +
       say(greeting) +
       `</Gather>` +
-      connectRelay(relaySocketUrl(requestUrl, callSid), WELCOME),
+      connectRelay(relaySocketUrl(requestUrl, callSid), { welcome: WELCOME, voice }),
   );
 }
 
@@ -157,9 +204,9 @@ export function reportRedirect(requestUrl: string): string {
   return twimlDocument(`<Redirect method="POST">${escapeXml(`${url.origin}/voice`)}</Redirect>`);
 }
 
-export function liveTwiml(requestUrl: string, callSid: string, opening: string): string {
+export function liveTwiml(requestUrl: string, callSid: string, opening: string, voice: VoiceConfig = DEFAULT_VOICE): string {
   const welcome = opening ? null : WELCOME;
-  return twimlDocument(connectRelay(relaySocketUrl(requestUrl, callSid), welcome, opening || undefined));
+  return twimlDocument(connectRelay(relaySocketUrl(requestUrl, callSid), { welcome, opening: opening || undefined, voice }));
 }
 
 export async function handleAgent(request: Request, env: Env, deps: GreetingDeps = {}): Promise<Response> {
@@ -176,18 +223,28 @@ export async function handleAgent(request: Request, env: Env, deps: GreetingDeps
   const callSid = safeCallSid(form.get("CallSid"));
   const digits = (form.get("Digits") ?? "").trim();
   const speech = (form.get("SpeechResult") ?? "").trim();
-  const menu = url.searchParams.get("step") === "menu";
-  if (!menu) {
-    logEvent("agent_menu");
+  const step = url.searchParams.get("step");
+  const voice = voiceConfig(env);
+  if (step === "done") {
+    // The relay session ended. Press 1 hands off to the emailed DRIVER report; anything else ends the call.
+    if ((form.get("HandoffData") ?? "").includes('"report"')) {
+      logEvent("agent_report", { via: "relay" });
+      return twimlResponse(reportRedirect(request.url));
+    }
+    return twimlResponse(twimlDocument("<Hangup/>"));
+  }
+  if (step !== "menu") {
+    const relay = relayGreeting(env);
+    logEvent("agent_menu", { mode: relay ? "relay" : "gather", tts: voice.provider });
     const greeting = await buildGreeting(env, (form.get("From") ?? "").trim(), deps);
-    return twimlResponse(menuTwiml(request.url, callSid, greeting));
+    return twimlResponse(relay ? relayMenuTwiml(request.url, callSid, greeting, voice) : menuTwiml(request.url, callSid, greeting, voice));
   }
   if (digits === "1") {
     logEvent("agent_report");
     return twimlResponse(reportRedirect(request.url));
   }
   logEvent("agent_connect", { opening: speech.length > 0 });
-  return twimlResponse(liveTwiml(request.url, callSid, speech));
+  return twimlResponse(liveTwiml(request.url, callSid, speech, voice));
 }
 
 export async function handleRelay(request: Request, env: Env): Promise<Response> {

@@ -123,6 +123,10 @@ export class CallSession implements DurableObject {
             if (ws.readyState !== WebSocket.OPEN) return;
             ws.send(JSON.stringify({ type: "text", token, last, interruptible: true }));
           },
+          end(handoffData) {
+            if (ws.readyState !== WebSocket.OPEN) return;
+            ws.send(JSON.stringify({ type: "end", handoffData }));
+          },
         },
         signal,
       );

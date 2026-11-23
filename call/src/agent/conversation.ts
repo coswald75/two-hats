@@ -7,7 +7,12 @@ import { logEvent } from "./log.ts";
 
 export interface Outbound {
   text(token: string, last: boolean): void;
+  /** End the relay session and hand the call back to TwiML with this data. */
+  end?(handoffData: string): void;
 }
+
+/** Same as REPORT_HANDOFF in route.ts. */
+const REPORT_HANDOFF = JSON.stringify({ next: "report" });
 
 export interface RelayInbound {
   type?: string;
@@ -138,6 +143,12 @@ export class Conversation {
   }
 
   private async digit(digit: string, outbound: Outbound): Promise<void> {
+    // The menu: 1 before the conversation starts (and outside PIN entry) means the emailed report.
+    if (digit === "1" && !this.messages.length && !this.digits && outbound.end) {
+      logEvent("agent_report_key");
+      outbound.end(REPORT_HANDOFF);
+      return;
+    }
     if (!this.caller.pinHash || this.pinOk || this.pinAttempts >= 5) return;
     if (digit === "*" || digit === "#") {
       this.digits = "";
