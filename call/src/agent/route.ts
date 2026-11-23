@@ -1,3 +1,4 @@
+import type { CallerLine } from "../../../packages/shared/src/bot-settings.ts";
 // Twilio voice webhook for the live assistant. /voice stays the one-turn DRIVER path.
 import type { Env } from "../env.ts";
 import { escapeXml, say, twilioSignatureValid, twimlDocument, twimlResponse } from "../twilio.ts";
@@ -19,10 +20,19 @@ const announcementCache = new Map<string, { text: string; at: number }>();
  * Exactly what the caller hears first. The schedule is offered, not read: he asks for it and the
  * agent reads the call announcement (church_schedule). Unknown callers can't get reports.
  */
-export function greetingCopy(firstName: string | null, known = Boolean(firstName)): string {
+export function greetingCopy(firstName: string | null, known = Boolean(firstName), line?: Pick<CallerLine, "greeting" | "pressOne">): string {
   if (!known) return "Welcome to Two Hats. Want to hear what's coming up at Providence? Just ask.";
   const hello = firstName ? `Hey ${firstName}.` : "Hey there.";
-  return `${hello} Want to hear what's coming up, look up a number or address, or get a report emailed? ${MENU_COPY}`;
+  const menu = line?.pressOne === false ? "" : ` ${MENU_COPY}`;
+  if (line?.greeting === "name_only") return `${hello} What can I help with?${menu}`;
+  if (line?.greeting === "plain") return `Welcome to Two Hats. What can I help with?${menu}`;
+  return `${hello} Want to hear what's coming up, look up a number or address, or get a report emailed?${menu || " Just ask."}`;
+}
+
+/** A known man whose calls are switched off is treated like any other caller. */
+export function onTheLine(caller: CallerRecord | null, channel: "calls" | "texts"): CallerRecord | null {
+  if (!caller?.known || caller.line?.[channel] !== false) return caller;
+  return null;
 }
 
 function withBudget<T>(work: Promise<T>, fallback: T, ms: number, step: string): Promise<T> {
@@ -55,10 +65,11 @@ export async function buildGreeting(env: Env, from: string, deps: GreetingDeps =
   const data = deps.data ?? createPastoralData(env);
   const budget = deps.budgetMs ?? GREETING_BUDGET_MS;
   const caller: CallerRecord | null = from ? await withBudget(data.findCaller(from), null, budget, "caller") : null;
-  const known = Boolean(caller?.known);
-  const firstName = known && caller?.firstName && caller.firstName !== "pastor" ? caller.firstName : null;
+  const allowed = onTheLine(caller, "calls");
+  const known = Boolean(allowed?.known);
+  const firstName = known && allowed?.firstName && allowed.firstName !== "pastor" ? allowed.firstName : null;
   logEvent("agent_greeting", { known });
-  return greetingCopy(firstName, known);
+  return greetingCopy(firstName, known, allowed?.line);
 }
 
 const WELCOME = "I'm here. What's your question?";

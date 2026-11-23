@@ -11,7 +11,7 @@ import { agentModel } from "./llm.ts";
 import { logEvent } from "./log.ts";
 import { agentSystemPrompt } from "./prompt.ts";
 import { withoutAiPrayer } from "./speak.ts";
-import { readForm } from "./route.ts";
+import { onTheLine, readForm } from "./route.ts";
 import { AGENT_TOOL_SCHEMAS, runTool } from "./tools.ts";
 import type { CallerRecord, PastoralData } from "./types.ts";
 import { unknownCaller } from "./types.ts";
@@ -104,7 +104,7 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
   const data = deps.data ?? createPastoralData(env, fetchImpl);
   let caller: CallerRecord | null = null;
   try {
-    caller = message.from ? await data.findCaller(message.from) : null;
+    caller = message.from ? onTheLine(await data.findCaller(message.from), "texts") : null;
   } catch {
     caller = null;
   }
@@ -120,7 +120,12 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
     return;
   }
   const store = new InboxStore(env, fetchImpl);
-  if (message.media.length) {
+  if (message.media.length && caller.line?.photos === false) {
+    // The church turned photo intake off: nothing is saved or read.
+    logEvent("sms_media_off", { count: message.media.length });
+    await reply(env, caller, message, "Photos by text are turned off for this line, so I didn't save that picture.", fetchImpl, deps.mailer);
+    if (!message.body) return;
+  } else if (message.media.length) {
     const summaries: string[] = [];
     const ids: string[] = [];
     for (const [index, item] of message.media.entries()) {
@@ -421,7 +426,7 @@ export async function answerText(env: Env, caller: CallerRecord, question: strin
     messages.push({ role: "assistant", content: result.content });
     const results = [];
     for (const use of uses) {
-      const output = await runTool(String(use.name), (use.input as Record<string, unknown>) ?? {}, { env, caller, pinOk, data, fetchImpl });
+      const output = await runTool(String(use.name), (use.input as Record<string, unknown>) ?? {}, { env, caller, pinOk, data, fetchImpl, channel: "sms" });
       results.push({ type: "tool_result", tool_use_id: use.id, content: output });
     }
     messages.push({ role: "user", content: results });

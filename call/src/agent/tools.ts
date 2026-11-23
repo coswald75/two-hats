@@ -114,6 +114,8 @@ export interface ToolContext {
   church?: ChurchInfo;
   /** Keeps slow work (writing a report) running after the tool returns. Without it the work is awaited. */
   defer?: (work: Promise<unknown>) => void;
+  /** Texts ignore the live-call topic switches. */
+  channel?: "voice" | "sms";
 }
 
 export function gateTool(name: ToolName, caller: CallerRecord, pinOk: boolean): string | null {
@@ -157,6 +159,14 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
   logEvent("agent_tool", { tool: name });
   const gated = gateTool(name, ctx.caller, ctx.pinOk);
   if (gated) return gated;
+  const live = ctx.caller.line?.live;
+  const notLive = "That is not answered live on this line. Offer in one line to email him a report on it instead.";
+  if (live && ctx.channel !== "sms") {
+    if (name === "church_schedule" && !live.schedule) return notLive;
+    if (name === "church_info" && !live.facts) return notLive;
+    if (name === "upcoming_dates" && !live.birthday) return notLive;
+    if (name === "contact_info" && !live.phone && !live.email && !live.address && !live.birthday) return notLive;
+  }
   const fetchImpl = ctx.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   try {
     if (name === "search_teaching") return await searchTeaching(String(input.query ?? ""), ctx);
@@ -225,12 +235,18 @@ async function contact(name: string, ctx: ToolContext): Promise<string> {
   if (person.alsoMatches && person.alsoMatches.length > 1) {
     return spokenText(`More than one person matches: ${person.alsoMatches.join(", ")}. Ask which one he means.`);
   }
+  const live = ctx.channel === "sms" ? undefined : ctx.caller.line?.live;
+  const show = (topic: "phone" | "email" | "address" | "birthday") => !live || live[topic];
   const lines = [`${person.name}.`];
-  if (person.phone) lines.push(`Mobile: ${person.phone}.`);
-  if (person.homePhone && person.homePhone !== person.phone) lines.push(`Home phone: ${person.homePhone}.`);
-  if (person.email) lines.push(`Email: ${person.email}.`);
-  if (person.address) lines.push(`Address: ${person.address}.`);
-  if (person.birthday) lines.push(person.birthday.endsWith(".") ? person.birthday : `Birthday: ${person.birthday}.`);
+  if (person.phone && show("phone")) lines.push(`Mobile: ${person.phone}.`);
+  if (person.homePhone && person.homePhone !== person.phone && show("phone")) lines.push(`Home phone: ${person.homePhone}.`);
+  if (person.email && show("email")) lines.push(`Email: ${person.email}.`);
+  if (person.address && show("address")) lines.push(`Address: ${person.address}.`);
+  if (person.birthday && show("birthday")) lines.push(person.birthday.endsWith(".") ? person.birthday : `Birthday: ${person.birthday}.`);
+  if (live && (!live.phone || !live.email || !live.address || !live.birthday)) {
+    const off = (["phone", "email", "address", "birthday"] as const).filter((t) => !live[t]);
+    lines.push(`Not given live on this line: ${off.join(", ")}. If he asks for those, offer to email a report.`);
+  }
   if (lines.length === 1) return `${lines[0]} Say: I don't have a phone, email, or address on file for them.`;
   return `Contact on file. Read a phone number digit by digit. ${spokenText(lines.join(" "))}`;
 }

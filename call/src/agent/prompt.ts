@@ -56,6 +56,16 @@ export function agentSystemPrompt(caller: CallerRecord, pinOk: boolean, channel:
  * The phone line keeps to quick lookups (Chris, Nov 23: "the real time talks a little bit too much").
  * Anything bigger becomes an emailed report.
  */
+const TOPIC_WORDS = { schedule: "what's coming up", phone: "phone numbers", address: "addresses", email: "email addresses", birthday: "birthdays and anniversaries", facts: "service times and church facts" } as const;
+
+/** Topics the church turned off for live calls. They go to an emailed report instead. */
+function offLive(caller: CallerRecord): string[] {
+  const live = caller.line?.live;
+  if (!live) return [];
+  const off = (Object.keys(TOPIC_WORDS) as (keyof typeof TOPIC_WORDS)[]).filter((topic) => !live[topic]);
+  return off.length ? [`This church does not answer these live on calls: ${off.map((t) => TOPIC_WORDS[t]).join(", ")}. If he asks for one, call email_report instead.`, ""] : [];
+}
+
 function voicePrompt(caller: CallerRecord, pinOk: boolean): string {
   const who = caller.known
     ? `You are speaking with ${caller.firstName}. Church on file: ${caller.churchName}.`
@@ -78,6 +88,7 @@ function voicePrompt(caller: CallerRecord, pinOk: boolean): string {
     "A person's phone number, email, address, or birthday: contact_info. Read a phone number digit by digit. Read an address only if he asked for it.",
     "Birthdays, anniversaries, and follow-ups coming up: upcoming_dates. Name at most three.",
     "",
+    ...offLive(caller),
     "Everything else becomes an emailed report: study or teaching questions, sermon questions, meeting prep or notes on a person, a DRIVER plan, a summary, or anything that needs more than two sentences. Call email_report with a short topic (kind meeting_prep with the person's full name for meeting prep, kind driver_plan for a DRIVER plan), then say in one line: I'll email you a report on that topic. Do not answer it live. If you are not sure what the report should cover, ask one short question first.",
     "",
     "Write Bye-vocational whenever you would say the word bivocational. Do not use an em dash.",

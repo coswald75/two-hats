@@ -1,6 +1,7 @@
 // Who may use the board, and neither way in is open. With Supabase, an emailed code, with the church
-// taken from the leader's membership. A long passcode also works while it's set, but it only ever
-// reaches the fake demo church, in whichever data layer is active.
+// taken from the leader's membership. A long passcode also works while it's set: with Supabase it
+// signs the one leader email into the church where that address is a leader (found by his email on
+// file), and without Supabase it only ever reaches the fake demo church.
 import { DEMO_CHURCH_ID, DEMO_LEADER_ID, DEMO_MAN_ID } from "./seed.ts";
 import { serviceClient, supabaseConfigured, type SupabaseEnv } from "./supabase.ts";
 
@@ -29,6 +30,8 @@ export interface Props extends Record<string, unknown> {
 export const NOT_A_LEADER = "This connector is for church leaders.";
 const MIN_PASSCODE_LENGTH = 24;
 const PASSCODE_USER_ID = "mock-leader";
+/** A passcode sign-in to a real church, re-checked against the leader's membership on every call. */
+const PASSCODE_LEADER_ID = "passcode-leader";
 
 export type AuthMode = "supabase" | "passcode" | "unconfigured";
 
@@ -102,11 +105,37 @@ export const mockLeaderProps = (email: string): Props => ({
   email,
 });
 
+/** The church where this address is a leader: exactly one leader membership, or none. */
+async function leaderByEmail(env: IdentityEnv, email: string): Promise<Props | null> {
+  const db = serviceClient(env);
+  const pattern = normalizeEmail(email).replace(/[\\%_]/g, (c) => `\\${c}`);
+  const { data: people, error } = await db.from("people").select("id").ilike("email", pattern).limit(5);
+  if (error) throw new Error(`Supabase people lookup failed (${error.code}).`);
+  const ids = (people ?? []).map((row: { id: string }) => row.id);
+  if (!ids.length) return null;
+  const { data: rows, error: failed } = await db.from("memberships").select("church_id, person_id, role").in("person_id", ids).eq("role", "leader").limit(2);
+  if (failed) throw new Error(`Supabase membership lookup failed (${failed.code}).`);
+  if (rows?.length !== 1) return null;
+  const row = rows[0] as { church_id: string; person_id: string };
+  return { user_id: PASSCODE_LEADER_ID, person_id: row.person_id, church_id: row.church_id, role: "leader", email: normalizeEmail(email) };
+}
+
+/** Who the passcode signs in: with Supabase, the leader email's own church; without, the demo church. */
+export async function passcodeLeaderProps(env: IdentityEnv, email: string): Promise<Props | null> {
+  if (!supabaseConfigured(env)) return mockLeaderProps(email);
+  return leaderByEmail(env, email);
+}
+
 /** Re-checked on every tool call, so removing a leader cuts access without waiting for token expiry. */
 export async function stillLeader(env: IdentityEnv, props: Props) {
   if (!isLeaderEmail(env, props.email)) return false;
   // Deleting the passcode secret also ends the sessions it started.
   if (props.user_id === PASSCODE_USER_ID) return hasPasscode(env) && props.church_id === DEMO_CHURCH_ID;
+  if (props.user_id === PASSCODE_LEADER_ID) {
+    if (!hasPasscode(env) || !supabaseConfigured(env)) return false;
+    const current = await leaderByEmail(env, props.email);
+    return current?.church_id === props.church_id && current.person_id === props.person_id;
+  }
   if (!supabaseConfigured(env)) return false;
   const current = await leaderProps(env, props.user_id, props.email);
   return current?.church_id === props.church_id && current.person_id === props.person_id;

@@ -42,7 +42,7 @@ function where(url) {
     clauses.push(`"${column}" ${op} $${params.length}`);
   };
   for (const [column, filter] of url.searchParams) {
-    if (["select", "order", "limit", "columns"].includes(column)) continue;
+    if (["select", "order", "limit", "columns", "on_conflict"].includes(column)) continue;
     if (!IDENT.test(column)) throw new Error(`unsupported filter column ${column}`);
     const at = filter.indexOf(".");
     const op = filter.slice(0, at);
@@ -51,6 +51,8 @@ function where(url) {
     else if (op === "gte") add(column, ">=", value);
     else if (op === "lte") add(column, "<=", value);
     else if (op === "is" && value === "null") clauses.push(`"${column}" is null`);
+    else if (op === "not" && value === "is.null") clauses.push(`"${column}" is not null`);
+    else if (op === "ilike") add(column, "ilike", value.replace(/\*/g, "%"));
     else if (op === "in") {
       const list = value.slice(1, -1).split(",").map((v) => v.replace(/^"|"$/g, ""));
       const marks = list.map((v) => {
@@ -101,7 +103,10 @@ async function rest(db, method, url, table, body) {
       const keys = Object.keys(row);
       const marks = keys.map((_, i) => `$${i + 1}`).join(", ");
       const names = keys.map((k) => `"${k}"`).join(", ");
-      rows.push(...(await asServiceRole(db, `insert into twohats."${table}" (${names}) values (${marks}) returning ${columns(url)}`, keys.map((k) => row[k]))));
+      // Upsert, as supabase-js sends it: ?on_conflict=a,b with merge-duplicates.
+      const conflict = (url.searchParams.get("on_conflict") ?? "").split(",").filter((c) => IDENT.test(c));
+      const merge = conflict.length ? ` on conflict (${conflict.map((c) => `"${c}"`).join(", ")}) do update set ${keys.filter((k) => !conflict.includes(k)).map((k) => `"${k}" = excluded."${k}"`).join(", ")}` : "";
+      rows.push(...(await asServiceRole(db, `insert into twohats."${table}" (${names}) values (${marks})${merge} returning ${columns(url)}`, keys.map((k) => row[k]))));
     }
     return rows;
   }

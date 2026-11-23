@@ -1,6 +1,7 @@
 // The browser's calls to the Worker. A 401 means the session is gone, and App goes back to sign-in.
 import type { PlannerAction, PlannerView } from "@two-hats/shared/planner";
 import type { CallAnnouncement } from "@two-hats/shared/call-announcement";
+import type { AaBotView, WebBotView } from "@two-hats/shared/bot-settings";
 import type { Audience, BoardData, DraftEdits } from "@two-hats/shared/types";
 
 export class ApiError extends Error {
@@ -44,5 +45,9 @@ export const api = {
   planner: () => call<Planned>("/api/planner"),
   callAnnouncement: () => call<CallAnnouncement | { configured: false }>("/api/call-announcement"),
   setCallAnnouncement: (body: string | null) => call<CallAnnouncement>("/api/call-announcement", { body }),
+  aaBot: () => call<AaBotView>("/api/bots/aa"),
+  saveAaBot: (change: { settings?: unknown; elder?: { person_id: string; phone?: string; email?: string } }) => call<AaBotView>("/api/bots/aa", change),
+  webBot: () => call<WebBotView>("/api/bots/web"),
+  saveWebBot: (resources: Record<string, { enabled: boolean; level: string }>) => call<WebBotView>("/api/bots/web", { resources }),
   changePlanner: (action: PlannerAction) => call<Planned>("/api/planner", action),
 };

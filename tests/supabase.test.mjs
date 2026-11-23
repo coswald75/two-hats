@@ -342,7 +342,9 @@ describe("with Supabase secrets", () => {
   test("every request the Worker made stayed in twohats and named the church", () => {
     const allowedUnscoped = {
       // Found by the signed-in user's own id.
-      memberships: (r) => r.query.has("user_id") || r.query.has("church_id"),
+      // Passcode sign-in: the leader's own address, then that person's leader membership.
+      memberships: (r) => r.query.has("user_id") || r.query.has("church_id") || (r.query.has("person_id") && r.query.get("role") === "eq.leader"),
+      people: (r) => /^eq\./.test(r.query.get("church_id") ?? "") || (r.method === "GET" && /^ilike\./.test(r.query.get("email") ?? "") && r.query.get("select") === "id"),
       churches: (r) => r.query.has("id"),
       // No church_id column; the ids come from church-scoped queries first.
       team_members: (r) => r.query.has("team_id"),

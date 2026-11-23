@@ -1,3 +1,4 @@
+import type { CallerLine } from "../../../packages/shared/src/bot-settings.ts";
 export interface CallerRecord {
   known: boolean;
   personId: string | null;
@@ -8,6 +9,8 @@ export interface CallerRecord {
   email: string | null;
   pinHash: string | null;
   upcoming: string | null;
+  /** This church's AA Bot settings with his own call and text switches. Missing means today's defaults. */
+  line?: CallerLine;
 }
 
 export interface PersonBrief {

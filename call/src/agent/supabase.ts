@@ -1,6 +1,7 @@
 // PostgREST reads. Sermon search matches ProvBot's chat function: bot_search_sermons
 // with a Voyage voyage-3.5 query embedding. Books use book_semantic_search_text, which embeds itself.
 import type { Env } from "../env.ts";
+import { aaDefaults, callerLine, normalizeAa, type AaSettings } from "../../../packages/shared/src/bot-settings.ts";
 import { normalizePhone } from "../directory.ts";
 import { spokenText, speakDate } from "./speak.ts";
 import type { CallerRecord, CallRecordInput, PastoralData, PersonBrief, PrayerNeed, TeachingHit } from "./types.ts";
@@ -184,13 +185,14 @@ export class SupabasePastoralData implements PastoralData {
     if (!row?.church_id) return null;
     let name = "";
     let firstName = "";
-    const [personRow, churchName] = await Promise.all([
+    const [personRow, churchName, settings] = await Promise.all([
       row.person_id
         ? this.request("twohats", `/rest/v1/people?id=eq.${encodeURIComponent(row.person_id)}&select=first_name,last_name&limit=1`).then(
             (people) => (people as { first_name?: string | null; last_name?: string | null }[] | null)?.[0] ?? null,
           )
         : Promise.resolve(null),
       this.churchName(row.church_id),
+      this.aaSettings(row.church_id),
     ]);
     firstName = personRow?.first_name?.trim() || "";
     name = `${firstName} ${personRow?.last_name?.trim() || ""}`.trim();
@@ -204,7 +206,18 @@ export class SupabasePastoralData implements PastoralData {
       email: row.email?.trim() || null,
       pinHash: row.pin_hash?.trim() || null,
       upcoming: null,
+      line: callerLine(settings, row.person_id ?? null),
     };
+  }
+
+  /** The church's AA Bot settings. Any failure means the defaults, so the line keeps working. */
+  async aaSettings(churchId: string): Promise<AaSettings> {
+    try {
+      const rows = (await this.request("twohats", `/rest/v1/bot_settings?church_id=eq.${encodeURIComponent(churchId)}&bot=eq.aa&select=settings&limit=1`)) as { settings?: unknown }[] | null;
+      return normalizeAa(rows?.[0]?.settings);
+    } catch {
+      return aaDefaults();
+    }
   }
 
   async hasPeople(churchId: string | null): Promise<boolean> {
