@@ -7,6 +7,7 @@ import { api, ApiError, type Session } from "./api";
 import { Kickoff, KICKOFF_PATH } from "./Kickoff";
 import { Onboarding } from "./Onboarding";
 import { isOnboardingPath, onboardingTitle } from "./onboarding/model";
+import { Bots, botsTitle, isBotsPath } from "./bots/Bots";
 import { CallLine } from "./CallLine";
 import { Planner } from "./Planner";
 import { SignIn } from "./SignIn";
@@ -71,7 +72,9 @@ function Skeleton() {
 
 function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => void }) {
   const [page, go, kickoff, pathname] = usePage();
-  const onboarding = isOnboardingPath(pathname);
+  const bots = isBotsPath(pathname);
+  // Onboarding and Bots bring their own page heads.
+  const onboarding = isOnboardingPath(pathname) || bots;
   const [board, setBoard] = useState<BoardData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
@@ -109,9 +112,9 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
   }, [load]);
 
   useEffect(() => {
-    document.title = `${onboarding ? onboardingTitle(pathname) : kickoff ? "Weekly Kickoff" : page.label} · Two Hats`;
+    document.title = `${bots ? botsTitle(pathname) : onboarding ? onboardingTitle(pathname) : kickoff ? "Weekly Kickoff" : page.label} · Two Hats`;
     setActionError(null);
-  }, [page, kickoff, onboarding, pathname]);
+  }, [page, kickoff, onboarding, bots, pathname]);
 
   const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData }>) => {
     setBusy(item.id);
@@ -173,9 +176,21 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
             <span>Library</span>
           </a>
           <a
-            class={onboarding ? "tab-link active" : "tab-link"}
+            class={bots ? "tab-link active" : "tab-link"}
+            href="/bots"
+            aria-current={bots ? "page" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              go("/bots");
+            }}
+          >
+            {icon(<><rect x="5" y="8" width="14" height="11" rx="2" /><path d="M12 4v4M9 13h.01M15 13h.01M9.500 16.500h5" /><circle cx="12" cy="3.500" r="1" /></>)}
+            <span>Bots</span>
+          </a>
+          <a
+            class={onboarding && !bots ? "tab-link active" : "tab-link"}
             href="/onboarding"
-            aria-current={onboarding ? "page" : undefined}
+            aria-current={onboarding && !bots ? "page" : undefined}
             onClick={(event) => {
               event.preventDefault();
               go("/onboarding");
@@ -191,7 +206,8 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
         </div>
       </aside>
       <main class={!onboarding && page.tab === "podcasts" ? "page wide" : "page"}>
-        {onboarding && <Onboarding pathname={pathname} go={go} />}
+        {bots && <Bots pathname={pathname} go={go} board={board} />}
+        {onboarding && !bots && <Onboarding pathname={pathname} go={go} />}
         {/* The planner brings its own heading once the board is there. */}
         {!onboarding && (page.tab !== "podcasts" || !board) && (
           <header class="page-head">
