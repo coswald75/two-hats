@@ -68,6 +68,19 @@ export function NoteCard({ note, own, reload }: { note: Note; own: boolean; relo
   );
 }
 
+// One verse a week for the man carrying two jobs and a flock (ESV). The same week, the same verse for every man.
+const VERSES = [
+  { text: "Do your best to present yourself to God as one approved, a worker who has no need to be ashamed, rightly handling the word of truth.", ref: "2 Timothy 2:15" },
+  { text: "Therefore, my beloved brothers, be steadfast, immovable, always abounding in the work of the Lord, knowing that in the Lord your labor is not in vain.", ref: "1 Corinthians 15:58" },
+  { text: "And let us not grow weary of doing good, for in due season we will reap, if we do not give up.", ref: "Galatians 6:9" },
+  { text: "Whatever you do, work heartily, as for the Lord and not for men, knowing that from the Lord you will receive the inheritance as your reward. You are serving the Lord Christ.", ref: "Colossians 3:23-24" },
+  { text: "Pay careful attention to yourselves and to all the flock, in which the Holy Spirit has made you overseers, to care for the church of God, which he obtained with his own blood.", ref: "Acts 20:28" },
+  { text: "But we have this treasure in jars of clay, to show that the surpassing power belongs to God and not to us.", ref: "2 Corinthians 4:7" },
+  { text: "And I am sure of this, that he who began a good work in you will bring it to completion at the day of Jesus Christ.", ref: "Philippians 1:6" },
+  { text: "But they who wait for the LORD shall renew their strength; they shall mount up with wings like eagles; they shall run and not be weary; they shall walk and not faint.", ref: "Isaiah 40:31" },
+];
+const verseOfTheWeek = (now = new Date()) => VERSES[Math.floor((now.getTime() / 86_400_000 + 3) / 7) % VERSES.length]!;
+
 export function Today({ data, content, greeting, week, onRead, go, reload }: {
   data: HomeData;
   content: Content | null;
@@ -79,6 +92,9 @@ export function Today({ data, content, greeting, week, onRead, go, reload }: {
 }) {
   const own = data.me.own;
   const open = data.notes.filter((n) => !n.done);
+  const [allOpen, setAllOpen] = useState(false);
+  const shown = allOpen ? open : open.slice(0, 2);
+  const verse = verseOfTheWeek();
   const finished = data.notes.filter((n) => n.done).slice(0, 3);
   const brother = data.brothers.find((b) => b.person_id === data.brother_of_the_day);
   const weeksDone = Object.entries(data.study.marks).filter(([k, m]) => k.startsWith("week:") && m.status === "done").length;
@@ -95,13 +111,16 @@ export function Today({ data, content, greeting, week, onRead, go, reload }: {
       <section class="hb-hero">
         <h1>{greeting}</h1>
         {data.me.role_title && <p class="hb-role">{data.me.role_title}</p>}
-        <p class="hb-verse">"Do your best to present yourself to God as one approved, a worker who has no need to be ashamed, rightly handling the word of truth." <span>2 Timothy 2:15</span></p>
+        <p class="hb-verse">"{verse.text}" <span>{verse.ref}</span></p>
       </section>
 
       <section aria-labelledby="from-pastor">
         <h2 id="from-pastor" class="hb-h2">From your pastor</h2>
         {open.length === 0 && <p class="hb-empty">Nothing new right now. When your pastor sends something, it shows up here first.</p>}
-        {open.map((n) => <NoteCard key={n.id} note={n} own={own} reload={reload} />)}
+        {shown.map((n) => <NoteCard key={n.id} note={n} own={own} reload={reload} />)}
+        {open.length > shown.length && (
+          <button class="hb-btn ghost hb-more-notes" onClick={() => setAllOpen(true)}>{open.length - shown.length} more from your pastor</button>
+        )}
         {finished.length > 0 && (
           <details class="hb-done-list">
             <summary>Recently done ({data.notes.filter((n) => n.done).length})</summary>
@@ -120,7 +139,7 @@ export function Today({ data, content, greeting, week, onRead, go, reload }: {
         <button class="hb-link" onClick={() => { sessionStorage.setItem("th-study-view", "palace"); go("study"); }}>Walk the memory palace</button>
       </div>
 
-      <BrotherCard data={data} reload={reload} go={go} />
+      {data.brother && <BrotherCard data={data} reload={reload} go={go} />}
 
       {week && (
         <section class="hb-card" aria-labelledby="path-now">

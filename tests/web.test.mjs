@@ -1901,7 +1901,6 @@ describe("with Supabase secrets", () => {
         await page.getByRole("heading", { name: "From your pastor" }).waitFor();
         await page.getByText("Your 30 minutes on the road").waitFor();
         await page.getByRole("heading", { name: /small things this week|done this week|A full week/ }).waitFor();
-        await page.getByRole("heading", { name: "Two by two" }).waitFor();
         await page.screenshot({ path: `${OUT}home-today.png`, fullPage: true });
         await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Study" }).click();
         await page.getByRole("heading", { name: "Study to show yourself approved" }).waitFor();
@@ -1922,6 +1921,7 @@ describe("with Supabase secrets", () => {
         await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Brothers" }).click();
         await page.getByRole("heading", { name: "The wall" }).waitFor();
         await page.getByRole("heading", { name: "Who did you care for?" }).waitFor();
+        await page.getByRole("heading", { name: "Two by two" }).waitFor();
         await page.getByLabel("Which brother?").selectOption({ label: "Ben Okafor" });
         await page.getByLabel(/What did you see God doing/).fill("Ben led the prayer meeting with real warmth.");
         await page.getByRole("button", { name: "Post" }).click();
