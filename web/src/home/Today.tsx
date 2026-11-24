@@ -1,7 +1,7 @@
 // This morning, on one screen: what the pastor sent, the brother to pray for, and the 30 minutes in the truck.
 import { useEffect, useState } from "preact/hooks";
 import { ApiError } from "../api";
-import { dueText, esvLink, home, TYPE_LABEL, when, type Content, type HomeData, type Lesson, type Note, type Phase, type Week } from "./model";
+import { audioFor, audioSrc, dueText, esvLink, home, minutes, nowPlaying, TYPE_LABEL, when, type Content, type HomeData, type Lesson, type Note, type Phase, type Week } from "./model";
 import type { Tab } from "./HomeBase";
 
 function NoteCard({ note, own, reload }: { note: Note; own: boolean; reload: () => void }) {
@@ -115,13 +115,24 @@ export function Today({ data, content, greeting, week, lesson, onRead, go, reloa
         <h2 id="drive" class="hb-h2">{lesson ? lesson.title : "This week's lesson"}</h2>
         {lesson ? (
           <>
-            <p class="hb-muted">Theology for week {lesson.week} on your path · about {lesson.minutes} minutes. Your phone can read it to you.</p>
-            <button class="hb-btn big" onClick={() => onRead(lesson.id)}>▶ Read it to me</button>
+            {audioFor(content, lesson.id) ? (
+              <>
+                <p class="hb-muted">Theology for week {lesson.week} on your path · {minutes(audioFor(content, lesson.id)!.seconds)}. Press play, then lock your phone and drive.</p>
+                <audio controls preload="none" src={audioSrc(lesson.id)} onPlay={() => nowPlaying(lesson.title)} aria-label={`Listen: ${lesson.title}`} />
+                <button class="hb-btn ghost" onClick={() => onRead(lesson.id)}>Read along</button>
+              </>
+            ) : (
+              <>
+                <p class="hb-muted">Theology for week {lesson.week} on your path · about {lesson.minutes} minutes. Your phone can read it to you.</p>
+                <button class="hb-btn big" onClick={() => onRead(lesson.id)}>▶ Read it to me</button>
+              </>
+            )}
           </>
         ) : (
           <p class="hb-muted">{content ? "Lessons for this part of the path are on the way." : "Loading…"}</p>
         )}
-        <button class="hb-btn ghost" onClick={() => go("study")}>Walk a room of the memory palace</button>
+        <button class="hb-btn ghost" onClick={() => { sessionStorage.setItem("th-study-view", "listen"); go("study"); }}>More to listen to</button>
+        <button class="hb-btn ghost" onClick={() => { sessionStorage.setItem("th-study-view", "palace"); go("study"); }}>Walk a room of the memory palace</button>
       </section>
 
       {week && (

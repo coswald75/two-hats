@@ -3,8 +3,10 @@
 // fake PostgREST. Nothing here touches a cloud project.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { chromium } from "playwright";
 import { publishWindow } from "../packages/shared/src/planner.ts";
@@ -84,6 +86,7 @@ function client(base) {
   };
   return {
     get: (path) => send(path),
+    fetch: (path, init) => send(path, init),
     post: (path, body = {}, headers = {}) =>
       send(path, { method: "POST", headers: { origin: base, "content-type": "application/json", ...headers }, body: JSON.stringify(body) }),
     cookie: () => cookie,
@@ -1435,6 +1438,23 @@ describe("with Supabase secrets", () => {
 
   const rows = async (query, params) => (await fake.db.query(query, params)).rows;
 
+  // One real catalog entry, filled with made-up bytes, so streaming and ranges can be checked exactly.
+  const AUDIO = JSON.parse(readFileSync(new URL("../web/worker/content/audio.json", import.meta.url), "utf8"));
+  const SEEDED = [...AUDIO].sort((a, b) => a.size - b.size)[0];
+  const SEEDED_BYTES = Buffer.alloc(SEEDED.size);
+  for (let i = 0; i < SEEDED.size; i++) SEEDED_BYTES[i] = (i * 31 + (i >> 11)) & 255;
+  async function seedAudio(persist) {
+    const MiB = 1024 * 1024;
+    const pairs = [];
+    for (let i = 0; i < SEEDED.chunks; i++) {
+      pairs.push({ key: `a:${SEEDED.id}:${SEEDED.v}:${i}`, value: SEEDED_BYTES.subarray(i * MiB, (i + 1) * MiB).toString("base64"), base64: true });
+    }
+    const file = join(persist, "audio-seed.json");
+    writeFileSync(file, JSON.stringify(pairs));
+    const out = spawnSync("npx", ["wrangler", "kv", "bulk", "put", file, "--binding", "AUDIO_KV", "--local", "--persist-to", persist], { cwd: new URL("../web/", import.meta.url), encoding: "utf8" });
+    assert.equal(out.status, 0, out.stderr);
+  }
+
   before(async () => {
     fake = await startFakeSupabase({ port: 8804, key: KEY, users: { [LEADER]: SAM_USER } });
     await fake.db.exec(`
@@ -1463,7 +1483,7 @@ describe("with Supabase secrets", () => {
       });
     });
     await new Promise((resolve) => prepKing.listen(8806, resolve));
-    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request" }, "web");
+    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request" }, "web", { seed: seedAudio });
   }, { timeout: 120_000 });
   after(() => {
     prepKing?.close();
@@ -1683,6 +1703,68 @@ describe("with Supabase secrets", () => {
       assert.ok(row.last_seen_at, "his own visit counts");
     });
 
+    test("audio and the private feed: signed-in only, one live link per man, and nothing without a token", async () => {
+      const catalog = JSON.parse(readFileSync(new URL("../web/worker/content/audio.json", import.meta.url), "utf8"));
+      assert.ok(catalog.length >= 10);
+      for (const a of catalog) assert.equal(a.chunks, Math.ceil(a.size / (1024 * 1024)), a.id);
+      assert.equal((await client(base).get("/api/team/audio/w01")).status, 401);
+      assert.equal((await client(base).get("/api/team/feed")).status, 401);
+      const dave = client(base);
+      assert.equal((await dave.post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
+      const content = await (await dave.get("/api/team/content")).json();
+      assert.ok(content.audio.some((a) => a.id === "w01" && a.week === 6 && a.seconds > 60));
+      assert.equal(JSON.stringify(content.audio).includes("chunks"), false);
+      // Nothing is uploaded in this local KV, so a real id is a clean 404, and an unknown one too.
+      assert.equal((await dave.get("/api/team/audio/w01")).status, 404);
+      assert.equal((await dave.get("/api/team/audio/nope")).status, 404);
+      assert.deepEqual(await (await dave.get("/api/team/feed")).json(), { url: null });
+      const first = (await (await dave.post("/api/team/feed")).json()).url;
+      assert.match(first, /\/feed\/[0-9a-f]{48}\/podcast\.xml$/);
+      assert.equal((await (await dave.get("/api/team/feed")).json()).url, first);
+      const path = new URL(first).pathname;
+      const rss = await client(base).get(path);
+      assert.equal(rss.status, 200);
+      assert.match(rss.headers.get("content-type"), /rss/);
+      const xml = await rss.text();
+      assert.equal((xml.match(/<item>/g) ?? []).length, catalog.length);
+      assert.ok(xml.includes("<itunes:block>Yes</itunes:block>"));
+      assert.ok(xml.includes(`${path.replace("/podcast.xml", "")}/w01.mp3`));
+      assert.equal(xml.includes("@"), false);
+      assert.equal((await client(base).get(path.replace("/podcast.xml", "/w01.mp3"))).status, 404, "not uploaded here");
+      assert.equal((await client(base).get(path.replace(/[0-9a-f]{48}/, "0".repeat(48)))).status, 404);
+      // A seeded file streams byte for byte: whole, HEAD, a range across chunks, the tail, and a bad range.
+      const one = `/api/team/audio/${SEEDED.id}`;
+      const whole = await dave.get(one);
+      assert.equal(whole.status, 200);
+      assert.equal(whole.headers.get("content-type"), "audio/mpeg");
+      assert.equal(whole.headers.get("accept-ranges"), "bytes");
+      assert.ok(Buffer.from(await whole.arrayBuffer()).equals(SEEDED_BYTES));
+      const head = await dave.fetch(one, { method: "HEAD" });
+      assert.equal(head.status, 200);
+      assert.equal(head.headers.get("content-length"), String(SEEDED.size));
+      const MiB = 1024 * 1024;
+      const across = await dave.fetch(one, { headers: { range: `bytes=${MiB - 10}-${MiB + 9}` } });
+      assert.equal(across.status, 206);
+      assert.equal(across.headers.get("content-range"), `bytes ${MiB - 10}-${MiB + 9}/${SEEDED.size}`);
+      assert.ok(Buffer.from(await across.arrayBuffer()).equals(SEEDED_BYTES.subarray(MiB - 10, MiB + 10)));
+      const probe = await dave.fetch(one, { headers: { range: "bytes=0-1" } });
+      assert.equal(probe.status, 206);
+      assert.ok(Buffer.from(await probe.arrayBuffer()).equals(SEEDED_BYTES.subarray(0, 2)));
+      const tail = await dave.fetch(one, { headers: { range: "bytes=-100" } });
+      assert.ok(Buffer.from(await tail.arrayBuffer()).equals(SEEDED_BYTES.subarray(SEEDED.size - 100)));
+      assert.equal((await dave.fetch(one, { headers: { range: `bytes=${SEEDED.size + 5}-` } })).status, 416);
+      const viaFeed = await client(base).get(path.replace("/podcast.xml", `/${SEEDED.id}.mp3`));
+      assert.equal(viaFeed.status, 200);
+      assert.equal((await viaFeed.arrayBuffer()).byteLength, SEEDED.size);
+      // A new link stops the old one; stopping stops both.
+      const second = (await (await dave.post("/api/team/feed")).json()).url;
+      assert.notEqual(second, first);
+      assert.equal((await client(base).get(path)).status, 404);
+      assert.equal((await client(base).get(new URL(second).pathname)).status, 200);
+      assert.equal((await dave.post("/api/team/feed/stop")).status, 200);
+      assert.equal((await client(base).get(new URL(second).pathname)).status, 404);
+    });
+
     test("on a phone: sign in, every tab works, the palace flips, and the pastor's Lead tab sends", async () => {
       const browser = await chromium.launch();
       try {
@@ -1707,7 +1789,10 @@ describe("with Supabase secrets", () => {
         await page.getByRole("button", { name: "Show me" }).click();
         await page.getByText("Luke", { exact: true }).waitFor();
         await page.screenshot({ path: `${OUT}home-palace.png`, fullPage: true });
-        await page.getByRole("tab", { name: "Lessons" }).click();
+        await page.getByRole("tab", { name: "Listen" }).click();
+        await page.getByRole("heading", { name: "Theology for the path" }).waitFor();
+        await page.screenshot({ path: `${OUT}home-listen.png`, fullPage: true });
+        await page.getByRole("tab", { name: "Read" }).click();
         await page.getByRole("button", { name: /What Is Scripture/ }).click();
         await page.getByRole("dialog").getByRole("heading", { name: "What Is Scripture?" }).waitFor();
         await page.screenshot({ path: `${OUT}home-reader.png` });
