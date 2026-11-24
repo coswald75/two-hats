@@ -1427,6 +1427,12 @@ describe("with Supabase secrets", () => {
   let prepKing;
   let fake;
   let base;
+  // A stand-in for ElevenLabs: nothing here spends credits. Each reply is an ID3 tag plus a marker byte run.
+  const ELEVEN_KEY = randomBytes(12).toString("hex");
+  const voiced = [];
+  let eleven;
+  const id3 = Buffer.concat([Buffer.from("ID3"), Buffer.from([4, 0, 0, 0, 0, 0, 5]), Buffer.from("xxxxx")]);
+  const voiceBytes = (n) => Buffer.alloc(16_000 * 2, 0x10 + n);
 
   async function signInAs(userId) {
     fake.state.users[LEADER] = userId;
@@ -1443,12 +1449,28 @@ describe("with Supabase secrets", () => {
   const SEEDED = [...AUDIO].sort((a, b) => a.size - b.size)[0];
   const SEEDED_BYTES = Buffer.alloc(SEEDED.size);
   for (let i = 0; i < SEEDED.size; i++) SEEDED_BYTES[i] = (i * 31 + (i >> 11)) & 255;
+  // Aristoi's premade pieces for Mon Nov 30 and Fri Dec 4 (fake bytes, a different fill per piece), and
+  // the manifest the upload script writes. Wed Dec 2 is left off, so it reads "not on the site yet".
+  const ARISTOI = JSON.parse(readFileSync(new URL("../web/worker/content/aristoi-content.json", import.meta.url), "utf8"));
+  const SEG_SIZE = 3000;
+  const SEGS = new Map();
+  for (const date of ["2026-11-30", "2026-12-04"]) {
+    for (const seg of ARISTOI.find((e) => e.date === date).segments.filter((x) => x.recorded)) {
+      if (!SEGS.has(seg.segment_id)) SEGS.set(seg.segment_id, Buffer.alloc(SEG_SIZE, 0x60 + SEGS.size));
+    }
+  }
   async function seedAudio(persist) {
     const MiB = 1024 * 1024;
     const pairs = [];
     for (let i = 0; i < SEEDED.chunks; i++) {
       pairs.push({ key: `a:${SEEDED.id}:${SEEDED.v}:${i}`, value: SEEDED_BYTES.subarray(i * MiB, (i + 1) * MiB).toString("base64"), base64: true });
     }
+    const manifest = {};
+    for (const [id, bytes] of SEGS) {
+      pairs.push({ key: `seg:${id}:0`, value: bytes.toString("base64"), base64: true });
+      manifest[id] = { size: bytes.length, chunks: 1, seconds: 1 };
+    }
+    pairs.push({ key: "seg:manifest", value: JSON.stringify(manifest) });
     const file = join(persist, "audio-seed.json");
     writeFileSync(file, JSON.stringify(pairs));
     const out = spawnSync("npx", ["wrangler", "kv", "bulk", "put", file, "--binding", "AUDIO_KV", "--local", "--persist-to", persist], { cwd: new URL("../web/", import.meta.url), encoding: "utf8" });
@@ -1483,10 +1505,21 @@ describe("with Supabase secrets", () => {
       });
     });
     await new Promise((resolve) => prepKing.listen(8806, resolve));
-    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request" }, "web", { seed: seedAudio });
+    eleven = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (d) => (raw += d));
+      req.on("end", () => {
+        voiced.push({ url: req.url, key: req.headers["xi-api-key"] === ELEVEN_KEY, body: JSON.parse(raw || "null") });
+        res.writeHead(200, { "content-type": "audio/mpeg" });
+        res.end(Buffer.concat([id3, voiceBytes(voiced.length)]));
+      });
+    });
+    await new Promise((resolve) => eleven.listen(8817, resolve));
+    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817" }, "web", { seed: seedAudio });
   }, { timeout: 120_000 });
   after(() => {
     prepKing?.close();
+    eleven?.close();
     return fake?.close();
   });
 
@@ -1567,6 +1600,187 @@ describe("with Supabase secrets", () => {
     const page = await (await who.get(`/api/team/page?path=${encodeURIComponent("/grace/dturner")}`)).json();
     assert.deepEqual([page.first_name, page.own, page.viewer], ["Dave", false, "leader"]);
     assert.equal((await who.get(`/api/team/page?path=${encodeURIComponent("/other/lother")}`)).status, 404);
+  });
+
+  describe("Podcast Planning", () => {
+    const WEEK1 = "2026-11-30";
+    const leaderOf = async () => (await signInAs(SAM_USER)).who;
+
+    test("leaders only; five weeks a page, Aristoi's summary, sources, time left and empty slots per day", async () => {
+      assert.equal((await client(base).get("/api/team/podcast")).status, 401);
+      const dave = client(base);
+      assert.equal((await dave.post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
+      assert.equal((await dave.get("/api/team/podcast")).status, 403);
+      assert.equal((await dave.post("/api/team/podcast/week", { week_start: WEEK1, greeting: "x" })).status, 403);
+      assert.equal((await dave.post("/api/team/podcast/ship", { week_start: WEEK1, day: "mon" })).status, 403);
+      const { who: lee } = await signInAs(OTHER_USER);
+      assert.deepEqual(await (await lee.get("/api/team/podcast")).json(), { available: false }, "not set up for a church without team pages");
+      assert.equal((await lee.post("/api/team/podcast/week", { week_start: WEEK1, greeting: "x" })).status, 503);
+      const sam = await leaderOf();
+      const plan = await (await sam.get(`/api/team/podcast?from=${WEEK1}`)).json();
+      assert.equal(plan.weeks.length, 5);
+      assert.equal(plan.voicing_ready, true);
+      assert.deepEqual(plan.imports, { planning_center: false, google_calendar: false });
+      const [mon, wed, fri] = plan.weeks[0].days;
+      assert.deepEqual([mon.date, wed.date, fri.date], ["2026-11-30", "2026-12-02", "2026-12-04"]);
+      assert.equal(mon.aristoi.week_theme, "God keeps every promise He makes");
+      assert.ok(mon.aristoi.summary.length > 40);
+      assert.ok(mon.aristoi.sources.length >= 1);
+      assert.equal(mon.aristoi.gap_to_30, "7:05");
+      assert.ok(!mon.aristoi.segments.some((x) => x.slot === "intro" || x.slot === "outro"), "bumpers aren't listed");
+      assert.ok(!JSON.stringify(plan).includes("/workspace"), "no box paths");
+      assert.equal(mon.can_ship, true);
+      assert.equal(mon.warning, null);
+      assert.equal(wed.can_ship, false);
+      assert.match(wed.blocked, /isn't on the site yet/);
+      assert.deepEqual(fri.aristoi.needs_new, ["devotional leadership", "theology"]);
+      assert.equal(fri.can_ship, true, "an empty slot warns but doesn't block");
+      assert.match(fri.warning, /devotional leadership, theology/);
+      const before = (await (await sam.get("/api/team/podcast?from=2026-11-16")).json()).weeks[0].days[0];
+      assert.equal(before.aristoi, null);
+      assert.equal(before.can_ship, false);
+      assert.equal(JSON.stringify(plan).includes("\u2014"), false, "no em dashes");
+      assert.equal((await sam.get("/api/team/podcast?from=2026-12-01")).status, 200, "a non-Monday falls back to this week");
+    });
+
+    test("greeting, notes and farewell save per week; Ship it stitches in show order into the private feed only", async () => {
+      const sam = await leaderOf();
+      assert.equal((await sam.post("/api/team/podcast/ship", { week_start: WEEK1, day: "mon" })).status, 409, "no greeting yet");
+      assert.equal((await sam.post("/api/team/podcast/week", { week_start: WEEK1, greeting: "x".repeat(4001) })).status, 400);
+      assert.equal((await sam.post("/api/team/podcast/week", { week_start: "2026-12-01", greeting: "Hi" })).status, 400);
+      for (const [field, value] of [["greeting", "Good morning, men."], ["notes", "Elders meet Thursday. Pray for the Smiths."], ["farewell", "See you Sunday."]]) {
+        assert.equal((await sam.post("/api/team/podcast/week", { week_start: WEEK1, [field]: value })).status, 200);
+      }
+      const saved = (await (await sam.get(`/api/team/podcast?from=${WEEK1}`)).json()).weeks[0];
+      assert.deepEqual([saved.greeting, saved.notes, saved.farewell], ["Good morning, men.", "Elders meet Thursday. Pray for the Smiths.", "See you Sunday."]);
+      assert.equal((await sam.post("/api/team/podcast/ship", { week_start: WEEK1, day: "wed" })).status, 409, "Wednesday's audio isn't on the site");
+
+      voiced.length = 0;
+      const shipped = await sam.post("/api/team/podcast/ship", { week_start: WEEK1, day: "mon" });
+      assert.equal(shipped.status, 200);
+      const { shipped: info } = await shipped.json();
+      assert.equal(info.title, "Monday, Nov 30: God keeps every promise He makes");
+      assert.equal(voiced.length, 3);
+      assert.ok(voiced.every((v) => v.key && v.url.startsWith("/v1/text-to-speech/nPczCjzI2devNBz1zQrb") && v.body.model_id === "eleven_multilingual_v2"));
+      assert.deepEqual(voiced.map((v) => v.body.text).sort(), ["Good morning, men.", "Here's what's coming up, and what we're praying about this week.\n\nElders meet Thursday. Pray for the Smiths.", "See you Sunday."].sort());
+      assert.ok((await (await sam.get(`/api/team/podcast?from=${WEEK1}`)).json()).weeks[0].days[0].shipped?.at);
+
+      // Show order: intro bumper, greeting, Aristoi's pieces, notes, farewell, outro bumper. Tags stripped.
+      const dave = client(base);
+      assert.equal((await dave.post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
+      const audio = await dave.get("/api/team/audio/ship-2026-11-30-mon");
+      assert.equal(audio.status, 200);
+      const bytes = Buffer.from(await audio.arrayBuffer());
+      const segs = ARISTOI.find((e) => e.date === "2026-11-30").segments.filter((x) => x.recorded);
+      const voice = 16_000 * 2;
+      const order = voiced.map((v) => v.body.text);
+      const marker = (text) => 0x10 + order.indexOf(text) + 1;
+      const expected = [
+        SEGS.get(segs[0].segment_id)[0],
+        ...Array(1).fill(marker("Good morning, men.")),
+        ...segs.slice(1, -1).map((x) => SEGS.get(x.segment_id)[0]),
+        marker(order.find((t) => t.startsWith("Here's"))),
+        marker("See you Sunday."),
+        SEGS.get(segs.at(-1).segment_id)[0],
+      ];
+      const sizes = [SEG_SIZE, voice, ...segs.slice(1, -1).map(() => SEG_SIZE), voice, voice, SEG_SIZE];
+      assert.equal(bytes.length, sizes.reduce((a, b) => a + b, 0));
+      let at = 0;
+      expected.forEach((value, i) => {
+        assert.equal(bytes[at], value, `part ${i}`);
+        at += sizes[i];
+      });
+      const { url: feedUrl } = await (await dave.post("/api/team/feed", {})).json();
+      const feedPath = new URL(feedUrl).pathname;
+      const xml = await (await fetch(`${base}${feedPath}`)).text();
+      assert.ok(xml.indexOf("Monday, Nov 30: God keeps") > 0 && xml.indexOf("Monday, Nov 30") < xml.indexOf("Theology, week"), "the shipped episode sits on top");
+      assert.equal(xml.includes("Smiths"), false, "prayer requests are in the audio only, not the feed text");
+      assert.equal((await fetch(`${base}${feedPath.replace("podcast.xml", "ship-2026-11-30-mon.mp3")}`, { method: "HEAD" })).status, 200);
+      const { who: lee } = await signInAs(OTHER_USER);
+      assert.equal((await lee.get("/api/team/audio/ship-2026-11-30-mon")).status, 404, "another church can't hear it");
+
+      // Friday ships with its empty slots, and says which; a re-ship replaces, one row.
+      const friday = await (await sam.post("/api/team/podcast/ship", { week_start: WEEK1, day: "fri" })).json();
+      assert.deepEqual(friday.shipped.empty_slots, ["devotional leadership", "theology"]);
+      assert.equal((await sam.post("/api/team/podcast/ship", { week_start: WEEK1, day: "mon" })).status, 200);
+      assert.equal((await rows("select v from twohats.podcast_ships where week_start = $1 and day = 'mon'", [WEEK1])).length, 1);
+      assert.equal((await dave.get("/api/team/audio/ship-2026-11-30-mon")).status, 200);
+      // Leave Dave without a feed link, as the feed tests further down expect.
+      assert.equal((await dave.post("/api/team/feed/stop", {})).status, 200);
+    });
+
+    test("the page: six columns, saves on leaving a box, Ship it confirms with the warning, and stacks on a phone", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const [name, value] = sam.cookie().split("=");
+      const browser = await chromium.launch();
+      try {
+        const desk = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 1000 } });
+        await desk.addCookies([{ name, value, url: base }]);
+        const page = await desk.newPage();
+        await page.goto("/podcasts");
+        await page.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
+        // Page to the week of Nov 30 from whatever week it is now.
+        for (let i = 0; i < 20 && !(await page.getByRole("region", { name: "Week of Nov 30" }).count()); i++) {
+          const now = await page.locator(".pp-row").first().getAttribute("aria-label");
+          await page.getByRole("button", { name: Date.parse(`${now.replace("Week of ", "")}, 2026`) > Date.parse("Nov 30, 2026") ? "‹ Earlier weeks" : "Later weeks ›" }).click();
+          await page.waitForTimeout(300);
+        }
+        const week = page.getByRole("region", { name: "Week of Nov 30" });
+        await week.waitFor();
+        assert.equal(await page.locator(".pp-row").count(), 5);
+        for (const h of ["Your weekly greeting", "Premade Aristoi content", "Dates, prayer requests, etc.", "Your weekly farewell", "Ship it"]) await page.locator(".pp-headers").getByText(h, { exact: true }).waitFor();
+        await week.getByText("God keeps every promise He makes").first().waitFor();
+        await week.getByText(/left for your greeting, calendar and farewell/).first().waitFor();
+        await week.getByText("You cover: devotional leadership, theology").waitFor();
+        await week.getByText(/Import coming/).waitFor();
+        const greeting = week.getByLabel("Your weekly greeting");
+        await greeting.fill("Good morning, men. A new week.");
+        await week.getByLabel("Your weekly farewell").click();
+        await week.getByText("Saved").first().waitFor();
+        await page.reload();
+        await page.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
+        assert.equal(await page.getByRole("button", { name: /Ship it|Re-ship/ }).count() >= 15, true);
+        await page.screenshot({ path: `${OUT}podcast-planning.png`, fullPage: true });
+
+        const phone = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+        await phone.addCookies([{ name, value, url: base }]);
+        const pp = await phone.newPage();
+        await pp.goto("/podcasts");
+        await pp.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
+        assert.equal(await pp.locator(".pp-headers").isVisible(), false, "rows stack on a phone");
+        await pp.locator(".pp-row").first().getByText("Your weekly greeting").waitFor();
+        await pp.screenshot({ path: `${OUT}phone-podcast-planning.png`, fullPage: true });
+      } finally {
+        await browser.close();
+      }
+    });
+
+    test("Ship it in the browser: the warning, the confirm, then shipped", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const [name, value] = sam.cookie().split("=");
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 1000 } });
+        await ctx.addCookies([{ name, value, url: base }]);
+        const page = await ctx.newPage();
+        // The page asks the API for a given week; open it straight on Nov 30.
+        await page.route("**/api/team/podcast", (route) => route.continue({ url: `${base}/api/team/podcast?from=${WEEK1}` }));
+        await page.goto("/podcasts");
+        const week = page.getByRole("region", { name: "Week of Nov 30" });
+        await week.waitFor();
+        const fri = week.getByRole("button", { name: /^(Ship it|Re-ship): Friday, Dec 4$/ });
+        await fri.click();
+        await week.getByText(/Heads up:/).waitFor();
+        await week.getByRole("button", { name: "Ship Friday now" }).click();
+        await week.getByText(/^Shipped /).first().waitFor();
+        await page.screenshot({ path: `${OUT}podcast-shipped.png`, fullPage: true });
+        const wed = week.getByRole("button", { name: /Wednesday, Dec 2$/ });
+        assert.equal(await wed.isDisabled(), true);
+        await week.getByText(/isn't on the site yet/).waitFor();
+      } finally {
+        await browser.close();
+      }
+    });
   });
 
   test("only a leader gets the men's page links, for his Team cards and roster tiles", async () => {
@@ -1861,7 +2075,8 @@ describe("with Supabase secrets", () => {
       assert.equal(rss.status, 200);
       assert.match(rss.headers.get("content-type"), /rss/);
       const xml = await rss.text();
-      assert.equal((xml.match(/<item>/g) ?? []).length, catalog.length);
+      // The catalog, plus whatever the Podcast Planning tests shipped above.
+      assert.equal((xml.match(/<item>/g) ?? []).length - (xml.match(/\/ship-\d{4}-\d{2}-\d{2}-(mon|wed|fri)\.mp3/g) ?? []).length, catalog.length);
       assert.ok(xml.includes("<itunes:block>Yes</itunes:block>"));
       assert.ok(xml.includes(`${path.replace("/podcast.xml", "")}/w01.mp3`));
       assert.equal(xml.includes("@"), false);

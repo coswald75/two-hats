@@ -40,6 +40,7 @@ import { z } from "zod";
 import type { CrmPerson as PcoPerson } from "../src/onboarding/crm";
 import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/onboarding/planning-center";
 import { endManSession, endMemberSession, endSession, readManSession, readMemberSession, readSession, startManSession, startMemberSession, startSession } from "./session";
+import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
 import { AUDIO, feedFor, feedRoute, newFeed, stopFeed, streamAudio, type AudioEnv } from "./audio";
 import { actorId, archiveNote, CONTENT, discardDraft, editProfile, feedOwner, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { chat, currentMember, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
@@ -119,7 +120,7 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
   }
 }
 
-interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv, HomeEnv, AudioEnv {
+interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv, HomeEnv, AudioEnv, PodcastEnv {
   MOCK_STORE: DurableObjectNamespace<MockChurchStore>;
   ASSETS: Fetcher;
   /** Public OAuth client id. Absent until Planning Center is set up, and the intake then stays on sample data. */
@@ -292,6 +293,8 @@ const studySchema = z.object({ key: z.string().max(40), status: z.enum(["done", 
 const sendSchema = z.object({ type: z.enum(["assignment", "devotional", "announcement", "todo"]), title: z.string().max(400), body: z.string().max(10_000).optional(), scripture_ref: z.string().max(400).optional(), media_url: z.string().max(600).optional(), due_on: z.string().max(20).optional(), to: z.string().max(64), draft: z.boolean().optional() });
 const itemIdSchema = z.object({ item_id: z.string().uuid() });
 const profileSchema = z.object({ person_id: z.string().uuid(), role_title: z.string().max(200).nullable().optional(), path_week: z.number().int().nullable().optional(), brother_id: z.string().uuid().nullable().optional() });
+const podcastWeekSchema = z.object({ week_start: z.string().max(10), greeting: z.string().max(4_000).optional(), notes: z.string().max(4_000).optional(), farewell: z.string().max(4_000).optional() });
+const podcastShipSchema = z.object({ week_start: z.string().max(10), day: z.enum(["mon", "wed", "fri"]) });
 const careSchema = z.object({ who: z.string().max(100), note: z.string().max(1_000).optional() });
 const careIdSchema = z.object({ id: z.string().uuid() });
 const chatSchema = z.object({ messages: z.array(z.object({ role: z.string().max(20), content: z.string().max(5_000) })).max(40) });
@@ -331,7 +334,13 @@ async function teamRoute(request: Request, env: Env, url: URL) {
     if (pathname === "/api/team/lead/discard" && isPost) return json(await discardDraft(env, viewer, (await bodyOf(request, itemIdSchema)).item_id));
     if (pathname === "/api/team/lead/archive" && isPost) return json(await archiveNote(env, viewer, (await bodyOf(request, itemIdSchema)).item_id));
     const audio = pathname.match(/^\/api\/team\/audio\/([a-z0-9-]{1,60})$/);
-    if (audio && (get || request.method === "HEAD")) return streamAudio(env, request, audio[1]!);
+    if (audio && (get || request.method === "HEAD")) return streamAudio(env, request, audio[1]!, viewer.r.church_id);
+    if (pathname === "/api/team/podcast" && get) return json(await podcastPlan(env, viewer, url.searchParams.get("from")));
+    if (pathname === "/api/team/podcast/week" && isPost) return json(await saveWeek(env, viewer, await bodyOf(request, podcastWeekSchema)));
+    if (pathname === "/api/team/podcast/ship" && isPost) {
+      const { week_start, day } = await bodyOf(request, podcastShipSchema);
+      return json(await shipDay(env, viewer, week_start, day));
+    }
     if (pathname === "/api/team/feed" && get) return json({ url: await feedFor(env, url.origin, actorId(viewer)) });
     if (pathname === "/api/team/feed" && isPost) return json({ url: await newFeed(env, url.origin, feedOwner(viewer)) });
     if (pathname === "/api/team/feed/stop" && isPost) {

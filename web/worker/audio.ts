@@ -2,6 +2,7 @@
 // seek and play on a locked screen. Two ways in: a signed-in man in the browser, or his own private feed
 // link in a podcast app (Apple Podcasts, Overcast, CarPlay). Nothing here is public.
 import catalog from "./content/audio.json";
+import { shippedAudio, shippedFeed } from "./podcast";
 import { roster, TeamRefusal, teamChurches, teamOpen, type TeamEnv } from "./team";
 
 export interface AudioEnv extends TeamEnv {
@@ -37,8 +38,9 @@ function parseRange(header: string | null, size: number): { start: number; end: 
 }
 
 /** One file, whole or a byte range. HEAD gets the headers only. */
-export async function streamAudio(env: AudioEnv, request: Request, id: string): Promise<Response> {
-  const item = AUDIO.find((a) => a.id === id);
+export async function streamAudio(env: AudioEnv, request: Request, id: string, churchId?: string): Promise<Response> {
+  // The catalog, or (for a signed-in man or a live feed link) his own church's shipped episodes.
+  const item = AUDIO.find((a) => a.id === id) ?? (churchId && env.SUPABASE_URL ? await shippedAudio(env, churchId, id) : null);
   if (!item || !env.AUDIO_KV) return new Response("Not found", { status: 404 });
   const rangeHeader = request.headers.get("range");
   const range = rangeHeader ? parseRange(rangeHeader, item.size) : null;
@@ -114,13 +116,13 @@ export async function stopFeed(env: AudioEnv, personId: string) {
 }
 
 /** The man behind a feed link, if the link is live and he's still on his church's team. */
-async function feedOwner(env: AudioEnv, token: string): Promise<{ church_name: string; first_name: string } | null> {
+async function feedOwner(env: AudioEnv, token: string): Promise<{ church_id: string; church_name: string; first_name: string } | null> {
   if (!/^[0-9a-f]{48}$/.test(token) || !teamOpen(env)) return null;
   const props = await env.OAUTH_KV.get<FeedProps>(feedKey(token), "json");
   if (!props || !teamChurches(env).includes(props.church_id)) return null;
   const r = await roster(env, props.church_id);
   const man = r.men.find((m) => m.person_id === props.person_id);
-  return man ? { church_name: r.church_name, first_name: man.first_name } : null;
+  return man ? { church_id: props.church_id, church_name: r.church_name, first_name: man.first_name } : null;
 }
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -137,9 +139,11 @@ export async function feedRoute(env: AudioEnv, request: Request, url: URL): Prom
   if (!m || !["GET", "HEAD"].includes(request.method)) return new Response("Not found", { status: 404 });
   const owner = await feedOwner(env, m[1]!);
   if (!owner) return new Response("This feed link isn't active. Make a new one on your Two Hats page.", { status: 404 });
-  if (m[3]) return streamAudio(env, request, m[3]);
+  if (m[3]) return streamAudio(env, request, m[3], owner.church_id);
   const base = `${url.origin}/feed/${m[1]}`;
-  const items = feedOrder();
+  // The pastor's shipped episodes on top, newest first, dated when he shipped them.
+  const shipped = await shippedFeed(env, owner.church_id);
+  const items: (AudioItem & { shipped_at?: string })[] = [...shipped, ...feedOrder()];
   // Fixed dates a minute apart keep the order steady in every app.
   const start = Date.UTC(2026, 10, 24, 12, 0, 0);
   const body = `<?xml version="1.0" encoding="UTF-8"?>
@@ -155,9 +159,9 @@ export async function feedRoute(env: AudioEnv, request: Request, url: URL): Prom
 <itunes:image href="${xml(url.origin)}/icon-512.png"/>
 ${items
   .map((a, i) => `<item>
-<title>${xml(`${KIND_LABEL[a.kind] ?? "Audio"}${a.week ? `, week ${a.week}` : ""}: ${a.title}`)}</title>
+<title>${xml(a.kind === "shipped" ? a.title : `${KIND_LABEL[a.kind] ?? "Audio"}${a.week ? `, week ${a.week}` : ""}: ${a.title}`)}</title>
 <guid isPermaLink="false">two-hats-${a.id}-${a.v}</guid>
-<pubDate>${new Date(start - i * 60_000).toUTCString()}</pubDate>
+<pubDate>${new Date(a.shipped_at ? Date.parse(a.shipped_at) : start - (i - shipped.length) * 60_000).toUTCString()}</pubDate>
 <enclosure url="${xml(`${base}/${a.id}.mp3`)}" length="${a.size}" type="audio/mpeg"/>
 <itunes:duration>${duration(a.seconds)}</itunes:duration>
 </item>`)

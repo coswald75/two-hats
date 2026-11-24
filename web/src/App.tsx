@@ -12,6 +12,7 @@ import { isOnboardingPath, onboardingTitle } from "./onboarding/model";
 import { Bots, botsTitle, isBotsPath } from "./bots/Bots";
 import { CallLine } from "./CallLine";
 import { Planner } from "./Planner";
+import { PodcastPlanning } from "./PodcastPlanning";
 import { SignIn } from "./SignIn";
 
 const POLL_MS = 15_000;
@@ -78,6 +79,8 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
   // Onboarding and Bots bring their own page heads.
   const onboarding = isOnboardingPath(pathname) || bots;
   const [board, setBoard] = useState<BoardData | null>(null);
+  // Podcast Planning needs the team pages; where they aren't set up, the sample planner stays.
+  const [samplePlanner, setSamplePlanner] = useState(false);
   // Each man's home page, so the Team cards open it. Empty when the team pages aren't set up.
   const [homeLinks, setHomeLinks] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -239,7 +242,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
             {page.tab === "week" && <Stats board={board} />}
             {page.tab === "week" && !kickoff && <CallLine />}
             {kickoff && <Kickoff onFailure={failed} go={go} />}
-            {page.tab === "podcasts" && !kickoff && <Planner onFailure={failed} go={go} />}
+            {page.tab === "podcasts" && !kickoff && (samplePlanner ? <Planner onFailure={failed} go={go} /> : <PodcastPlanning onUnavailable={() => setSamplePlanner(true)} />)}
             {!kickoff && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} />}
           </>
         )}

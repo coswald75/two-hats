@@ -79,3 +79,55 @@ export const api = {
   teamChat: (messages: ChatTurn[]) => call<{ reply: string }>("/api/team/chat", { messages }),
   changePlanner: (action: PlannerAction) => call<Planned>("/api/planner", action),
 };
+
+// ---------- Podcast Planning (the leader's weekly greeting, notes, farewell, and Ship it) ----------
+
+export type PodcastDayKey = "mon" | "wed" | "fri";
+export interface AristoiDayView {
+  week: number;
+  episode: string;
+  week_theme: string;
+  seasonal_note: string;
+  summary: string;
+  sources: string[];
+  segments: { slot: string; segment_id: string; length: string; recorded: boolean }[];
+  placed_length: string;
+  gap_to_30: string;
+  needs_new: string[];
+  pieces: number;
+  pieces_on_site: number;
+}
+export interface PodcastDay {
+  day: PodcastDayKey;
+  date: string;
+  aristoi: AristoiDayView | null;
+  shipped: { at: string; seconds: number; title: string } | null;
+  can_ship: boolean;
+  blocked: string | null;
+  warning: string | null;
+}
+export interface PodcastWeek {
+  week_start: string;
+  greeting: string;
+  notes: string;
+  farewell: string;
+  updated_at: string | null;
+  days: PodcastDay[];
+}
+export interface PodcastPlan {
+  available: true;
+  from: string;
+  prev: string;
+  next: string;
+  first: string;
+  last: string;
+  voicing_ready: boolean;
+  imports: { planning_center: boolean; google_calendar: boolean };
+  weeks: PodcastWeek[];
+}
+
+export const podcastApi = {
+  plan: (from?: string) => call<PodcastPlan | { available: false }>(`/api/team/podcast${from ? `?from=${encodeURIComponent(from)}` : ""}`),
+  save: (week_start: string, field: "greeting" | "notes" | "farewell", value: string) => call<{ saved: boolean }>("/api/team/podcast/week", { week_start, [field]: value }),
+  ship: (week_start: string, day: PodcastDayKey) => call<{ shipped: { at: string; seconds: number; title: string } }>("/api/team/podcast/ship", { week_start, day }),
+};
