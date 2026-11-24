@@ -166,11 +166,11 @@ function ManCard({ man, men, content, saved }: { man: LeadData["men"][number]; m
       <ul class="hb-stats">
         <li><strong>{man.current_week}</strong><span>path week</span></li>
         <li><strong>{man.weeks_done}</strong><span>weeks done</span></li>
-        <li><strong>{man.notes_done}/{man.notes_total}</strong><span>sent items done</span></li>
-        <li><strong>{man.palace_known}</strong><span>palace spots</span></li>
+        <li><strong>{man.notes_done}/{man.notes_total}</strong><span>notes done</span></li>
+        <li><strong>{man.palace_known}</strong><span>palace</span></li>
         <li><strong>{man.care_this_week}</strong><span>cared for this week</span></li>
       </ul>
-      <p class="hb-muted small">{pairedWith ? `Paired with ${pairedWith.first_name}.` : "Not paired with a brother yet."} {man.care_four_weeks > 0 ? `${man.care_four_weeks} people cared for in the last four weeks.` : ""}</p>
+      <p class="hb-muted small">{pairedWith ? `Paired with ${pairedWith.first_name}.` : "Not paired with a brother yet."} {man.care_four_weeks > 0 ? `${man.care_four_weeks} ${man.care_four_weeks === 1 ? "person" : "people"} cared for in the last four weeks.` : ""}</p>
       {weekTitle && <p class="hb-muted small">Now on: {weekTitle}</p>}
       {man.pastor_prayers.map((p) => <p class="hb-reply pastor" key={p.id}><span>Prayer request, just for you · {when(p.at)}</span>{p.body}</p>)}
       {man.replies.map((r, i) => <p class="hb-reply" key={i}><span>Replied to "{r.title}" · {when(r.at)}</span>{r.body}</p>)}
