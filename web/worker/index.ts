@@ -479,8 +479,31 @@ async function connectorCallback(request: Request, env: Env, url: URL): Promise<
   } catch {
     props = null;
   }
+  // The board's session cookie is SameSite=Strict, so the browser leaves it off when Google or Planning
+  // Center redirects back here (a cross-site navigation). Without it this looked like a stranger and the
+  // sign-in was refused. Bounce once through a page of our own: a navigation that starts on this site
+  // carries the Strict cookie. The state is untouched until the second visit, and a real stranger still
+  // gets "error=state" there.
+  if (!props && request.headers.get("sec-fetch-site") === "cross-site" && !url.searchParams.has("bounced")) {
+    return bouncePage(url);
+  }
   const to = await finishConnect(env, props, provider, url);
   return new Response(null, { status: 302, headers: { location: to, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+}
+
+const html = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** A tiny same-site hop back to the same callback. Only our own path and the provider's query go in it. */
+function bouncePage(url: URL): Response {
+  const next = new URL(url.pathname, url.origin);
+  for (const [k, v] of url.searchParams) next.searchParams.set(k, v);
+  next.searchParams.set("bounced", "1");
+  const to = html(`${next.pathname}${next.search}`);
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=${to}"><title>Connecting</title></head><body><p>Finishing the connection. <a href="${to}">Continue</a></p></body></html>`;
+  return new Response(body, {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-frame-options": "DENY", "content-security-policy": "default-src 'none'; frame-ancestors 'none'" },
+  });
 }
 
 function pcoClientId(env: Env): string | null {

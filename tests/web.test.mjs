@@ -1928,6 +1928,21 @@ describe("with Supabase secrets", () => {
             // Google's token runs out at once, so the next read has to refresh it.
             return send(200, { access_token: access, refresh_token: `refresh-${randomBytes(8).toString("hex")}`, expires_in: url.pathname === "/token" ? 10 : 7200 });
           }
+          // The provider's own sign-in page: an Allow button that posts back to the provider, which then
+          // sends the browser to our callback with a code. The redirect starts on the provider's site.
+          if (url.pathname === "/oauth/authorize") {
+            if (req.method === "GET") {
+              const esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+              res.writeHead(200, { "content-type": "text/html" });
+              return res.end(`<form method="post" action="/oauth/authorize"><input type="hidden" name="redirect_uri" value="${esc(url.searchParams.get("redirect_uri"))}"><input type="hidden" name="state" value="${esc(url.searchParams.get("state"))}"><button>Allow</button></form>`);
+            }
+            const form = new URLSearchParams(raw);
+            const back = new URL(form.get("redirect_uri"));
+            back.searchParams.set("code", "good-code");
+            back.searchParams.set("state", form.get("state"));
+            res.writeHead(302, { location: back.toString() });
+            return res.end();
+          }
           const bearer = (req.headers.authorization ?? "").replace("Bearer ", "");
           if (!issued.has(bearer)) return send(401, { error: "bad token" });
           if (url.pathname === "/calendar/v3/calendars/primary") return send(200, { id: "sam@example.com", summary: "sam@example.com" });
@@ -2035,6 +2050,50 @@ describe("with Supabase secrets", () => {
       // A denied sign-in comes back with an error and saves nothing new.
       const denied = await connectFlow(sam, "planning-center");
       assert.match((await sam.get(`/connectors/callback/planning-center?error=access_denied&state=${denied.searchParams.get("state")}`)).headers.get("location"), /error=denied/);
+    });
+
+    test("coming back from another site: the Strict session cookie is left off, so the callback bounces once and connects", async () => {
+      // Planning Center sends the browser back from its own site. The board's session cookie is
+      // SameSite=Strict, so that redirect arrives without it (this was the live "didn't match this board").
+      // 127.0.0.1 and localhost are different sites, which makes the same thing happen here.
+      const { who: sam } = await signInAs(SAM_USER);
+      const [name, value] = sam.cookie().split("=");
+      // Without a browser: a cross-site arrival gets the bounce page, which leaves the state unused.
+      const auth = await connectFlow(sam, "planning-center");
+      const state = auth.searchParams.get("state");
+      const hop = await client(base).fetch(`/connectors/callback/planning-center?code=good-code&state=${state}`, { headers: { "sec-fetch-site": "cross-site" } });
+      assert.equal(hop.status, 200);
+      assert.equal(hop.headers.get("cache-control"), "no-store");
+      assert.equal(hop.headers.get("referrer-policy"), "no-referrer");
+      const page = await hop.text();
+      assert.match(page, new RegExp(`http-equiv="refresh" content="0;url=/connectors/callback/planning-center\\?code=good-code&#38;state=${state}&#38;bounced=1"`));
+      // A stranger still gets nowhere on the second visit, and only one bounce happens.
+      const stranger = await client(base).fetch(`/connectors/callback/planning-center?code=good-code&state=${state}&bounced=1`, { headers: { "sec-fetch-site": "cross-site" } });
+      assert.equal(stranger.status, 302);
+      assert.match(stranger.headers.get("location"), /error=state/);
+      // Nothing odd is echoed into the page.
+      const odd = await (await client(base).fetch(`/connectors/callback/planning-center?code=%22%3E%3Cscript%3E&state=${state}`, { headers: { "sec-fetch-site": "cross-site" } })).text();
+      assert.equal(odd.includes("<script>"), false);
+
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base });
+        await ctx.addCookies([{ name, value, url: base, sameSite: "Strict", httpOnly: true }]);
+        const tab = await ctx.newPage();
+        await tab.goto("/connectors");
+        await tab.getByRole("heading", { name: "Connectors", level: 1 }).waitFor();
+        const { url } = await tab.evaluate(() => fetch("/api/connectors/planning-center/connect", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.json()));
+        const there = new URL(url);
+        there.hostname = "127.0.0.1";
+        await tab.goto(there.toString());
+        await tab.getByRole("button", { name: "Allow" }).click();
+        await tab.waitForURL(/\/connectors\?connected=planning-center$/);
+        assert.equal(new URL(tab.url()).origin, base);
+        const pco = (await (await sam.get("/api/connectors")).json()).connectors.find((c) => c.provider === "planning-center");
+        assert.equal(pco.status, "connected");
+      } finally {
+        await browser.close();
+      }
     });
 
     test("the page and the import button, on a desk and a phone; then disconnect", async () => {
