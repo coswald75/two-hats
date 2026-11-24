@@ -3,7 +3,9 @@ import type { Audience, BoardData, DraftEdits, ItemView } from "@two-hats/shared
 import { TabView, type DraftActions, type Tab } from "@two-hats/shared/ui/views";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
-import { api, ApiError, type Session } from "./api";
+import { parseHomePath } from "@two-hats/shared/team";
+import { api, ApiError, type Session, type TeamMe } from "./api";
+import { Home, TeamSignIn } from "./Home";
 import { Kickoff, KICKOFF_PATH } from "./Kickoff";
 import { Onboarding } from "./Onboarding";
 import { isOnboardingPath, onboardingTitle } from "./onboarding/model";
@@ -70,7 +72,7 @@ function Skeleton() {
   );
 }
 
-function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => void }) {
+function Board({ session, onSignedOut, homePath }: { session: Session; onSignedOut: () => void; homePath: string | null }) {
   const [page, go, kickoff, pathname] = usePage();
   const bots = isBotsPath(pathname);
   // Onboarding and Bots bring their own page heads.
@@ -202,6 +204,7 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
         </nav>
         <div class="account">
           <p class="account-email" title={session.email ?? ""}>{session.email}</p>
+          {homePath && <a class="text-link" href={homePath}>My home page</a>}
           <button class="text-link" onClick={signOut}>Sign out</button>
         </div>
       </aside>
@@ -242,13 +245,26 @@ function Board({ session, onSignedOut }: { session: Session; onSignedOut: () => 
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
+  const [me, setMe] = useState<TeamMe | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const [path, setPath] = useState(window.location.pathname);
+  const [teamForm, setTeamForm] = useState(false);
 
   const check = useCallback(() => {
     setError(null);
-    api.session().then(setSession).catch((failure) => setError(failure instanceof ApiError ? failure.message : "Something went wrong."));
+    Promise.all([api.session(), api.teamMe().catch(() => null)])
+      .then(([s, m]) => {
+        setSession(s);
+        setMe(m);
+      })
+      .catch((failure) => setError(failure instanceof ApiError ? failure.message : "Something went wrong."));
   }, []);
   useEffect(check, [check]);
+
+  const moveTo = (to: string) => {
+    window.history.replaceState(null, "", to);
+    setPath(to);
+  };
 
   if (error) {
     return (
@@ -261,7 +277,21 @@ export function App() {
       </main>
     );
   }
-  if (!session) return <main class="signin" aria-busy="true" />;
-  if (!session.signed_in) return <SignIn methods={session.sign_in} onSignedIn={check} />;
-  return <Board session={session} onSignedOut={check} />;
+  if (!session || me === undefined) return <main class="signin" aria-busy="true" />;
+  // A team man only ever sees his own page, wherever he lands.
+  if (me?.kind === "member" && me.path) {
+    if (window.location.pathname !== me.path) window.history.replaceState(null, "", me.path);
+    return <Home path={me.path} onSignedOut={() => { moveTo("/"); check(); }} />;
+  }
+  const home = parseHomePath(path);
+  if (session.signed_in) return home ? <Home path={path} onSignedOut={check} /> : <Board session={session} onSignedOut={check} homePath={me?.path ?? null} />;
+  if (home || teamForm) {
+    return (
+      <TeamSignIn
+        onSignedIn={(to) => { moveTo(to); check(); }}
+        onLeader={session.sign_in.passcode || session.sign_in.email_code ? () => { setTeamForm(false); if (home) moveTo("/"); } : undefined}
+      />
+    );
+  }
+  return <SignIn methods={session.sign_in} onSignedIn={check} onTeam={session.sign_in.team ? () => setTeamForm(true) : undefined} />;
 }

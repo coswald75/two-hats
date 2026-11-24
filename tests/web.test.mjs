@@ -2,6 +2,7 @@
 // in Chromium on the mock data, then the sign-in and tenant rules on the real migrations through the
 // fake PostgREST. Nothing here touches a cloud project.
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
@@ -110,7 +111,7 @@ describe("on mock data", () => {
   describe("the API", () => {
     test("says how to sign in, and that nobody is signed in yet", async () => {
       const session = await (await client(base).get("/api/session")).json();
-      assert.deepEqual(session, { signed_in: false, email: null, sign_in: { email_code: false, passcode: true } });
+      assert.deepEqual(session, { signed_in: false, email: null, sign_in: { email_code: false, passcode: true, team: false } });
     });
 
     test("nothing is readable or changeable without a session", async () => {
@@ -1199,7 +1200,7 @@ describe("with nothing configured", () => {
     const base = await startWorker(8802, {}, "web");
     const who = client(base);
     const session = await (await who.get("/api/session")).json();
-    assert.deepEqual(session.sign_in, { email_code: false, passcode: false });
+    assert.deepEqual(session.sign_in, { email_code: false, passcode: false, team: false });
     assert.equal((await who.post("/api/sign-in/passcode", { email: "sam@example.com", passcode: "x".repeat(40) })).status, 503);
     assert.equal((await who.post("/api/sign-in/code/request", { email: "sam@example.com" })).status, 503);
     assert.equal((await who.get("/api/board")).status, 401);
@@ -1416,6 +1417,11 @@ describe("with Supabase secrets", () => {
   const OTHER_USER = "10000000-0000-4000-8000-0000000000b2";
   const OTHER_DRAFT = "00000000-0000-4000-8000-0000000000b4";
   const EPISODE = "00000000-0000-4000-8000-0000000000e1";
+  const TEAM_PASSWORD = randomBytes(12).toString("hex");
+  // A stand-in for Prep King's request endpoint: nothing here reaches the real queue.
+  const prepKingCalls = [];
+  let prepKingReply = { status: 200, body: { ok: true } };
+  let prepKing;
   let fake;
   let base;
 
@@ -1443,18 +1449,109 @@ describe("with Supabase secrets", () => {
       insert into twohats.items (id, church_id, type, title, status, created_by, approved_by, approved_at, due_at, media_url)
         values ('${EPISODE}', '${DEMO_CHURCH}', 'podcast', 'An episode due this week', 'published', '${SAM}', '${SAM}', now(), now(), 'https://example.com/episode.mp3');
       insert into twohats.item_targets (item_id, all_members) values ('${EPISODE}', true);
+      insert into twohats.agent_callers (church_id, phone, person_id, email) values
+        ('${DEMO_CHURCH}', '+15555550111', '${DAVE}', 'Dave@Example.com'), ('${OTHER_CHURCH}', '+15555550112', '${OTHER_LEADER}', 'lee@example.com') on conflict do nothing;
+      update twohats.agent_callers set email = 'Dave@Example.com' where person_id = '${DAVE}';
     `);
-    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY }, "web");
+    prepKing = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (d) => (raw += d));
+      req.on("end", () => {
+        prepKingCalls.push({ method: req.method, type: req.headers["content-type"], body: JSON.parse(raw || "null") });
+        res.writeHead(prepKingReply.status, { "content-type": "application/json" });
+        res.end(JSON.stringify(prepKingReply.body));
+      });
+    });
+    await new Promise((resolve) => prepKing.listen(8806, resolve));
+    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request" }, "web");
   }, { timeout: 120_000 });
-  after(() => fake?.close());
+  after(() => {
+    prepKing?.close();
+    return fake?.close();
+  });
 
   test("the men's fake sign-in stays off beside real data, even with its secrets set", async () => {
     assert.equal((await client(base).post("/api/man/sign-in", { email: "dave@example.com", passcode: PASSCODE })).status, 503);
   });
 
+  test("team sign-in: a man on the call line gets his own page and nothing else", async () => {
+    const DAVE_PATH = "/grace/dturner";
+    assert.equal((await client(base).get("/api/team/me")).status, 401);
+    assert.equal((await client(base).post("/api/team/chat", { messages: [{ role: "user", content: "hi" }] })).status, 401);
+    // An address not on the line, another church's man, and a wrong password all read the same.
+    for (const [email, password] of [["nobody@example.com", TEAM_PASSWORD], ["lee@example.com", TEAM_PASSWORD], ["dave@example.com", "wrong-password"]]) {
+      const response = await client(base).post("/api/team/sign-in", { email, password });
+      assert.equal(response.status, 401, email);
+      assert.equal((await response.json()).error, "That email or password didn't match.");
+    }
+    const dave = client(base);
+    const signIn = await dave.post("/api/team/sign-in", { email: " DAVE@example.com ", password: TEAM_PASSWORD });
+    assert.equal(signIn.status, 200);
+    assert.equal((await signIn.json()).path, DAVE_PATH);
+    const me = await (await dave.get("/api/team/me")).json();
+    assert.deepEqual({ kind: me.kind, first_name: me.first_name, path: me.path }, { kind: "member", first_name: "Dave", path: DAVE_PATH });
+    assert.equal(JSON.stringify(me).includes("@"), false);
+    const page = await (await dave.get(`/api/team/page?path=${encodeURIComponent(DAVE_PATH)}`)).json();
+    assert.equal(page.first_name, "Dave");
+    assert.equal(page.own, true);
+    assert.equal((await dave.get(`/api/team/page?path=${encodeURIComponent("/grace/swhitfield")}`)).status, 403);
+    // No leader route opens for him.
+    for (const path of ["/api/board", "/api/bots/aa", "/api/bots/web"]) assert.equal((await dave.get(path)).status, 401, path);
+    assert.equal((await (await dave.get("/api/session")).json()).signed_in, false);
+    // The call line isn't connected in this test, so the chat says so instead of answering.
+    assert.equal((await dave.post("/api/team/chat", { messages: [{ role: "user", content: "When is Sunday service?" }] })).status, 503);
+    assert.equal((await dave.post("/api/team/sign-out")).status, 200);
+    assert.equal((await dave.get("/api/team/me")).status, 401);
+  });
+
+  test("Prep King: one request per press, as the signed-in man, with the honeypot empty", async () => {
+    assert.equal((await client(base).post("/api/team/prep-king", { passage: "Romans 8:28-39" })).status, 401);
+    const dave = client(base);
+    assert.equal((await dave.post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
+    const page = await (await dave.get(`/api/team/page?path=${encodeURIComponent("/grace/dturner")}`)).json();
+    assert.deepEqual(page.requester, { name: "Dave Turner", email: "dave@example.com" });
+    assert.equal(prepKingCalls.length, 0, "nothing is sent until he presses the button");
+    assert.equal((await dave.post("/api/team/prep-king", { passage: "  " })).status, 400);
+    assert.equal((await dave.post("/api/team/prep-king", { passage: "John 3", sunday: "next week" })).status, 400);
+    assert.equal(prepKingCalls.length, 0);
+    // Whatever the browser says about who he is is ignored.
+    const sent = await dave.post("/api/team/prep-king", { passage: "Romans 8:28-39", sunday: "2026-11-29", notes: "Advent series", email: "someone@else.com", name: "Someone", website: "spam" });
+    assert.equal(sent.status, 200);
+    assert.equal(prepKingCalls.length, 1);
+    assert.deepEqual(prepKingCalls[0], {
+      method: "POST",
+      type: "application/json",
+      body: { passage: "Romans 8:28-39", email: "dave@example.com", name: "Dave Turner", sunday: "2026-11-29", notes: "Advent series", website: "" },
+    });
+    prepKingReply = { status: 400, body: { ok: false, error: "Please enter a passage." } };
+    const failed = await dave.post("/api/team/prep-king", { passage: "Psalm 23" });
+    assert.equal(failed.status, 502);
+    assert.match((await failed.json()).error, /Prep King didn't take that request/);
+    prepKingReply = { status: 200, body: { ok: true } };
+    for (let i = 0; i < 3; i++) assert.equal((await dave.post("/api/team/prep-king", { passage: "Psalm 1" })).status, 200);
+    assert.equal((await dave.post("/api/team/prep-king", { passage: "Psalm 2" })).status, 429, "five an hour");
+    assert.equal(prepKingCalls.length, 5);
+  });
+
+  test("team sign-in locks an address after five misses", async () => {
+    for (let i = 0; i < 5; i++) assert.equal((await client(base).post("/api/team/sign-in", { email: "locked@example.com", password: "nope" })).status, 401);
+    assert.equal((await client(base).post("/api/team/sign-in", { email: "locked@example.com", password: TEAM_PASSWORD })).status, 429);
+  });
+
+  test("the leader can open any man's page in his church, and has his own", async () => {
+    const { who, response } = await signInAs(SAM_USER);
+    assert.equal(response.status, 200);
+    const me = await (await who.get("/api/team/me")).json();
+    assert.equal(me.kind, "leader");
+    assert.equal(me.path, "/grace/swhitfield");
+    const page = await (await who.get(`/api/team/page?path=${encodeURIComponent("/grace/dturner")}`)).json();
+    assert.deepEqual([page.first_name, page.own, page.viewer], ["Dave", false, "leader"]);
+    assert.equal((await who.get(`/api/team/page?path=${encodeURIComponent("/other/lother")}`)).status, 404);
+  });
+
   test("the sign-in offers both ways in", async () => {
     const session = await (await client(base).get("/api/session")).json();
-    assert.deepEqual(session.sign_in, { email_code: true, passcode: true });
+    assert.deepEqual(session.sign_in, { email_code: true, passcode: true, team: true });
   });
 
   test("a non-leader email sends no code, and the request never creates a user", async () => {

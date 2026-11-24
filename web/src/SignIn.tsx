@@ -7,7 +7,7 @@ function Field({ label, ...input }: { label: string } & preact.InputHTMLAttribut
   return <label class="field"><span>{label}</span><input {...input} /></label>;
 }
 
-export function SignIn({ methods, onSignedIn }: { methods: Session["sign_in"]; onSignedIn: () => void }) {
+export function SignIn({ methods, onSignedIn, onTeam }: { methods: Session["sign_in"]; onSignedIn: () => void; onTeam?: () => void }) {
   const [email, setEmail] = useState("");
   const [passcode, setPasscode] = useState("");
   const [code, setCode] = useState("");
@@ -52,7 +52,7 @@ export function SignIn({ methods, onSignedIn }: { methods: Session["sign_in"]; o
             <button class="primary wide" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
           </div>
           {methods.email_code && <button type="button" class="text-link" onClick={() => { setUsePasscode(false); setError(null); }}>Email me a code instead</button>}
-          <p class="hint">The passcode opens the sample church only.</p>
+          <p class="hint">The passcode is for the church leader.</p>
         </form>
       );
     }
@@ -77,6 +77,7 @@ export function SignIn({ methods, onSignedIn }: { methods: Session["sign_in"]; o
         <p class="body">For the pastors who shepherd the men.</p>
         {error && <p class="error" role="alert">{error}</p>}
         {panel()}
+        {onTeam && <button type="button" class="text-link" onClick={onTeam}>On a church team? Sign in to your page</button>}
       </div>
     </main>
   );

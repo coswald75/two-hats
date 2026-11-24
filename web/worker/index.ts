@@ -39,7 +39,8 @@ import type { BoardData, Store } from "@two-hats/shared/types";
 import { z } from "zod";
 import type { CrmPerson as PcoPerson } from "../src/onboarding/crm";
 import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/onboarding/planning-center";
-import { endManSession, endSession, readManSession, readSession, startManSession, startSession } from "./session";
+import { endManSession, endMemberSession, endSession, readManSession, readMemberSession, readSession, startManSession, startMemberSession, startSession } from "./session";
+import { chat, currentMember, prepKing, leaderViewer, meView, pageView, signInTeam, teamOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
 /** The demo church here also has episodes and the Pathway. */
 export class MockChurchStore extends BaseMockStore implements PlannerStore {
@@ -116,7 +117,7 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
   }
 }
 
-interface Env extends IdentityEnv, CallAnnouncementEnv {
+interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv {
   MOCK_STORE: DurableObjectNamespace<MockChurchStore>;
   ASSETS: Fetcher;
   /** Public OAuth client id. Absent until Planning Center is set up, and the intake then stays on sample data. */
@@ -229,7 +230,7 @@ const openMode = (env: Env) => (env as Env & { AUTH_MODE?: string }).AUTH_MODE =
 function sessionInfo(env: Env, props: Props | null) {
   if (openMode(env)) return { signed_in: true, email: DEMO_LEADER, demo: true, sign_in: { email_code: false, passcode: false } };
   const mode = authMode(env);
-  return { signed_in: !!props, email: props?.email ?? null, sign_in: { email_code: mode === "supabase", passcode: mode !== "unconfigured" && hasPasscode(env) } };
+  return { signed_in: !!props, email: props?.email ?? null, sign_in: { email_code: mode === "supabase", passcode: mode !== "unconfigured" && hasPasscode(env), team: teamOpen(env) } };
 }
 
 /** The signed-in leader, checked on every call, so removing a leader cuts access straight away. */
@@ -267,6 +268,45 @@ async function botsCall<T>(run: () => Promise<T>) {
   }
 }
 
+/** Who is looking at a home page: a team man first, then a signed-in leader. */
+async function teamViewer(request: Request, env: Env): Promise<Viewer> {
+  const member = await readMemberSession(env, request);
+  if (member) {
+    const current = await checkingLeader(() => currentMember(env, member));
+    if (current) return { kind: "member", ...current };
+    await endMemberSession(env, request);
+  }
+  const props = openMode(env) ? mockLeaderProps(DEMO_LEADER) : await readSession(env, request);
+  if (props && (openMode(env) || (await checkingLeader(() => stillLeader(env, props))))) return checkingLeader(() => leaderViewer(env, props));
+  throw new Refusal(401, "Please sign in.");
+}
+
+const teamSignInSchema = z.object({ email: z.string().max(320), password: z.string().max(500) });
+const prepKingSchema = z.object({ passage: z.string().max(200), sunday: z.string().max(20).optional(), notes: z.string().max(2_000).optional() });
+const chatSchema = z.object({ messages: z.array(z.object({ role: z.string().max(20), content: z.string().max(5_000) })).max(40) });
+
+async function teamRoute(request: Request, env: Env, url: URL) {
+  const { pathname } = url;
+  const isPost = request.method === "POST";
+  try {
+    if (pathname === "/api/team/sign-in" && isPost) {
+      const { email, password } = await bodyOf(request, teamSignInSchema);
+      const { props, path } = await signInTeam(env, email, password);
+      return json({ signed_in: true, path }, 200, await startMemberSession(env, request, props));
+    }
+    if (pathname === "/api/team/sign-out" && isPost) return json({ signed_in: false }, 200, await endMemberSession(env, request));
+    const viewer = await teamViewer(request, env);
+    if (pathname === "/api/team/me" && request.method === "GET") return json(meView(viewer));
+    if (pathname === "/api/team/page" && request.method === "GET") return json(pageView(viewer, url.searchParams.get("path") ?? ""));
+    if (pathname === "/api/team/prep-king" && isPost) return json(await prepKing(env, viewer, await bodyOf(request, prepKingSchema)));
+    if (pathname === "/api/team/chat" && isPost) return json(await chat(env, viewer, (await bodyOf(request, chatSchema)).messages));
+    return json({ error: "Not found." }, 404);
+  } catch (error) {
+    if (error instanceof TeamRefusal) throw new Refusal(error.status, error.message);
+    throw error;
+  }
+}
+
 const DRAFT_ROUTE = /^\/api\/drafts\/([^/]+)\/(approve|discard|edit|audience)$/;
 
 async function route(request: Request, env: Env) {
@@ -280,6 +320,7 @@ async function route(request: Request, env: Env) {
   if (pathname === "/api/sign-in/code/request" && isPost) return requestCode(request, env);
   if (pathname === "/api/sign-in/code/verify" && isPost) return verifyCode(request, env);
   if (pathname === "/api/sign-out" && isPost) return json({ signed_in: false }, 200, await endSession(env, request));
+  if (pathname.startsWith("/api/team/")) return teamRoute(request, env, url);
 
   const props = await requireLeader(request, env);
   const actions = operations(storeFor(env, props.church_id), props);
