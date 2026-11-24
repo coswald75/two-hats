@@ -2726,9 +2726,9 @@ test("the web wrangler config has no route, so nothing here claims a domain", ()
   const config = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
   assert.ok(!/"routes"/.test(config));
   // The only plain vars are the public demo switch, the call line's public origin and the team church ids
-  // (ids only, no names or contacts) and the church's public call-in number; secrets never go in this file.
+  // (ids only, no names or contacts), the made-up demo church's id, and the church's public call-in number; secrets never go in this file.
   const vars = config.match(/"vars":\s*\{([^}]*)\}/g) ?? [];
-  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"(?:open|passcode)"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?(,\s*"TEAM_CHURCH_IDS":\s*"[0-9a-f-]{36}(,[0-9a-f-]{36})*")?(,\s*"CALL_LINE_NUMBER":\s*"\+1\d{10}")?\s*\}$/.test(block)));
+  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"(?:open|passcode)"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?(,\s*"TEAM_CHURCH_IDS":\s*"[0-9a-f-]{36}(,[0-9a-f-]{36})*")?(,\s*"DEMO_CHURCH_ID":\s*"[0-9a-f-]{36}")?(,\s*"CALL_LINE_NUMBER":\s*"\+1\d{10}")?\s*\}$/.test(block)));
 });
 
 test("onboarding copy has no em dash and does not name a prohibited network", () => {
