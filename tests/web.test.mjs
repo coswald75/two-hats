@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -110,6 +110,29 @@ describe("on mock data", () => {
     base = await startWorker(8801, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: passcode, PLANNER_NOW }, "web");
     leader = await signIn();
   }, { timeout: 120_000 });
+
+  test("Connectors with nothing set up: Needs setup, under Library in the sidebar", async () => {
+    const list = await (await leader.get("/api/connectors")).json();
+    assert.deepEqual(list.connectors.map((c) => c.status), ["needs_setup", "needs_setup"]);
+    assert.ok(list.connectors[0].missing.includes("GOOGLE_CLIENT_ID"));
+    assert.ok(list.connectors[1].missing.includes("PCO_CLIENT_ID"));
+    assert.equal((await leader.post("/api/connectors/planning-center/connect", {})).status, 501);
+    const [name, value] = leader.cookie().split("=");
+    const browser = await chromium.launch();
+    try {
+      const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 1000 } });
+      await ctx.addCookies([{ name, value, url: base }]);
+      const page = await ctx.newPage();
+      await page.goto("/connectors");
+      await page.getByRole("heading", { name: "Connectors", level: 1 }).waitFor();
+      await page.getByText("Needs setup", { exact: true }).first().waitFor();
+      assert.equal(await page.getByText("Needs setup", { exact: true }).count(), 2);
+      await page.getByText(`${base}/connectors/callback/planning-center`).waitFor();
+      await page.screenshot({ path: `${OUT}connectors-needs-setup.png`, fullPage: true });
+    } finally {
+      await browser.close();
+    }
+  });
 
   describe("the API", () => {
     test("says how to sign in, and that nobody is signed in yet", async () => {
@@ -1515,7 +1538,7 @@ describe("with Supabase secrets", () => {
       });
     });
     await new Promise((resolve) => eleven.listen(8817, resolve));
-    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817" }, "web", { seed: seedAudio });
+    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_API_URL: "http://localhost:8818" }, "web", { seed: seedAudio });
   }, { timeout: 120_000 });
   after(() => {
     prepKing?.close();
@@ -1732,7 +1755,7 @@ describe("with Supabase secrets", () => {
         await week.getByText("God keeps every promise He makes").first().waitFor();
         await week.getByText(/left for your greeting, calendar and farewell/).first().waitFor();
         await week.getByText("You cover: devotional leadership, theology").waitFor();
-        await week.getByText(/Import coming/).waitFor();
+        await week.getByText(/to import the week's events/).waitFor();
         const greeting = week.getByLabel("Your weekly greeting");
         await greeting.fill("Good morning, men. A new week.");
         await week.getByLabel("Your weekly farewell").click();
@@ -1777,6 +1800,208 @@ describe("with Supabase secrets", () => {
         const wed = week.getByRole("button", { name: /Wednesday, Dec 2$/ });
         assert.equal(await wed.isDisabled(), true);
         await week.getByText(/isn't on the site yet/).waitFor();
+      } finally {
+        await browser.close();
+      }
+    });
+  });
+
+  describe("Connectors", () => {
+    // A stand-in for Google and Planning Center: their token endpoint and the few reads we make.
+    // Nothing here reaches either real service.
+    const issued = new Set();
+    const tokenCalls = [];
+    let cx;
+    const WEEK = "2026-11-30";
+    before(async () => {
+      cx = createServer((req, res) => {
+        let raw = "";
+        req.on("data", (d) => (raw += d));
+        req.on("end", () => {
+          const url = new URL(req.url, "http://localhost");
+          const send = (status, body) => {
+            res.writeHead(status, { "content-type": "application/json" });
+            res.end(JSON.stringify(body));
+          };
+          if (req.method === "POST" && (url.pathname === "/token" || url.pathname === "/oauth/token")) {
+            const form = Object.fromEntries(new URLSearchParams(raw));
+            tokenCalls.push({ path: url.pathname, ...form });
+            if (form.grant_type === "authorization_code" && form.code !== "good-code") return send(400, { error: "invalid_grant" });
+            if (form.grant_type === "refresh_token" && !String(form.refresh_token).startsWith("refresh-")) return send(400, { error: "invalid_grant" });
+            const access = `access-${randomBytes(8).toString("hex")}`;
+            issued.add(access);
+            // Google's token runs out at once, so the next read has to refresh it.
+            return send(200, { access_token: access, refresh_token: `refresh-${randomBytes(8).toString("hex")}`, expires_in: url.pathname === "/token" ? 10 : 7200 });
+          }
+          const bearer = (req.headers.authorization ?? "").replace("Bearer ", "");
+          if (!issued.has(bearer)) return send(401, { error: "bad token" });
+          if (url.pathname === "/calendar/v3/calendars/primary") return send(200, { id: "sam@example.com", summary: "sam@example.com" });
+          if (url.pathname === "/calendar/v3/calendars/primary/events") {
+            return send(200, { items: [
+              { summary: "Elders meeting", status: "confirmed", start: { dateTime: "2026-12-03T19:00:00-06:00" } },
+              { summary: "Called off", status: "cancelled", start: { dateTime: "2026-12-04T19:00:00-06:00" } },
+              { summary: "Church work day", status: "confirmed", start: { date: "2026-12-05" } },
+            ] });
+          }
+          if (url.pathname === "/people/v2/me") return send(200, { data: { attributes: { name: "Sam Leader" } } });
+          if (url.pathname === "/calendar/v2/event_instances") {
+            return send(200, {
+              data: [{ attributes: { starts_at: "2026-12-06T16:00:00Z", all_day_event: false }, relationships: { event: { data: { id: "e1" } } } }],
+              included: [{ type: "Event", id: "e1", attributes: { name: "Advent Sunday" } }],
+            });
+          }
+          return send(404, {});
+        });
+      });
+      await new Promise((resolve) => cx.listen(8818, resolve));
+    });
+    after(() => cx?.close());
+
+    const connectFlow = async (who, provider) => {
+      const start = await who.post(`/api/connectors/${provider}/connect`, {});
+      assert.equal(start.status, 200);
+      const auth = new URL((await start.json()).url);
+      assert.equal(auth.searchParams.get("code_challenge_method"), "S256");
+      assert.equal(auth.searchParams.get("redirect_uri"), `${base}/connectors/callback/${provider}`);
+      return auth;
+    };
+
+    test("leaders only: signed out gets 401, a man gets nothing", async () => {
+      assert.equal((await client(base).get("/api/connectors")).status, 401);
+      assert.equal((await client(base).post("/api/connectors/google-calendar/connect", {})).status, 401);
+      const dave = client(base);
+      assert.equal((await dave.post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
+      assert.notEqual((await dave.get("/api/connectors")).status, 200);
+      assert.notEqual((await dave.post("/api/connectors/google-calendar/connect", {})).status, 200);
+      // A callback with no session saves nothing.
+      const callback = await client(base).get(`/connectors/callback/google-calendar?code=good-code&state=${"a".repeat(48)}`);
+      assert.equal(callback.status, 302);
+      assert.match(callback.headers.get("location"), /\/connectors\?error=state/);
+    });
+
+    test("Google: PKCE, the token sealed in the database, never sent back, refreshed, imported, disconnected", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const listed = await (await sam.get("/api/connectors")).json();
+      assert.deepEqual(listed.connectors.map((c) => [c.provider, c.status]), [["google-calendar", "not_connected"], ["planning-center", "not_connected"]]);
+      const auth = await connectFlow(sam, "google-calendar");
+      assert.equal(auth.searchParams.get("scope"), "https://www.googleapis.com/auth/calendar.readonly");
+      const state = auth.searchParams.get("state");
+      // Another church's leader can't finish Sam's sign-in.
+      const { who: lee } = await signInAs(OTHER_USER);
+      assert.match((await lee.get(`/connectors/callback/google-calendar?code=good-code&state=${state}`)).headers.get("location"), /error=state/);
+      // The state was used up by that try; Sam starts again.
+      const again = await connectFlow(sam, "google-calendar");
+      const callback = await sam.get(`/connectors/callback/google-calendar?code=good-code&state=${again.searchParams.get("state")}`);
+      assert.equal(callback.status, 302);
+      assert.equal(callback.headers.get("location"), "/connectors?connected=google-calendar");
+      const exchange = tokenCalls.find((c) => c.grant_type === "authorization_code" && c.path === "/token");
+      const challenge = createHash("sha256").update(exchange.code_verifier).digest("base64url");
+      assert.equal(challenge, again.searchParams.get("code_challenge"), "the verifier matches the challenge");
+      // Replaying the same state is refused.
+      assert.match((await sam.get(`/connectors/callback/google-calendar?code=good-code&state=${again.searchParams.get("state")}`)).headers.get("location"), /error=state/);
+
+      const [row] = await rows("select token_sealed, account_label from twohats.connectors where church_id = $1 and provider = 'google-calendar'", [DEMO_CHURCH]);
+      assert.match(row.token_sealed, /^v1\./);
+      for (const t of issued) assert.equal(row.token_sealed.includes(t), false, "no plain token in the database");
+      assert.equal(row.account_label, "sam@example.com");
+
+      const status = await (await sam.get("/api/connectors")).text();
+      for (const t of issued) assert.equal(status.includes(t), false, "no token sent to the browser");
+      assert.doesNotMatch(status, /refresh-|token_sealed|v1\./);
+      const google = JSON.parse(status).connectors.find((c) => c.provider === "google-calendar");
+      assert.equal(google.status, "connected");
+      assert.equal(google.account, "sam@example.com");
+      // Lee's church sees nothing of Sam's.
+      assert.equal((await (await lee.get("/api/connectors")).json()).connectors.find((c) => c.provider === "google-calendar").status, "not_connected");
+
+      const refreshesBefore = tokenCalls.filter((c) => c.grant_type === "refresh_token").length;
+      const imported = await sam.get(`/api/connectors/google-calendar/events?week_start=${WEEK}`);
+      assert.equal(imported.status, 200);
+      const body = await imported.text();
+      for (const t of issued) assert.equal(body.includes(t), false);
+      assert.deepEqual(JSON.parse(body).lines, ["Thu, Dec 3, 7:00 PM: Elders meeting", "Sat, Dec 5: Church work day"]);
+      assert.equal(tokenCalls.filter((c) => c.grant_type === "refresh_token").length, refreshesBefore + 1, "the short token was refreshed");
+      assert.equal((await sam.get("/api/connectors/google-calendar/events?week_start=nope")).status, 400);
+      assert.equal((await lee.get(`/api/connectors/google-calendar/events?week_start=${WEEK}`)).status, 409);
+    });
+
+    test("Planning Center: connects with its own name, imports events and says prayer stays typed", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const auth = await connectFlow(sam, "planning-center");
+      assert.equal(auth.origin + auth.pathname, "http://localhost:8818/oauth/authorize");
+      assert.equal(auth.searchParams.get("client_id"), "pco-test-client");
+      const done = await sam.get(`/connectors/callback/planning-center?code=good-code&state=${auth.searchParams.get("state")}`);
+      assert.equal(done.headers.get("location"), "/connectors?connected=planning-center");
+      const pco = (await (await sam.get("/api/connectors")).json()).connectors.find((c) => c.provider === "planning-center");
+      assert.equal(pco.account, "Sam Leader");
+      const { lines, note } = await (await sam.get(`/api/connectors/planning-center/events?week_start=${WEEK}`)).json();
+      assert.deepEqual(lines, ["Sun, Dec 6, 10:00 AM: Advent Sunday"]);
+      assert.match(note, /prayer requests yourself/);
+      // A denied sign-in comes back with an error and saves nothing new.
+      const denied = await connectFlow(sam, "planning-center");
+      assert.match((await sam.get(`/connectors/callback/planning-center?error=access_denied&state=${denied.searchParams.get("state")}`)).headers.get("location"), /error=denied/);
+    });
+
+    test("the page and the import button, on a desk and a phone; then disconnect", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const [name, value] = sam.cookie().split("=");
+      const browser = await chromium.launch();
+      try {
+        const desk = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 1000 } });
+        await desk.addCookies([{ name, value, url: base }]);
+        const page = await desk.newPage();
+        await page.goto("/connectors?connected=google-calendar");
+        await page.getByRole("heading", { name: "Connectors", level: 1 }).waitFor();
+        await page.getByText("Google Calendar is connected.").waitFor();
+        await page.getByText("Connected as sam@example.com").waitFor();
+        await page.getByText("Connected as Sam Leader").waitFor();
+        await page.getByText("Basecamp or Slack").waitFor();
+        // The sidebar link sits right under Library.
+        const links = await page.locator(".tab-link").allTextContents();
+        assert.equal(links[links.findIndex((t) => t.includes("Library")) + 1].trim(), "Connectors");
+        assert.equal(await page.locator('.tab-link[aria-current="page"]').textContent(), "Connectors");
+        await page.screenshot({ path: `${OUT}connectors.png`, fullPage: true });
+
+        // Podcast Planning: the box gets Import buttons; typed words are kept unless he says replace.
+        await page.goto("/podcasts");
+        await page.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
+        for (let i = 0; i < 20 && !(await page.getByRole("region", { name: "Week of Nov 30" }).count()); i++) {
+          const now = await page.locator(".pp-row").first().getAttribute("aria-label");
+          await page.getByRole("button", { name: Date.parse(`${now.replace("Week of ", "")}, 2026`) > Date.parse("Nov 30, 2026") ? "‹ Earlier weeks" : "Later weeks ›" }).click();
+          await page.waitForTimeout(300);
+        }
+        const week = page.getByRole("region", { name: "Week of Nov 30" });
+        const box = week.getByLabel("Dates, prayer requests, etc.");
+        await box.fill("Pray for the Smiths.");
+        await week.getByRole("button", { name: "Import from Google Calendar" }).click();
+        await week.getByText(/Found 2 events in Google Calendar/).waitFor();
+        await week.screenshot({ path: `${OUT}connectors-import.png` });
+        assert.equal(await box.inputValue(), "Pray for the Smiths.", "nothing changes until he picks");
+        await week.getByRole("button", { name: "Add below what I typed" }).click();
+        await week.getByText("Saved").first().waitFor();
+        assert.equal(await box.inputValue(), "Pray for the Smiths.\nThu, Dec 3, 7:00 PM: Elders meeting\nSat, Dec 5: Church work day");
+        const [saved] = await rows("select notes from twohats.podcast_weeks where church_id = $1 and week_start = $2", [DEMO_CHURCH, WEEK]);
+        assert.match(saved.notes, /Pray for the Smiths\.\nThu, Dec 3/);
+
+        const phone = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+        await phone.addCookies([{ name, value, url: base }]);
+        const pp = await phone.newPage();
+        await pp.goto("/connectors");
+        await pp.getByRole("heading", { name: "Connectors", level: 1 }).waitFor();
+        await pp.getByText("Connected as Sam Leader").waitFor();
+        assert.equal(await pp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
+        await pp.screenshot({ path: `${OUT}phone-connectors.png`, fullPage: true });
+
+        // Disconnect asks first, then forgets the row.
+        const card = page.getByRole("region", { name: "Planning Center" });
+        await page.goto("/connectors");
+        await card.getByRole("button", { name: "Disconnect" }).click();
+        await card.getByText(/Nothing in Planning Center changes/).waitFor();
+        await card.getByRole("group").getByRole("button", { name: "Disconnect" }).click();
+        await card.getByText("Not connected").waitFor();
+        assert.equal((await rows("select 1 from twohats.connectors where church_id = $1 and provider = 'planning-center'", [DEMO_CHURCH])).length, 0);
+        assert.equal((await sam.post("/api/connectors/google-calendar/disconnect", {})).status, 200);
+        assert.equal((await sam.get(`/api/connectors/google-calendar/events?week_start=${WEEK}`)).status, 409);
       } finally {
         await browser.close();
       }

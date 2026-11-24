@@ -3,7 +3,7 @@
 // farewell; and a Ship it button per day on the far right. Nothing here is public: a shipped episode
 // goes only to the team's private feed.
 import { useEffect, useState } from "preact/hooks";
-import { ApiError, podcastApi, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
+import { ApiError, connectorApi, podcastApi, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
 import "./podcast-planning.css";
 
 const DAY_NAME: Record<PodcastDayKey, string> = { mon: "Monday", wed: "Wednesday", fri: "Friday" };
@@ -13,26 +13,59 @@ const mins = (seconds: number) => `${Math.max(1, Math.round(seconds / 60))} min`
 
 type Field = "greeting" | "notes" | "farewell";
 
-function TextCell({ week, field, label, hint, placeholder, onSaved }: { week: PodcastWeek; field: Field; label: string; hint?: string; placeholder: string; onSaved: (value: string) => void }) {
+function TextCell({ week, field, label, hint, placeholder, onSaved, importers }: { week: PodcastWeek; field: Field; label: string; hint?: preact.ComponentChildren; placeholder: string; onSaved: (value: string) => void; importers?: ConnectorView[] }) {
   const [value, setValue] = useState(week[field]);
   const [status, setStatus] = useState<string | null>(null);
+  const [found, setFound] = useState<{ name: string; text: string; count: number } | null>(null);
   useEffect(() => setValue(week[field]), [week.week_start, week[field]]);
-  const save = async () => {
-    if (value === week[field]) return;
+  const save = async (next = value) => {
+    if (next === week[field]) return;
     setStatus("Saving…");
     try {
-      await podcastApi.save(week.week_start, field, value);
-      onSaved(value);
+      await podcastApi.save(week.week_start, field, next);
+      onSaved(next);
       setStatus("Saved");
     } catch (error) {
       setStatus(error instanceof ApiError ? error.message : "Couldn't save. Try again.");
+    }
+  };
+  const put = (next: string) => {
+    setValue(next);
+    setFound(null);
+    save(next);
+  };
+  const importFrom = async (c: ConnectorView) => {
+    setStatus(`Looking in ${c.name}…`);
+    try {
+      const { lines, note } = await connectorApi.events(c.provider, week.week_start);
+      if (!lines.length) return setStatus(`No events that week in ${c.name}.${note ? ` ${note}` : ""}`);
+      const text = lines.join("\n");
+      setStatus(note);
+      // Never write over what he typed without asking.
+      if (!value.trim()) put(text);
+      else setFound({ name: c.name, text, count: lines.length });
+    } catch (error) {
+      setStatus(error instanceof ApiError ? error.message : "Couldn't import. Try again.");
     }
   };
   const id = `pp-${field}-${week.week_start}`;
   return (
     <div class={`pp-cell pp-${field}`}>
       <label class="pp-label" for={id}>{label}</label>
-      <textarea id={id} maxLength={4000} rows={6} value={value} placeholder={placeholder} onInput={(e) => { setValue(e.currentTarget.value); setStatus(null); }} onBlur={save} />
+      <textarea id={id} maxLength={4000} rows={6} value={value} placeholder={placeholder} onInput={(e) => { setValue(e.currentTarget.value); setStatus(null); }} onBlur={() => save()} />
+      {importers && importers.length > 0 && (
+        <div class="pp-import">
+          {importers.map((c) => <button class="quiet pp-import-btn" key={c.provider} onClick={() => importFrom(c)}>Import from {c.name}</button>)}
+        </div>
+      )}
+      {found && (
+        <div class="pp-confirm" role="group" aria-label="Add the imported events?">
+          <p>Found {found.count} event{found.count === 1 ? "" : "s"} in {found.name}. You've already typed something here.</p>
+          <button class="pp-ship-btn" onClick={() => put(`${value.trimEnd()}\n${found.text}`.slice(0, 4000))}>Add below what I typed</button>
+          <button class="quiet" onClick={() => put(found.text)}>Replace what I typed</button>
+          <button class="text-link" onClick={() => setFound(null)}>Cancel</button>
+        </div>
+      )}
       {hint && <p class="pp-hint">{hint}</p>}
       <p class="pp-status" role="status">{status ?? ""}</p>
     </div>
@@ -106,7 +139,7 @@ function ShipButton({ week, day, onShipped }: { week: PodcastWeek; day: PodcastD
   );
 }
 
-function WeekRow({ week, onChange }: { week: PodcastWeek; onChange: (week: PodcastWeek) => void }) {
+function WeekRow({ week, onChange, importers }: { week: PodcastWeek; onChange: (week: PodcastWeek) => void; importers: ConnectorView[] }) {
   const set = (field: Field) => (value: string) => onChange({ ...week, [field]: value });
   return (
     <section class="pp-row" aria-label={`Week of ${short(week.week_start)}`}>
@@ -122,7 +155,15 @@ function WeekRow({ week, onChange }: { week: PodcastWeek; onChange: (week: Podca
           <AristoiDay day={d} />
         </div>
       ))}
-      <TextCell week={week} field="notes" label="Dates, prayer requests, etc." hint="Import coming: Planning Center and Google Calendar aren't connected yet. Type them here for now. This goes only into the men's private episode." placeholder="Elders meeting Thursday 7 PM. Pray for ..." onSaved={set("notes")} />
+      <TextCell
+        week={week}
+        field="notes"
+        label="Dates, prayer requests, etc."
+        importers={importers}
+        hint={importers.length ? "This goes only into the men's private episode." : <>Connect Google Calendar or Planning Center on <a href="/connectors">Connectors</a> to import the week's events. Type them here for now. This goes only into the men's private episode.</>}
+        placeholder="Elders meeting Thursday 7 PM. Pray for ..."
+        onSaved={set("notes")}
+      />
       <TextCell week={week} field="farewell" label="Your weekly farewell" placeholder="See you Sunday. ..." onSaved={set("farewell")} />
       {week.days.map((d, i) => (
         <div class="pp-cell pp-ships" style={{ gridRow: i + 1 }} key={`s-${d.day}`}>
@@ -138,6 +179,10 @@ function WeekRow({ week, onChange }: { week: PodcastWeek; onChange: (week: Podca
 export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }) {
   const [plan, setPlan] = useState<PodcastPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [importers, setImporters] = useState<ConnectorView[]>([]);
+  useEffect(() => {
+    connectorApi.list().then((r) => setImporters(r.connectors.filter((c) => c.status === "connected")), () => setImporters([]));
+  }, []);
   const load = async (from?: string) => {
     setError(null);
     try {
@@ -178,7 +223,7 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
               <span>Ship it</span>
             </div>
             {plan.weeks.map((w) => (
-              <WeekRow key={w.week_start} week={w} onChange={(next) => setPlan({ ...plan, weeks: plan.weeks.map((x) => (x.week_start === next.week_start ? next : x)) })} />
+              <WeekRow key={w.week_start} week={w} importers={importers} onChange={(next) => setPlan({ ...plan, weeks: plan.weeks.map((x) => (x.week_start === next.week_start ? next : x)) })} />
             ))}
           </div>
         </>

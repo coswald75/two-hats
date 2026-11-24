@@ -131,3 +131,21 @@ export const podcastApi = {
   save: (week_start: string, field: "greeting" | "notes" | "farewell", value: string) => call<{ saved: boolean }>("/api/team/podcast/week", { week_start, [field]: value }),
   ship: (week_start: string, day: PodcastDayKey) => call<{ shipped: { at: string; seconds: number; title: string } }>("/api/team/podcast/ship", { week_start, day }),
 };
+
+// ---------- Connectors (Google Calendar, Planning Center). Tokens stay on the server. ----------
+
+export type ConnectorProvider = "google-calendar" | "planning-center";
+export interface ConnectorView {
+  provider: ConnectorProvider;
+  name: string;
+  status: "needs_setup" | "not_connected" | "connected";
+  account: string | null;
+  connected_at: string | null;
+  missing: string[];
+}
+export const connectorApi = {
+  list: () => call<{ connectors: ConnectorView[] }>("/api/connectors"),
+  connect: (p: ConnectorProvider) => call<{ url: string }>(`/api/connectors/${p}/connect`, {}),
+  disconnect: (p: ConnectorProvider) => call<{ disconnected: boolean }>(`/api/connectors/${p}/disconnect`, {}),
+  events: (p: ConnectorProvider, week_start: string) => call<{ lines: string[]; note: string | null }>(`/api/connectors/${p}/events?week_start=${encodeURIComponent(week_start)}`),
+};
