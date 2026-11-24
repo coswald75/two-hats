@@ -57,7 +57,11 @@ export function missingFor(env: ConnectorEnv, p: Provider): string[] {
   if (p === "google-calendar") {
     if (!env.GOOGLE_CLIENT_ID?.trim()) missing.push("GOOGLE_CLIENT_ID");
     if (!env.GOOGLE_CLIENT_SECRET?.trim()) missing.push("GOOGLE_CLIENT_SECRET");
-  } else if (!env.PCO_CLIENT_ID?.trim()) missing.push("PCO_CLIENT_ID");
+  } else {
+    // Planning Center apps are confidential: without the secret its token step answers invalid_client.
+    if (!env.PCO_CLIENT_ID?.trim()) missing.push("PCO_CLIENT_ID");
+    if (!env.PCO_CLIENT_SECRET?.trim()) missing.push("PCO_CLIENT_SECRET");
+  }
   return missing;
 }
 
@@ -176,7 +180,7 @@ async function tokenCall(env: ConnectorEnv, p: Provider, form: URLSearchParams, 
     form.set("client_secret", env.GOOGLE_CLIENT_SECRET!.trim());
   } else {
     form.set("client_id", env.PCO_CLIENT_ID!.trim());
-    if (env.PCO_CLIENT_SECRET?.trim()) form.set("client_secret", env.PCO_CLIENT_SECRET.trim());
+    form.set("client_secret", env.PCO_CLIENT_SECRET!.trim());
   }
   const response = await fetch(urls(env, p).token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": USER_AGENT }, body: form });
   const payload = (await response.json().catch(() => null)) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: unknown; error_description?: unknown } | null;

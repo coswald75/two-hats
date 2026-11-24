@@ -116,6 +116,7 @@ describe("on mock data", () => {
     assert.deepEqual(list.connectors.map((c) => c.status), ["needs_setup", "needs_setup"]);
     assert.ok(list.connectors[0].missing.includes("GOOGLE_CLIENT_ID"));
     assert.ok(list.connectors[1].missing.includes("PCO_CLIENT_ID"));
+    assert.ok(list.connectors[1].missing.includes("PCO_CLIENT_SECRET"), "Planning Center needs its secret too");
     assert.equal((await leader.post("/api/connectors/planning-center/connect", {})).status, 501);
     const [name, value] = leader.cookie().split("=");
     const browser = await chromium.launch();
@@ -1447,6 +1448,7 @@ describe("with Supabase secrets", () => {
   const DEMO_TEAM_PASSWORD = randomBytes(12).toString("hex");
   const DEMO_PASSCODE = randomBytes(24).toString("hex");
   const DEMO_LEADER_EMAIL = "dan@demo.example.com";
+  const PCO_SECRET = randomBytes(12).toString("hex");
   // A stand-in for Prep King's request endpoint: nothing here reaches the real queue.
   const prepKingCalls = [];
   let prepKingReply = { status: 200, body: { ok: true } };
@@ -1541,7 +1543,7 @@ describe("with Supabase secrets", () => {
       });
     });
     await new Promise((resolve) => eleven.listen(8817, resolve));
-    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_API_URL: "http://localhost:8818", DEMO_CHURCH_ID: "00000000-0000-4000-8000-0000000000d0", DEMO_LEADER_EMAIL, DEMO_LEADER_PASSCODE: DEMO_PASSCODE, DEMO_TEAM_PASSWORD }, "web", { seed: seedAudio });
+    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_CLIENT_SECRET: PCO_SECRET, PCO_API_URL: "http://localhost:8818", DEMO_CHURCH_ID: "00000000-0000-4000-8000-0000000000d0", DEMO_LEADER_EMAIL, DEMO_LEADER_PASSCODE: DEMO_PASSCODE, DEMO_TEAM_PASSWORD }, "web", { seed: seedAudio });
   }, { timeout: 120_000 });
   after(() => {
     prepKing?.close();
@@ -2063,6 +2065,7 @@ describe("with Supabase secrets", () => {
       assert.match(exchange.ua ?? "", /^Two Hats \(/, "the token call names the app");
       assert.equal(exchange.redirect_uri, `${base}/connectors/callback/planning-center`);
       assert.equal(exchange.client_id, "pco-test-client");
+      assert.equal(exchange.client_secret, PCO_SECRET, "the secret goes with the code (Planning Center apps are confidential)");
       assert.ok(exchange.code_verifier, "PKCE verifier sent");
       assert.ok(apiAgents.length && apiAgents.every((a) => /^Two Hats \(/.test(a ?? "")), "API reads name the app");
       // A code the provider refuses: back to the page with the plain message, and the old row stays.
