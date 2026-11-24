@@ -906,20 +906,28 @@ button.wide {
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--th-rule);
     background: var(--th-paper);
+    /* Nine places now: let the bar slide sideways rather than break words in half. */
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .tab-link {
     position: relative;
-    flex: 1 1 0;
+    flex: 1 0 auto;
     flex-direction: column;
     gap: 2px;
-    min-width: 0;
+    min-width: 50px;
     padding: 6px 2px;
     font-size: 11px;
   }
 
   .tab-link span {
     min-width: 0;
+    white-space: nowrap;
     font-size: 10px;
     letter-spacing: -0.03em;
     line-height: 1.15;
