@@ -111,7 +111,8 @@ export function HomeBase({ path, onSignedOut, signOut }: { path: string; onSigne
         {tab === "brothers" && <Brothers data={data} reload={reload} />}
         {tab === "tools" && <Tools data={data} path={path} />}
         {tab === "lead" && data.me.can_lead && <Lead content={content} />}
-        {data.me.viewer === "member" && (
+        {/* Only for someone who isn't a signed-in man on his own page (a man never needs it; a leader is already in). */}
+        {data.me.viewer === "member" && !data.me.own && (
           <p class="hb-leader-hint">
             Leader?{" "}
             <button class="hb-link" onClick={() => { sessionStorage.setItem("th-after-leader", `${window.location.pathname}#lead`); signOut(); }}>Sign in here</button>

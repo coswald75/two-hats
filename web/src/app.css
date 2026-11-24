@@ -1,6 +1,11 @@
 /* The web board's own look: the Fidelis palette in full, with no host tokens. A calm, editorial,
    warm-paper feel: generous whitespace, thin rules, restrained color. */
 :root {
+  /* Design v1 (Today, This Week, Podcast Planning). */
+  --th-radius-card: 16px;
+  --th-radius-btn: 12px;
+  --th-amber: #8a5a12;
+  --th-amber-bg: #f4e6c8;
   --th-paper: #fbf8f1;
   --th-surface: #fffdf9;
   --th-teal: #14546f;

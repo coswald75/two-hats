@@ -1,8 +1,9 @@
-// This morning, on one screen: what the pastor sent, this week's plan (with the 30 minutes on the road), his brother, and the wall.
+// This morning, on one screen: today's drive, what the pastor sent, the week's seven small things, his
+// brother, and quick tools. The path, the library, the palace and the wall live on Study and Brothers.
 import { useEffect, useState } from "preact/hooks";
 import { ApiError } from "../api";
 import { dueText, esvLink, home, TYPE_LABEL, when, type Content, type HomeData, type Note, type Phase, type Week } from "./model";
-import { BrotherCard, ThisWeek } from "./Week";
+import { BrotherCard, DriveCard, SmallThings } from "./Week";
 import type { Tab } from "./HomeBase";
 
 export function NoteCard({ note, own, reload }: { note: Note; own: boolean; reload: () => void }) {
@@ -97,8 +98,6 @@ export function Today({ data, content, greeting, week, onRead, go, reload }: {
   const verse = verseOfTheWeek();
   const finished = data.notes.filter((n) => n.done).slice(0, 3);
   const brother = data.brothers.find((b) => b.person_id === data.brother_of_the_day);
-  const weeksDone = Object.entries(data.study.marks).filter(([k, m]) => k.startsWith("week:") && m.status === "done").length;
-  const latest = data.wall.filter((p) => p.kind !== "prayer" || !p.pastor_only).slice(0, 2);
 
   // Opening the page is how he sees what's new; mark it seen so his pastor knows it landed.
   useEffect(() => {
@@ -111,10 +110,16 @@ export function Today({ data, content, greeting, week, onRead, go, reload }: {
       <section class="hb-hero">
         <h1>{greeting}</h1>
         {data.me.role_title && <p class="hb-role">{data.me.role_title}</p>}
-        <p class="hb-verse">"{verse.text}" <span>{verse.ref}</span></p>
+        <p class="hb-verse">“{verse.text}”<cite>{verse.ref} (ESV)</cite></p>
       </section>
 
-      <section aria-labelledby="from-pastor">
+      {content ? (
+        <DriveCard data={data} content={content} onRead={onRead} reload={reload} />
+      ) : (
+        <div class="hb-skeleton" aria-busy="true" aria-label="Loading this week" />
+      )}
+
+      <section class="hb-section" aria-labelledby="from-pastor">
         <h2 id="from-pastor" class="hb-h2">From your pastor</h2>
         {open.length === 0 && <p class="hb-empty">Nothing new right now. When your pastor sends something, it shows up here first.</p>}
         {shown.map((n) => <NoteCard key={n.id} note={n} own={own} reload={reload} />)}
@@ -129,54 +134,34 @@ export function Today({ data, content, greeting, week, onRead, go, reload }: {
         )}
       </section>
 
-      {content ? (
-        <ThisWeek data={data} content={content} onRead={onRead} go={go} reload={reload} />
-      ) : (
-        <div class="hb-skeleton" aria-busy="true" aria-label="Loading this week" />
-      )}
-      <div class="hb-row hb-more-links">
-        <button class="hb-link" onClick={() => { sessionStorage.setItem("th-study-view", "listen"); go("study"); }}>Everything to listen to</button>
-        <button class="hb-link" onClick={() => { sessionStorage.setItem("th-study-view", "palace"); go("study"); }}>Walk the memory palace</button>
-      </div>
+      {content && <SmallThings data={data} content={content} go={go} reload={reload} />}
 
-      {data.brother && <BrotherCard data={data} reload={reload} go={go} />}
-
-      {week && (
-        <section class="hb-card" aria-labelledby="path-now">
-          <p class="hb-kicker">On the path · week {data.study.current_week} of 104 · {weeksDone} done</p>
-          <h2 id="path-now" class="hb-h2">{week.week.title}</h2>
-          <div class="hb-progress" role="progressbar" aria-valuemin={0} aria-valuemax={104} aria-valuenow={weeksDone}><span style={{ width: `${Math.max(2, (weeksDone / 104) * 100)}%` }} /></div>
-          {week.week.prompt && <p class="hb-muted">This week's exam question: <em>{week.week.prompt}</em></p>}
-          <button class="hb-btn ghost" onClick={() => go("study")}>Open this week</button>
-        </section>
-      )}
-
-      {brother && (
-        <section class="hb-card hb-pray" aria-labelledby="pray-for">
-          <p class="hb-kicker">Today, carry one brother</p>
-          <h2 id="pray-for" class="hb-h2">Pray for {brother.first_name} {brother.last_name}</h2>
-          <p class="hb-muted">{brother.role_title ? `${brother.role_title}. ` : ""}Ask God to strengthen him for his work and his flock today. Then tell him you did.</p>
-          {own && <button class="hb-btn" onClick={() => { sessionStorage.setItem("th-cheer-for", brother.person_id); go("brothers"); }}>Send {brother.first_name} a cheer</button>}
-        </section>
-      )}
-
-      {latest.length > 0 && (
-        <section aria-labelledby="brothers-now">
-          <h2 id="brothers-now" class="hb-h2">Among the brothers</h2>
-          {latest.map((p) => (
-            <button class="hb-card hb-mini" key={p.id} onClick={() => go("brothers")}>
-              <span class="hb-kicker">{p.kind === "cheer" ? `${p.author} cheered ${p.about}` : p.kind === "win" ? `${p.author} shared a win` : `${p.author} asked for prayer`} · {when(p.created_at)}</span>
-              <span class="hb-mini-body">{p.body}</span>
-            </button>
-          ))}
-        </section>
-      )}
-
-      <section class="hb-quick" aria-label="Quick tools">
-        {data.church.call_line && <a class="hb-quick-btn" href={`tel:${data.church.call_line}`}><strong>Call the line</strong><span>Talk instead of type</span></a>}
-        <button class="hb-quick-btn" onClick={() => go("tools")}><strong>Ask a question</strong><span>Church info, fast</span></button>
-        <button class="hb-quick-btn" onClick={() => { go("tools"); setTimeout(() => document.getElementById("prep-king")?.scrollIntoView({ behavior: "smooth" }), 150); }}><strong>Prep a sermon</strong><span>Prep King brief</span></button>
+      <section class="hb-section" aria-label="Your brother">
+        <BrotherCard data={data} reload={reload} go={go} today />
+        {brother && (
+          <div class="hb-carry">
+            <p>Today, carry one brother: pray for {brother.first_name} {brother.last_name}.</p>
+            <button type="button" class="hb-text-link" onClick={() => go("brothers")}>Pray</button>
+          </div>
+        )}
       </section>
+
+      <nav class="hb-tools" aria-label="Quick tools">
+        {data.church.call_line && (
+          <a class="hb-tool" href={`tel:${data.church.call_line}`}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h3l1.5 4-2 1.5a12 12 0 0 0 6 6L17 13l4 1.5V18a2 2 0 0 1-2 2A16 16 0 0 1 5 6a2 2 0 0 1 2-2z" /></svg>
+            Call the line
+          </a>
+        )}
+        <button type="button" class="hb-tool" onClick={() => go("tools")}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v10H8l-3 3V6z" /></svg>
+          Ask a question
+        </button>
+        <button type="button" class="hb-tool" onClick={() => { go("tools"); setTimeout(() => document.getElementById("prep-king")?.scrollIntoView({ behavior: "smooth" }), 150); }}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v14H7z" /><path d="M15 3v5h5M9 13h6M9 17h4" /></svg>
+          Prep a sermon
+        </button>
+      </nav>
     </>
   );
 }

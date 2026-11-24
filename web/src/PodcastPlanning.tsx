@@ -1,7 +1,7 @@
-// The leader's Podcast Planning page, after Chris's mockup (Nov 24): one row per week with Monday,
-// Wednesday and Friday; his greeting, Aristoi's premade content, the dates and prayer requests, and his
-// farewell; and a Ship it button per day on the far right. Nothing here is public: a shipped episode
-// goes only to the team's private feed.
+// The leader's Podcast Planning page, design v1 (approved Nov 24): one week at a time, picked from week
+// tabs. His greeting, the dates and prayer requests, and his farewell across the top; then a card per
+// drive (Monday, Wednesday, Friday) with Aristoi's premade content, his time budget and Ship it.
+// Nothing here is public: a shipped episode goes only to the team's private feed.
 import { useEffect, useState } from "preact/hooks";
 import { ApiError, connectorApi, podcastApi, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
 import "./podcast-planning.css";
@@ -10,10 +10,15 @@ const DAY_NAME: Record<PodcastDayKey, string> = { mon: "Monday", wed: "Wednesday
 const short = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const stamp = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
 const mins = (seconds: number) => `${Math.max(1, Math.round(seconds / 60))} min`;
+const secondsOf = (mmss: string) => {
+  const [m, s] = mmss.split(":").map(Number);
+  return (m || 0) * 60 + (s || 0);
+};
+const titleCase = (slot: string) => slot.replace(/\b\w/g, (c) => c.toUpperCase());
 
 type Field = "greeting" | "notes" | "farewell";
 
-function TextCell({ week, field, label, hint, placeholder, onSaved, importers }: { week: PodcastWeek; field: Field; label: string; hint?: preact.ComponentChildren; placeholder: string; onSaved: (value: string) => void; importers?: ConnectorView[] }) {
+function TextCell({ week, field, label, helper, hint, placeholder, onSaved, importers }: { week: PodcastWeek; field: Field; label: string; helper?: string; hint?: preact.ComponentChildren; placeholder: string; onSaved: (value: string) => void; importers?: ConnectorView[] }) {
   const [value, setValue] = useState(week[field]);
   const [status, setStatus] = useState<string | null>(null);
   const [found, setFound] = useState<{ name: string; text: string; count: number } | null>(null);
@@ -52,7 +57,8 @@ function TextCell({ week, field, label, hint, placeholder, onSaved, importers }:
   return (
     <div class={`pp-cell pp-${field}`}>
       <label class="pp-label" for={id}>{label}</label>
-      <textarea id={id} maxLength={4000} rows={6} value={value} placeholder={placeholder} onInput={(e) => { setValue(e.currentTarget.value); setStatus(null); }} onBlur={() => save()} />
+      {helper && <p class="pp-helper">{helper}</p>}
+      <textarea id={id} maxLength={4000} rows={4} value={value} placeholder={placeholder} onInput={(e) => { setValue(e.currentTarget.value); setStatus(null); }} onBlur={() => save()} />
       {importers && importers.length > 0 && (
         <div class="pp-import">
           {importers.map((c) => <button class="quiet pp-import-btn" key={c.provider} onClick={() => importFrom(c)}>Import from {c.name}</button>)}
@@ -72,35 +78,72 @@ function TextCell({ week, field, label, hint, placeholder, onSaved, importers }:
   );
 }
 
-function AristoiDay({ day }: { day: PodcastDay }) {
+function DayCard({ week, day, voicing, onShipped }: { week: PodcastWeek; day: PodcastDay; voicing: boolean; onShipped: (shipped: NonNullable<PodcastDay["shipped"]>) => void }) {
   const a = day.aristoi;
-  if (!a) {
-    return (
-      <div class="pp-aristoi-day">
-        <p class="pp-day-tag">{DAY_NAME[day.day].slice(0, 3)}</p>
-        <p class="pp-subject muted">Not ready yet: no Aristoi episode for this day.</p>
-      </div>
-    );
-  }
+  const name = DAY_NAME[day.day];
+  const waiting = a && a.pieces_on_site < a.pieces;
+  const recorded = a ? a.segments.filter((s) => s.recorded) : [];
+  const open = a ? a.segments.filter((s) => !s.recorded) : [];
+  const premade = a ? secondsOf(a.placed_length) : 0;
   return (
-    <div class={a.needs_new.length ? "pp-aristoi-day gaps" : "pp-aristoi-day ready"}>
-      <p class="pp-day-tag">{DAY_NAME[day.day].slice(0, 3)} · Week {a.week}{a.episode}{a.seasonal_note ? ` · ${a.seasonal_note}` : ""}</p>
-      <p class="pp-subject">{a.week_theme}</p>
-      <p class="pp-summary">{a.summary}</p>
-      {a.sources.length > 0 && <ul class="pp-sources">{a.sources.map((s) => <li key={s}>{s}</li>)}</ul>}
-      <p class="pp-time"><strong>{a.gap_to_30}</strong> left for your greeting, calendar and farewell ({a.placed_length} premade)</p>
-      {a.needs_new.length > 0 && <p class="pp-needs">You cover: {a.needs_new.join(", ")}</p>}
-    </div>
+    <article class="pp-day" aria-label={`${name}, ${short(day.date)}`}>
+      <div class="pp-day-top">
+        <div>
+          <p class="pp-dayname">{name}</p>
+          <p class="pp-date">{short(day.date)}{a ? ` · Week ${a.week}${a.episode}` : ""}</p>
+        </div>
+        {a && (waiting
+          ? <span class="pp-pill waiting">Waiting on Aristoi audio ({a.pieces_on_site} of {a.pieces})</span>
+          : <span class="pp-pill ready">{voicing ? "Ready to ship" : "Script ready"}</span>)}
+      </div>
+      {!a ? (
+        <p class="pp-none" id={`why-${week.week_start}-${day.day}`}>Not ready yet: no Aristoi episode for this day.</p>
+      ) : (
+        <>
+          <h3 class="pp-theme">{a.week_theme}</h3>
+          <p class="pp-label">Premade Aristoi content</p>
+          <ul class="pp-chips">
+            {recorded.map((s) => <li key={s.segment_id} class="pp-chip">{titleCase(s.slot)}</li>)}
+            {open.map((s) => <li key={s.segment_id} class="pp-chip mute">{titleCase(s.slot)}</li>)}
+            {waiting && <li class="pp-chip mute">{a.pieces - a.pieces_on_site} more awaiting audio</li>}
+          </ul>
+          <p class="pp-budget"><strong>Your part: {a.gap_to_30} of 30:00</strong> · {a.placed_length} premade</p>
+          <div class="pp-meter" role="progressbar" aria-label={`${name}'s episode: premade time`} aria-valuemin={0} aria-valuemax={1800} aria-valuenow={Math.min(1800, premade)} aria-valuetext={`${a.placed_length} premade of 30:00`}>
+            <span style={{ width: `${Math.min(100, (premade / 1800) * 100)}%` }} />
+          </div>
+        </>
+      )}
+      <ShipButton week={week} day={day} voicing={voicing} onShipped={onShipped} />
+      {a?.summary && (
+        <details class="pp-notes-more">
+          <summary>Show episode notes</summary>
+          <p>{a.summary}</p>
+          {a.seasonal_note && <p>{a.seasonal_note}</p>}
+          {a.sources.length > 0 && <ul>{a.sources.map((x) => <li key={x}>{x}</li>)}</ul>}
+        </details>
+      )}
+    </article>
   );
 }
 
-function ShipButton({ week, day, onShipped }: { week: PodcastWeek; day: PodcastDay; onShipped: (shipped: NonNullable<PodcastDay["shipped"]>) => void }) {
+function ShipButton({ week, day, voicing, onShipped }: { week: PodcastWeek; day: PodcastDay; voicing: boolean; onShipped: (shipped: NonNullable<PodcastDay["shipped"]>) => void }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const name = DAY_NAME[day.day];
   const missing = !week.greeting.trim() || !week.farewell.trim();
-  const reason = day.blocked ?? (missing ? "Write this week's greeting and farewell first." : null);
+  const a = day.aristoi;
+  // One reason, the first thing in the way. No episode is said on the card itself, so nothing repeats here.
+  const reason = !a
+    ? day.blocked ?? "No Aristoi episode for this day."
+    : a.pieces_on_site < a.pieces
+      ? "Waiting on Aristoi audio. It isn't on the site yet."
+      : missing
+        ? "Write this week's greeting and farewell first."
+        : !voicing
+          ? "Needs voicing"
+          : day.blocked;
+  const locked = !!reason;
   const warn = day.warning;
   const ship = async () => {
     setBusy(true);
@@ -115,11 +158,19 @@ function ShipButton({ week, day, onShipped }: { week: PodcastWeek; day: PodcastD
       setBusy(false);
     }
   };
+  const label = `${day.shipped ? "Re-ship" : "Ship it"}: ${name}, ${short(day.date)}`;
+  const why = `why-${week.week_start}-${day.day}`;
   return (
     <div class="pp-ship">
-      <p class="pp-day-tag">{name.slice(0, 3)}, {short(day.date)}</p>
       {!confirming && (
-        <button class="pp-ship-btn" disabled={!!reason} aria-describedby={reason ? `why-${week.week_start}-${day.day}` : undefined} onClick={() => setConfirming(true)} aria-label={`${day.shipped ? "Re-ship" : "Ship it"}: ${name}, ${short(day.date)}`}>
+        <button
+          class={locked ? "pp-ship-btn locked" : "pp-ship-btn"}
+          aria-disabled={locked ? "true" : undefined}
+          aria-describedby={locked ? why : undefined}
+          onClick={() => { if (!locked) setConfirming(true); }}
+          aria-label={label}
+        >
+          {locked && <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="11" width="12" height="9" rx="2" /><path d="M9 11V8a3 3 0 0 1 6 0v3" /></svg>}
           {day.shipped ? "Re-ship" : "Ship it"}
         </button>
       )}
@@ -127,50 +178,49 @@ function ShipButton({ week, day, onShipped }: { week: PodcastWeek; day: PodcastD
         <div class="pp-confirm" role="group" aria-label={`Ship ${name}?`}>
           <p>Voice your greeting, dates and prayer requests, and farewell around {name}'s premade audio, and add it to the men's private feed{day.shipped ? ", replacing the one shipped before" : ""}?</p>
           {warn && <p class="pp-warn"><strong>Heads up:</strong> {warn}</p>}
-          <button class="pp-ship-btn" disabled={busy} onClick={ship}>{busy ? "Shipping… (about a minute)" : `Ship ${name} now`}</button>
-          <button class="text-link" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+          <div class="pp-confirm-row">
+            <button class="pp-ship-btn" disabled={busy} onClick={ship}>{busy ? "Shipping… (about a minute)" : `Ship ${name} now`}</button>
+            <button class="text-link" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+          </div>
         </div>
       )}
       {day.shipped && <p class="pp-shipped">Shipped {stamp(day.shipped.at)} · {mins(day.shipped.seconds)}</p>}
-      {!reason && warn && !confirming && <p class="pp-warn-small">{warn}</p>}
-      {reason && <p class="pp-why" id={`why-${week.week_start}-${day.day}`}>{reason}</p>}
+      {!locked && warn && !confirming && <p class="pp-warn-small">{warn}</p>}
+      {locked && a && <p class="pp-why" id={why}>{reason}</p>}
       {error && <p class="error" role="alert">{error}</p>}
     </div>
   );
 }
 
-function WeekRow({ week, onChange, importers }: { week: PodcastWeek; onChange: (week: PodcastWeek) => void; importers: ConnectorView[] }) {
+function WeekView({ week, voicing, onChange, importers }: { week: PodcastWeek; voicing: boolean; onChange: (week: PodcastWeek) => void; importers: ConnectorView[] }) {
   const set = (field: Field) => (value: string) => onChange({ ...week, [field]: value });
+  // Empty slots across the week's drives, said once above the boxes where he'd cover them.
+  const cover = [...new Set(week.days.flatMap((d) => d.aristoi?.needs_new ?? []))];
+  const coverDays = week.days.filter((d) => d.aristoi?.needs_new.length).map((d) => DAY_NAME[d.day]);
   return (
-    <section class="pp-row" aria-label={`Week of ${short(week.week_start)}`}>
-      <div class="pp-cell pp-days">
-        <p class="pp-week">Week of {short(week.week_start)}</p>
-        {week.days[0]?.aristoi && <p class="pp-path">Week {week.days[0].aristoi.week}</p>}
-        <ul>{week.days.map((d) => <li key={d.day}>{DAY_NAME[d.day]}, {short(d.date)}</li>)}</ul>
+    <section class="pp-week" aria-label={`Week of ${short(week.week_start)}`}>
+      <div class="pp-fields">
+        {cover.length > 0 && (
+          <p class="pp-needs">You cover: {cover.join(", ")}<span class="pp-needs-days"> ({coverDays.join(", ")})</span></p>
+        )}
+        <TextCell week={week} field="greeting" label="Your weekly greeting" placeholder="Good morning, men. ..." onSaved={set("greeting")} />
+        <TextCell
+          week={week}
+          field="notes"
+          label="Dates and prayer requests"
+          helper="Pulls from Google Calendar or Planning Center when connected."
+          importers={importers}
+          hint={importers.length ? null : <a href="/connectors">Connect a calendar</a>}
+          placeholder="Elders meeting Thursday 7 PM. Pray for ..."
+          onSaved={set("notes")}
+        />
+        <TextCell week={week} field="farewell" label="Your weekly farewell" placeholder="See you Sunday. ..." onSaved={set("farewell")} />
       </div>
-      <TextCell week={week} field="greeting" label="Your weekly greeting" placeholder="Good morning, men. ..." onSaved={set("greeting")} />
-      {week.days.map((d, i) => (
-        <div class="pp-cell pp-aristoi" style={{ gridRow: i + 1 }} key={`a-${d.day}`}>
-          {i === 0 && <p class="pp-label">Premade Aristoi content</p>}
-          <AristoiDay day={d} />
-        </div>
-      ))}
-      <TextCell
-        week={week}
-        field="notes"
-        label="Dates, prayer requests, etc."
-        importers={importers}
-        hint={importers.length ? "This goes only into the men's private episode." : <>Connect Google Calendar or Planning Center on <a href="/connectors">Connectors</a> to import the week's events. Type them here for now. This goes only into the men's private episode.</>}
-        placeholder="Elders meeting Thursday 7 PM. Pray for ..."
-        onSaved={set("notes")}
-      />
-      <TextCell week={week} field="farewell" label="Your weekly farewell" placeholder="See you Sunday. ..." onSaved={set("farewell")} />
-      {week.days.map((d, i) => (
-        <div class="pp-cell pp-ships" style={{ gridRow: i + 1 }} key={`s-${d.day}`}>
-          {i === 0 && <p class="pp-label">Ship it</p>}
-          <ShipButton week={week} day={d} onShipped={(shipped) => onChange({ ...week, days: week.days.map((x) => (x.day === d.day ? { ...x, shipped } : x)) })} />
-        </div>
-      ))}
+      <div class="pp-days3">
+        {week.days.map((d) => (
+          <DayCard key={d.day} week={week} day={d} voicing={voicing} onShipped={(shipped) => onChange({ ...week, days: week.days.map((x) => (x.day === d.day ? { ...x, shipped } : x)) })} />
+        ))}
+      </div>
     </section>
   );
 }
@@ -178,17 +228,21 @@ function WeekRow({ week, onChange, importers }: { week: PodcastWeek; onChange: (
 /** Calls back with false when the team pages aren't set up here, so the board can show the sample planner instead. */
 export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }) {
   const [plan, setPlan] = useState<PodcastPlan | null>(null);
+  const [active, setActive] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importers, setImporters] = useState<ConnectorView[]>([]);
   useEffect(() => {
     connectorApi.list().then((r) => setImporters(r.connectors.filter((c) => c.status === "connected")), () => setImporters([]));
   }, []);
-  const load = async (from?: string) => {
+  const load = async (from?: string, pick: "first" | "last" = "first") => {
     setError(null);
     try {
       const next = await podcastApi.plan(from);
       if (!next.available) return onUnavailable();
       setPlan(next);
+      // The current week first; paging back lands on the newest of the earlier weeks.
+      const weeks = next.weeks;
+      setActive((pick === "last" ? weeks[weeks.length - 1] : weeks[0])?.week_start ?? null);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return onUnavailable();
       setError(e instanceof ApiError ? e.message : "Couldn't load the plan.");
@@ -197,35 +251,39 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
   useEffect(() => {
     load();
   }, []);
+  const week = plan?.weeks.find((w) => w.week_start === active) ?? plan?.weeks[0];
   return (
     <div class="pp">
       <header class="pp-head">
         <h1>Podcast Planning</h1>
-        <p class="intro">Three drives a week. Write your greeting, the week's dates and prayer requests, and your farewell; Aristoi's premade segments go in the middle. Ship it builds that day's episode for the men's private feed.</p>
+        <hr class="rule" />
       </header>
       {error && <p class="error" role="alert">{error}</p>}
       {!plan && !error && <div class="loading" aria-busy="true"><div class="skeleton line" /></div>}
-      {plan && (
+      {plan && week && (
         <>
-          <div class="pp-bar">
-            <button class="quiet" onClick={() => load(plan.prev)}>‹ Earlier weeks</button>
-            <button class="quiet" onClick={() => load()}>This week</button>
-            <button class="quiet" onClick={() => load(plan.next)}>Later weeks ›</button>
-          </div>
-          {!plan.voicing_ready && <p class="hint" role="status">Ship it is off until voicing is connected (an ElevenLabs key on the site). Everything you write here is saved.</p>}
-          <div class="pp-table">
-            <div class="pp-headers" aria-hidden="true">
-              <span>Days</span>
-              <span>Your weekly greeting</span>
-              <span>Premade Aristoi content</span>
-              <span>Dates, prayer requests, etc.</span>
-              <span>Your weekly farewell</span>
-              <span>Ship it</span>
-            </div>
+          <nav class="pp-tabs" aria-label="Weeks">
+            <button class="pp-chev" aria-label="Earlier weeks" onClick={() => load(plan.prev, "last")}>‹</button>
             {plan.weeks.map((w) => (
-              <WeekRow key={w.week_start} week={w} importers={importers} onChange={(next) => setPlan({ ...plan, weeks: plan.weeks.map((x) => (x.week_start === next.week_start ? next : x)) })} />
+              <button key={w.week_start} class={w.week_start === week.week_start ? "pp-tab on" : "pp-tab"} aria-current={w.week_start === week.week_start ? "page" : undefined} onClick={() => setActive(w.week_start)}>
+                Week of {short(w.week_start)}
+              </button>
             ))}
-          </div>
+            <button class="pp-chev" aria-label="Later weeks" onClick={() => load(plan.next)}>›</button>
+          </nav>
+          {!plan.voicing_ready && (
+            <div class="pp-voicing" role="status">
+              <p>Voicing isn't connected yet. Everything you write is saved, and Ship it turns on once an ElevenLabs key is added.</p>
+              <a href="/connectors">Open Connectors</a>
+            </div>
+          )}
+          <WeekView
+            key={week.week_start}
+            week={week}
+            voicing={plan.voicing_ready}
+            importers={importers}
+            onChange={(next) => setPlan({ ...plan, weeks: plan.weeks.map((x) => (x.week_start === next.week_start ? next : x)) })}
+          />
         </>
       )}
     </div>

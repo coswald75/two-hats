@@ -1,6 +1,6 @@
 // The coach: this week's five beats (drive-time listening, one Bible memory spot, one exam question,
 // one thing for a brother, one person to care for), the man's paired brother, and his care log.
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiError } from "../api";
 import type { Tab } from "./HomeBase";
 import { audioSrc, home, minutes, nowPlaying, rhythmFor, when, type Content, type HomeData } from "./model";
@@ -27,10 +27,11 @@ function useSaver(reload: () => void) {
 }
 
 function Check({ done, label, onToggle, disabled }: { done: boolean; label: string; onToggle?: () => void; disabled?: boolean }) {
-  if (!onToggle) return <span class={done ? "hb-tick on" : "hb-tick"} aria-label={done ? "Done" : "Not yet"}>{done ? "✓" : ""}</span>;
+  const mark = done ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg> : null;
+  if (!onToggle) return <span class={done ? "hb-tick on" : "hb-tick"} role="img" aria-label={done ? "Done" : "Not yet"}>{mark}</span>;
   return (
     <button type="button" class={done ? "hb-tick on" : "hb-tick"} aria-pressed={done} aria-label={label} disabled={disabled} onClick={onToggle}>
-      {done ? "✓" : ""}
+      {mark}
     </button>
   );
 }
@@ -155,7 +156,7 @@ export function ThisWeek({ data, content, onRead, go, reload }: { data: HomeData
   );
 }
 
-export function BrotherCard({ data, reload, go }: { data: HomeData; reload: () => void; go?: (tab: Tab) => void }) {
+export function BrotherCard({ data, reload, go, today }: { data: HomeData; reload: () => void; go?: (tab: Tab) => void; today?: boolean }) {
   const own = data.me.own;
   const b = data.brother;
   const { busy, status, run } = useSaver(reload);
@@ -171,6 +172,35 @@ export function BrotherCard({ data, reload, go }: { data: HomeData; reload: () =
     );
   }
   const latest = b.latest;
+  if (today) {
+    return (
+      <section class="hb-brother" aria-labelledby="your-brother">
+        <p class="hb-kicker">Your brother</p>
+        <h2 id="your-brother" class="hb-h2">{b.first_name} {b.last_name}</h2>
+        {latest ? <p class="hb-brother-words">“{latest.body}”</p> : <p class="hb-muted">No requests from {b.first_name} yet. Ask him how you can pray.</p>}
+        {own && !cheering && (
+          <div class="hb-row">
+            {latest?.kind === "prayer" && (
+              <button class="hb-btn" disabled={busy} aria-pressed={latest.i_prayed} onClick={() => run(() => home.pray(latest.id, !latest.i_prayed), latest.i_prayed ? undefined : `${b.first_name} will see that you're praying.`)}>
+                {latest.i_prayed ? "✓ I'm praying" : "I'm praying"}
+              </button>
+            )}
+            <button class={latest?.kind === "prayer" ? "hb-btn ghost" : "hb-btn"} onClick={() => { setCheer(`Cheering you on this week, ${b.first_name}.`); setCheering(true); }}>Send a cheer</button>
+          </div>
+        )}
+        {own && cheering && (
+          <form class="hb-form" onSubmit={async (e) => { e.preventDefault(); if (await run(() => home.post("cheer", cheer.trim(), b.person_id, false), `Sent. ${b.first_name} will see it on the wall.`)) setCheering(false); }}>
+            <label class="hb-field"><span>Your cheer (the brothers will see it)</span><textarea rows={2} maxLength={1000} value={cheer} onInput={(e) => setCheer(e.currentTarget.value)} /></label>
+            <div class="hb-row">
+              <button class="hb-btn" disabled={busy || !cheer.trim()}>Send cheer</button>
+              <button type="button" class="hb-btn ghost" onClick={() => setCheering(false)}>Cancel</button>
+            </div>
+          </form>
+        )}
+        {status && <p class="hb-status" role="status">{status}</p>}
+      </section>
+    );
+  }
   return (
     <section class="hb-card hb-pair" aria-labelledby="your-brother">
       <p class="hb-kicker">Your brother this season</p>
@@ -230,6 +260,163 @@ export function CareLog({ data, reload }: { data: HomeData; reload: () => void }
           </ul>
         </details>
       )}
+      {status && <p class="hb-status" role="status">{status}</p>}
+    </section>
+  );
+}
+
+// ---------- Today, v1: one featured drive, a compact checklist, the brother card ----------
+
+const DAY_ORDER = ["mon", "wed", "fri"] as const;
+const SHORT: Record<string, string> = { mon: "Mon", wed: "Wed", fri: "Fri" };
+
+/** Mon, Wed or Fri: today's drive, else the next one, else (past Friday) the last one. */
+export function featuredDay(now = new Date()): "mon" | "wed" | "fri" {
+  const day = now.toLocaleDateString("en-US", { weekday: "short", timeZone: "America/Chicago" });
+  return day === "Mon" ? "mon" : day === "Tue" || day === "Wed" ? "wed" : "fri";
+}
+
+function usePlayer(clips: { id: string; title: string }[], onFinished: () => void) {
+  const refs = useRef<(HTMLAudioElement | null)[]>([]);
+  const [playing, setPlaying] = useState(false);
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    refs.current.forEach((a) => a?.pause());
+    setPlaying(false);
+    setAt(0);
+  }, [clips.map((c) => c.id).join(",")]);
+  const toggle = () => {
+    const audio = refs.current[at];
+    if (!audio) return;
+    if (audio.paused) audio.play().catch(() => setPlaying(false));
+    else audio.pause();
+  };
+  const bind = (i: number) => ({
+    ref: (el: HTMLAudioElement | null) => {
+      refs.current[i] = el;
+    },
+    onPlay: () => {
+      setAt(i);
+      setPlaying(true);
+      nowPlaying(clips[i]!.title);
+    },
+    onPause: () => setPlaying(false),
+    onEnded: () => {
+      const next = refs.current[i + 1];
+      if (next) {
+        setAt(i + 1);
+        next.play().catch(() => setPlaying(false));
+      } else {
+        setPlaying(false);
+        setAt(0);
+        onFinished();
+      }
+    },
+  });
+  return { playing, toggle, bind };
+}
+
+export function DriveCard({ data, content, onRead, reload }: { data: HomeData; content: Content; onRead: (id: string) => void; reload: () => void }) {
+  const own = data.me.own;
+  const n = data.study.current_week;
+  const r = rhythmFor(content, n, data.brother?.first_name ?? null);
+  const marks = data.study.marks;
+  const { run } = useSaver(reload);
+  const today = featuredDay();
+  const isDriveDay = ["Mon", "Wed", "Fri"].includes(new Date().toLocaleDateString("en-US", { weekday: "short", timeZone: "America/Chicago" }));
+  const [picked, setPicked] = useState<"mon" | "wed" | "fri">(today);
+  const d = r.drives.find((x) => x.key === picked) ?? r.drives[0]!;
+  const done = (k: string) => marks[`rhythm:${n}-${k}`]?.status === "done";
+  const finished = r.drives.filter((x) => done(x.key)).length;
+  const total = d.clips.reduce((s, c) => s + c.seconds, 0);
+  const { playing, toggle, bind } = usePlayer(d.clips, () => {
+    if (own && !done(d.key)) run(() => home.mark(`rhythm:${n}-${d.key}`, "done"));
+  });
+  const name = `${d.day}'s drive`;
+  return (
+    <section class="hb-drive" aria-labelledby="drive-title">
+      <p class="hb-kicker">{d.day} · Your 30 minutes on the road</p>
+      <div class="hb-drive-head">
+        <div class="hb-drive-copy">
+          <h2 id="drive-title" aria-label={`${d.day}: ${d.lead}`} title={`${d.day}: ${d.lead}`}><span class="hb-drive-title">{d.lead}</span></h2>
+          <p class="hb-drive-meta">{d.clips.length} {d.clips.length === 1 ? "clip" : "clips"} · {minutes(total)}</p>
+        </div>
+        {d.clips.length > 0 && (
+          <button type="button" class="hb-play" aria-label={`${playing ? "Pause" : "Play"} ${name}`} onClick={toggle}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{playing ? <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /> : <path d="M8 5.5v13l11-6.5z" />}</svg>
+          </button>
+        )}
+      </div>
+      {d.clips.map((a, i) => (
+        <audio key={a.id} class="hb-sr-audio" preload="none" src={audioSrc(a.id)} aria-label={`Listen: ${a.title}`} {...bind(i)} />
+      ))}
+      <div class="hb-drive-progress" role="progressbar" aria-label="Drives this week" aria-valuemin={0} aria-valuemax={3} aria-valuenow={finished}>
+        <span style={{ width: `${(finished / 3) * 100}%` }} />
+      </div>
+      {d.lessonId && <button type="button" class="hb-drive-read" onClick={() => onRead(d.lessonId!)}>Read along</button>}
+      <div class="hb-days" role="group" aria-label="This week's drives">
+        {DAY_ORDER.map((k) => {
+          const isOn = k === picked;
+          const state = done(k) ? "✓ Done" : k === today ? (isDriveDay ? "Today" : "Up next") : DAY_ORDER.indexOf(k) < DAY_ORDER.indexOf(today) ? "Not yet" : "Upcoming";
+          return (
+            <button type="button" key={k} class={isOn ? "hb-day on" : "hb-day"} aria-pressed={isOn} aria-current={k === today && isDriveDay ? "date" : undefined} onClick={() => setPicked(k)}>
+              <strong>{SHORT[k]}</strong>
+              <span>{state}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function SmallThings({ data, content, go, reload }: { data: HomeData; content: Content; go: (tab: Tab) => void; reload: () => void }) {
+  const own = data.me.own;
+  const n = data.study.current_week;
+  const r = rhythmFor(content, n, data.brother?.first_name ?? null);
+  const marks = data.study.marks;
+  const { busy, status, run } = useSaver(reload);
+  const beat = (k: string) => marks[`rhythm:${n}-${k}`]?.status === "done";
+  const toggle = (k: string) => run(() => home.mark(`rhythm:${n}-${k}`, beat(k) ? "clear" : "done"));
+  const locusMark = r.locus ? marks[`locus:${r.locus.locus.id}`]?.status : undefined;
+  const answered = !!marks[`answer:${n}`]?.body || !!marks[`oral:${n}`]?.body;
+  const cared = data.care.this_week > 0;
+  const done = [...r.drives.map((d) => beat(d.key)), locusMark === "known", answered, beat("bro"), cared];
+  const count = done.filter(Boolean).length;
+  const [caring, setCaring] = useState(false);
+  const heading = count === done.length ? "A full week. Well done." : `${count} of ${done.length} small things this week`;
+  return (
+    <section class="hb-things" aria-labelledby="small-things">
+      <h2 id="small-things" class="hb-h2">{heading}</h2>
+      <div class="hb-bar" role="progressbar" aria-label="This week" aria-valuemin={0} aria-valuemax={done.length} aria-valuenow={count}><span style={{ width: `${(count / done.length) * 100}%` }} /></div>
+      <p class="hb-helper">Drives tick themselves when you finish them.</p>
+      <ol class="hb-list">
+        {r.drives.map((d) => (
+          <li key={d.key}>
+            <Check done={beat(d.key)} label={`${d.day} drive: ${beat(d.key) ? "done" : "not yet"}`} onToggle={own ? () => toggle(d.key) : undefined} disabled={busy} />
+            <span class="hb-list-label">{d.day} drive</span>
+          </li>
+        ))}
+        <li>
+          <Check done={locusMark === "known"} label="Memory spot known" />
+          <span class="hb-list-label">Memory palace spot</span>
+        </li>
+        <li>
+          <Check done={answered} label="Exam question answered" />
+          <span class="hb-list-label">Exam question</span>
+          <button type="button" class="hb-list-act" onClick={() => go("study")}>{answered ? "See my answer" : "Write my answer"}</button>
+        </li>
+        <li>
+          <Check done={beat("bro")} label={`For a brother: ${beat("bro") ? "done" : "not yet"}`} onToggle={own ? () => toggle("bro") : undefined} disabled={busy} />
+          <span class="hb-list-label">For a brother</span>
+        </li>
+        <li>
+          <Check done={cared} label="Shepherding: logged" />
+          <span class="hb-list-label">Shepherd someone</span>
+          {own && !caring && <button type="button" class="hb-btn hb-list-btn" onClick={() => setCaring(true)}>{cared ? "Log another" : "I did this"}</button>}
+        </li>
+      </ol>
+      {own && caring && <CareForm compact reload={() => { setCaring(false); reload(); }} />}
       {status && <p class="hb-status" role="status">{status}</p>}
     </section>
   );

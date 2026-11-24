@@ -1,0 +1,65 @@
+/* Board design v1: the sidebar and This Week. Desk first; the phone layout in app.css stays. */
+@media (min-width: 761px) {
+  .app { grid-template-columns: 232px minmax(0, 1fr); }
+  .sidebar { padding: 24px 16px 20px; }
+  .brand { padding: 0 10px 20px; }
+  .sidebar .wordmark { font-size: 20px; line-height: 24px; }
+  .sidebar .church { font-size: 12px; line-height: 16px; }
+  .tab-link { min-height: 36px; padding: 6px 10px; border-radius: 10px; font-size: 14px; line-height: 20px; gap: 10px; }
+  .tab-link svg { width: 18px; height: 18px; }
+  .tab-link:hover { background: rgb(230 239 242 / 60%); }
+  .tab-link.active { background: var(--th-tint); color: var(--th-teal-dark); font-weight: 600; }
+  /* Library heads the group below it: still a link, drawn as a section label. */
+  .tab-link.tab-group { min-height: 32px; margin-top: 14px; padding: 6px 10px 2px; color: var(--th-text-3); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  .tab-link.tab-group:hover { background: none; color: var(--th-teal); }
+  .account .text-link { display: block; min-height: 32px; font-weight: 600; text-decoration: none; }
+
+  .page.week { max-width: 1200px; padding: 32px 40px 48px; }
+  .page.week > * { max-width: 1120px; }
+}
+
+.page.week .page-head { margin-bottom: 24px; }
+.page.week .eyebrow { margin-bottom: 6px; font-size: 12px; line-height: 16px; letter-spacing: 0.06em; }
+.page.week .page-head h1 { font-size: 28px; line-height: 34px; font-weight: 600; }
+.page.week .rule { width: 32px; margin: 12px 0; }
+.page.week .intro { font-size: 15px; line-height: 22px; color: var(--th-text-3); }
+
+.wk-needs { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; padding: 16px 20px; background: var(--th-highlight); border: 1px solid #eadcb4; border-radius: var(--th-radius-card); }
+.wk-needs-kicker { color: var(--th-rust); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.wk-needs-line { margin-top: 4px; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--th-text); }
+.wk-needs-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: var(--th-radius-btn); background: var(--th-teal); color: var(--th-on-teal); font-size: 14px; line-height: 20px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.wk-needs-btn:hover { background: var(--th-teal-dark); }
+
+.wk-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 24px; padding: 0 0 12px; border-top: 0; border-bottom: 1px solid var(--th-rule); }
+.wk-stats .stat { flex-direction: column; align-items: flex-start; gap: 2px; }
+.wk-stats .stat-value { color: var(--th-teal-dark); font-size: 22px; line-height: 28px; }
+.wk-stats .stat-label { font-size: 13px; line-height: 18px; }
+
+.wk-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 24px; align-items: start; }
+.wk-h2 { margin: 0 0 14px; font-family: var(--th-serif); font-size: 20px; line-height: 26px; font-weight: 600; }
+.wk-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.wk-item { padding: 16px 20px; background: var(--th-surface); border: 1px solid var(--th-rule); border-radius: var(--th-radius-card); }
+.wk-kicker { color: var(--th-teal); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.wk-item h3 { margin-top: 6px; font-family: var(--th-serif); font-size: 18px; line-height: 24px; font-weight: 600; }
+.wk-meta { margin-top: 4px; color: var(--th-text-3); font-size: 13px; line-height: 18px; }
+.wk-men { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--th-rule); }
+.wk-men ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.wk-men li { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--th-text-2); }
+.wk-tick { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 999px; border: 1.5px solid #5d6670; background: var(--th-surface); }
+.wk-tick.on { background: var(--th-teal); border-color: var(--th-teal); }
+.wk-tick svg { width: 12px; height: 12px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.wk-count { flex: 0 0 auto; color: var(--th-text-3); font-size: 13px; line-height: 18px; font-weight: 600; }
+
+.wk-side { display: flex; flex-direction: column; gap: 12px; margin-top: 40px; }
+.wk-side .call-line { margin-top: 0; padding: 16px 20px; border: 1px solid var(--th-rule); border-radius: var(--th-radius-card); }
+.wk-side .call-line h2 { font-size: 18px; line-height: 24px; margin-bottom: 8px; }
+.wk-side .call-line .intro { font-size: 14px; line-height: 20px; }
+.call-line-now { font-size: 14px; line-height: 20px; color: var(--th-text-2); white-space: pre-wrap; }
+.wk-side .call-line .quiet { min-height: 44px; margin-top: 12px; }
+.wk-side .call-line .actions { flex-wrap: wrap; }
+
+@media (max-width: 760px) {
+  .wk-grid { grid-template-columns: 1fr; }
+  .wk-side { margin-top: 0; }
+  .wk-needs { flex-direction: column; align-items: flex-start; }
+}
