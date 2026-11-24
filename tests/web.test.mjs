@@ -1549,6 +1549,205 @@ describe("with Supabase secrets", () => {
     assert.equal((await who.get(`/api/team/page?path=${encodeURIComponent("/other/lother")}`)).status, 404);
   });
 
+  describe("the home base", () => {
+    const MIKE = "00000000-0000-4000-8000-000000000012";
+    const signInMan = async (email) => {
+      const who = client(base);
+      assert.equal((await who.post("/api/team/sign-in", { email, password: TEAM_PASSWORD })).status, 200);
+      return who;
+    };
+    const homeOf = async (who, path) => {
+      const response = await who.get(`/api/team/home?path=${encodeURIComponent(path)}`);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+
+    test("a man's home carries his notes, his brothers by name only, and the path", async () => {
+      assert.equal((await client(base).get("/api/team/content")).status, 401);
+      assert.equal((await client(base).get("/api/team/home?path=%2Fgrace%2Fdturner")).status, 401);
+      const dave = await signInMan("dave@example.com");
+      const home = await homeOf(dave, "/grace/dturner");
+      assert.equal(home.me.first_name, "Dave");
+      assert.equal(home.me.own, true);
+      assert.equal(home.me.can_lead, false);
+      assert.ok(home.notes.some((n) => n.title === "An episode due this week"));
+      assert.ok(home.brothers.length >= 5);
+      const raw = JSON.stringify(home);
+      assert.equal(raw.includes("@"), false, "no emails");
+      assert.equal(/555010/.test(raw), false, "no phone numbers");
+      assert.equal(home.study.current_week, 1);
+      assert.equal((await dave.get(`/api/team/home?path=${encodeURIComponent("/grace/malvarez")}`)).status, 403);
+      const content = await (await dave.get("/api/team/content")).json();
+      assert.ok(content.path.length >= 9);
+      assert.ok(content.theology.length >= 4);
+      assert.ok(content.palace.rooms.length === 10);
+      assert.equal(JSON.stringify(content).includes("Sovereign Grace"), false);
+      assert.equal(JSON.stringify(content).includes("\u2014"), false);
+    });
+
+    test("the pastor sends to one man or everyone; only the right men see it; replies come back", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const dave = await signInMan("dave@example.com");
+      const mike = await signInMan("mike@example.com");
+      // A man can't lead.
+      assert.equal((await dave.get("/api/team/lead")).status, 403);
+      assert.equal((await dave.post("/api/team/lead/send", { type: "assignment", title: "x", to: "all" })).status, 403);
+      assert.equal((await sam.post("/api/team/lead/send", { type: "assignment", title: "Bad link", media_url: "javascript:alert(1)", to: "all" })).status, 400);
+      assert.equal((await sam.post("/api/team/lead/send", { type: "assignment", title: "Nobody", to: "00000000-0000-4000-8000-0000000000b2" })).status, 400);
+      assert.equal((await sam.post("/api/team/lead/send", { type: "assignment", title: "Visit the Smiths", body: "Pray with them.", to: MIKE, due_on: "2026-12-01" })).status, 200);
+      assert.equal((await sam.post("/api/team/lead/send", { type: "devotional", title: "Read Acts 20", scripture_ref: "Acts 20:28-32", to: "all" })).status, 200);
+      const daveHome = await homeOf(dave, "/grace/dturner");
+      assert.equal(daveHome.notes.some((n) => n.title === "Visit the Smiths"), false, "Mike's note stays Mike's");
+      const reading = daveHome.notes.find((n) => n.title === "Read Acts 20");
+      assert.ok(reading);
+      const mikeHome = await homeOf(mike, "/grace/malvarez");
+      const visit = mikeHome.notes.find((n) => n.title === "Visit the Smiths");
+      assert.ok(visit);
+      // Dave can't act on Mike's note.
+      assert.equal((await dave.post("/api/team/note", { item_id: visit.id, kind: "done" })).status, 404);
+      assert.equal((await mike.post("/api/team/note", { item_id: visit.id, kind: "seen" })).status, 200);
+      assert.equal((await mike.post("/api/team/note", { item_id: visit.id, kind: "done" })).status, 200);
+      assert.equal((await mike.post("/api/team/note", { item_id: visit.id, kind: "reply", body: "Went Tuesday. They need meals." })).status, 200);
+      assert.equal((await mike.post("/api/team/note", { item_id: visit.id, kind: "reply", body: "  " })).status, 400);
+      const after = (await homeOf(mike, "/grace/malvarez")).notes.find((n) => n.id === visit.id);
+      assert.deepEqual([after.done, after.seen, after.replies.length], [true, true, 1]);
+      const lead = await (await sam.get("/api/team/lead")).json();
+      const mikeRow = lead.men.find((m) => m.person_id === MIKE);
+      assert.equal(mikeRow.replies[0].body, "Went Tuesday. They need meals.");
+      const sent = lead.sent.find((x) => x.title === "Visit the Smiths");
+      assert.deepEqual([sent.audience, sent.done, sent.of, sent.replies], ["Mike", 1, 1, 1]);
+      assert.equal(JSON.stringify(lead).includes("@"), false);
+      // Taking it down removes it from his page.
+      assert.equal((await sam.post("/api/team/lead/archive", { item_id: visit.id })).status, 200);
+      assert.equal((await homeOf(mike, "/grace/malvarez")).notes.some((n) => n.id === visit.id), false);
+    });
+
+    test("the wall: cheers by name, pastor-only prayer stays private, and only the author or pastor takes a post down", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const dave = await signInMan("dave@example.com");
+      const mike = await signInMan("mike@example.com");
+      assert.equal((await dave.post("/api/team/wall", { kind: "cheer", body: "Great job", about_person_id: DAVE })).status, 400, "not himself");
+      assert.equal((await dave.post("/api/team/wall", { kind: "cheer", body: "Great job" })).status, 400, "needs a brother");
+      assert.equal((await dave.post("/api/team/wall", { kind: "cheer", body: "Mike visited three widows this week.", about_person_id: MIKE })).status, 200);
+      assert.equal((await dave.post("/api/team/wall", { kind: "prayer", body: "Hard week at work.", pastor_only: false })).status, 200);
+      assert.equal((await dave.post("/api/team/wall", { kind: "prayer", body: "A private struggle.", pastor_only: true })).status, 200);
+      const mikeWall = (await homeOf(mike, "/grace/malvarez")).wall;
+      assert.ok(mikeWall.some((p) => p.kind === "cheer" && p.about === "Mike Alvarez" && p.author === "Dave Turner"));
+      assert.equal(mikeWall.some((p) => p.body === "A private struggle."), false, "pastor only");
+      const daveWall = (await homeOf(dave, "/grace/dturner")).wall;
+      const secret = daveWall.find((p) => p.body === "A private struggle.");
+      assert.ok(secret, "the author sees his own");
+      const open = daveWall.find((p) => p.body === "Hard week at work.");
+      assert.equal((await mike.post("/api/team/wall/pray", { post_id: secret.id })).status, 404);
+      assert.equal((await mike.post("/api/team/wall/pray", { post_id: open.id })).status, 200);
+      assert.equal((await mike.post("/api/team/wall/pray", { post_id: open.id })).status, 200, "praying twice is fine");
+      const counted = (await homeOf(mike, "/grace/malvarez")).wall.find((p) => p.id === open.id);
+      assert.deepEqual([counted.prayed, counted.i_prayed], [1, true]);
+      const lead = await (await sam.get("/api/team/lead")).json();
+      assert.equal(lead.men.find((m) => m.person_id === DAVE).pastor_prayers[0].body, "A private struggle.");
+      assert.equal((await mike.post("/api/team/wall/hide", { post_id: open.id })).status, 403);
+      assert.equal((await dave.post("/api/team/wall/hide", { post_id: open.id })).status, 200);
+      assert.equal((await homeOf(mike, "/grace/malvarez")).wall.some((p) => p.id === open.id), false);
+    });
+
+    test("study marks move him along the path, answers reach the pastor only when shared, and the pastor sets roles", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const dave = await signInMan("dave@example.com");
+      for (const bad of [{ key: "week:0", status: "done" }, { key: "week:105", status: "done" }, { key: "locus:Z-99", status: "known" }, { key: "week:3", status: "known" }, { key: "x:1", status: "done" }]) {
+        assert.equal((await dave.post("/api/team/study", bad)).status, 400, JSON.stringify(bad));
+      }
+      assert.equal((await dave.post("/api/team/study", { key: "week:1", status: "done" })).status, 200);
+      assert.equal((await dave.post("/api/team/study", { key: "locus:A-01", status: "known" })).status, 200);
+      assert.equal((await dave.post("/api/team/study", { key: "answer:6", status: "answer", body: "Scripture is God's word.", shared: true })).status, 200);
+      assert.equal((await dave.post("/api/team/study", { key: "answer:7", status: "answer", body: "Kept to myself.", shared: false })).status, 200);
+      let home = await homeOf(dave, "/grace/dturner");
+      assert.equal(home.study.current_week, 2);
+      assert.equal(home.study.marks["locus:A-01"].status, "known");
+      let lead = await (await sam.get("/api/team/lead")).json();
+      let row = lead.men.find((m) => m.person_id === DAVE);
+      assert.deepEqual([row.weeks_done, row.palace_known], [1, 1]);
+      assert.deepEqual(row.shared_answers.map((a) => a.body), ["Scripture is God's word."]);
+      assert.equal(JSON.stringify(lead).includes("Kept to myself."), false);
+      assert.equal((await dave.post("/api/team/lead/profile", { person_id: DAVE, role_title: "Elder" })).status, 403);
+      assert.equal((await sam.post("/api/team/lead/profile", { person_id: DAVE, role_title: "Pastoral intern", path_week: 6 })).status, 200);
+      assert.equal((await sam.post("/api/team/lead/profile", { person_id: DAVE, path_week: 200 })).status, 400);
+      home = await homeOf(dave, "/grace/dturner");
+      assert.deepEqual([home.me.role_title, home.study.current_week, home.study.set_by_pastor], ["Pastoral intern", 6, true]);
+      assert.equal((await sam.post("/api/team/study", { key: "week:1", status: "clear" })).status, 200, "the pastor's own marks are his");
+      assert.equal((await homeOf(dave, "/grace/dturner")).study.marks["week:1"].status, "done");
+      // The leader viewing Dave's page sees it as Dave does, but it isn't his own.
+      const seen = await homeOf(sam, "/grace/dturner");
+      assert.deepEqual([seen.me.own, seen.me.can_lead], [false, true]);
+      lead = await (await sam.get("/api/team/lead")).json();
+      row = lead.men.find((m) => m.person_id === DAVE);
+      assert.ok(row.last_seen_at, "his own visit counts");
+    });
+
+    test("on a phone: sign in, every tab works, the palace flips, and the pastor's Lead tab sends", async () => {
+      const browser = await chromium.launch();
+      try {
+        const context = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+        const page = await context.newPage();
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+        await page.goto("/grace/dturner");
+        await page.getByLabel("Email").fill("dave@example.com");
+        await page.getByLabel("Team password").fill(TEAM_PASSWORD);
+        await page.getByRole("button", { name: "Sign in", exact: true }).click();
+        await page.getByRole("heading", { name: /Dave\./ }).waitFor();
+        await page.getByRole("heading", { name: "From your pastor" }).waitFor();
+        await page.getByText("Your 30 minutes in the truck").waitFor();
+        await page.screenshot({ path: `${OUT}home-today.png`, fullPage: true });
+        await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Study" }).click();
+        await page.getByRole("heading", { name: "Study to show yourself approved" }).waitFor();
+        await page.screenshot({ path: `${OUT}home-study.png`, fullPage: true });
+        await page.getByRole("tab", { name: "Memory palace" }).click();
+        await page.getByRole("button", { name: /Front Porch/ }).click();
+        await page.getByRole("button", { name: "Show me" }).click();
+        await page.getByText("Luke", { exact: true }).waitFor();
+        await page.screenshot({ path: `${OUT}home-palace.png`, fullPage: true });
+        await page.getByRole("tab", { name: "Lessons" }).click();
+        await page.getByRole("button", { name: /What Is Scripture/ }).click();
+        await page.getByRole("dialog").getByRole("heading", { name: "What Is Scripture?" }).waitFor();
+        await page.screenshot({ path: `${OUT}home-reader.png` });
+        await page.getByRole("button", { name: "← Back" }).click();
+        await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Brothers" }).click();
+        await page.getByRole("heading", { name: "The wall" }).waitFor();
+        await page.getByLabel("Which brother?").selectOption({ label: "Ben Okafor" });
+        await page.getByLabel(/What did you see God doing/).fill("Ben led the prayer meeting with real warmth.");
+        await page.getByRole("button", { name: "Post" }).click();
+        await page.getByText("Ben led the prayer meeting with real warmth.").waitFor();
+        await page.screenshot({ path: `${OUT}home-brothers.png`, fullPage: true });
+        await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Tools" }).click();
+        await page.getByRole("heading", { name: "Ask the Web Bot" }).waitFor();
+        await page.getByRole("link", { name: /Call the church line/ }).waitFor();
+        await page.screenshot({ path: `${OUT}home-tools.png`, fullPage: true });
+        assert.equal(await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Lead" }).count(), 0, "no Lead tab for a man");
+        assert.deepEqual(errors.filter((e) => !/401|403/.test(e)), []);
+
+        // The pastor's Lead tab.
+        const { who: sam } = await signInAs(SAM_USER);
+        const [name, value] = sam.cookie().split("=");
+        const leader = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+        await leader.addCookies([{ name, value, url: base }]);
+        const lp = await leader.newPage();
+        await lp.goto("/grace/swhitfield#lead");
+        await lp.getByRole("heading", { name: "Send to your men" }).waitFor();
+        await lp.getByRole("button", { name: "Visit a family" }).click();
+        await lp.getByRole("button", { name: "Send", exact: true }).click();
+        await lp.getByText("Sent to everyone.").waitFor();
+        await lp.getByRole("heading", { name: "What you've sent" }).waitFor();
+        await lp.screenshot({ path: `${OUT}home-lead.png`, fullPage: true });
+        await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Today" }).click();
+        await page.reload();
+        await page.getByText("Visit one family this week").first().waitFor();
+      } finally {
+        await browser.close();
+      }
+    });
+  });
+
   test("the sign-in offers both ways in", async () => {
     const session = await (await client(base).get("/api/session")).json();
     assert.deepEqual(session.sign_in, { email_code: true, passcode: true, team: true });
@@ -1756,13 +1955,13 @@ test("the web wrangler config has no route, so nothing here claims a domain", ()
   const config = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
   assert.ok(!/"routes"/.test(config));
   // The only plain vars are the public demo switch, the call line's public origin and the team church ids
-  // (ids only, no names or contacts); secrets never go in this file.
+  // (ids only, no names or contacts) and the church's public call-in number; secrets never go in this file.
   const vars = config.match(/"vars":\s*\{([^}]*)\}/g) ?? [];
-  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"(?:open|passcode)"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?(,\s*"TEAM_CHURCH_IDS":\s*"[0-9a-f-]{36}(,[0-9a-f-]{36})*")?\s*\}$/.test(block)));
+  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"(?:open|passcode)"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?(,\s*"TEAM_CHURCH_IDS":\s*"[0-9a-f-]{36}(,[0-9a-f-]{36})*")?(,\s*"CALL_LINE_NUMBER":\s*"\+1\d{10}")?\s*\}$/.test(block)));
 });
 
 test("onboarding copy has no em dash and does not name a prohibited network", () => {
-  for (const file of ["../web/src/Onboarding.tsx", "../web/src/onboarding/crm.ts", "../web/src/onboarding/model.ts", "../web/src/onboarding/onboarding.css", "../web/src/onboarding/DatabaseSection.tsx", "../web/src/onboarding/spreadsheet.ts", "../web/src/onboarding/planning-center.ts", "../web/src/App.tsx", "../web/src/bots/Bots.tsx", "../web/src/bots/aa-settings.ts", "../web/src/bots/permissions.ts", "../web/src/bots/provbot-inventory.ts", "../web/src/bots/bots.css", "../web/src/Home.tsx", "../web/worker/team.ts"]) {
+  for (const file of ["../web/src/Onboarding.tsx", "../web/src/onboarding/crm.ts", "../web/src/onboarding/model.ts", "../web/src/onboarding/onboarding.css", "../web/src/onboarding/DatabaseSection.tsx", "../web/src/onboarding/spreadsheet.ts", "../web/src/onboarding/planning-center.ts", "../web/src/App.tsx", "../web/src/bots/Bots.tsx", "../web/src/bots/aa-settings.ts", "../web/src/bots/permissions.ts", "../web/src/bots/provbot-inventory.ts", "../web/src/bots/bots.css", "../web/src/Home.tsx", "../web/worker/team.ts", "../web/worker/home.ts", ...readdirSync(new URL("../web/src/home/", import.meta.url)).map((f) => `../web/src/home/${f}`)]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.ok(!source.includes("\u2014"), file);
     assert.ok(!source.includes("Sovereign Grace"), file);

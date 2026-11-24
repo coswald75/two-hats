@@ -40,7 +40,8 @@ import { z } from "zod";
 import type { CrmPerson as PcoPerson } from "../src/onboarding/crm";
 import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/onboarding/planning-center";
 import { endManSession, endMemberSession, endSession, readManSession, readMemberSession, readSession, startManSession, startMemberSession, startSession } from "./session";
-import { chat, currentMember, prepKing, leaderViewer, meView, pageView, signInTeam, teamOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
+import { archiveNote, CONTENT, editProfile, hidePost, homeView, leadView, markStudy, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
+import { chat, currentMember, prepKing, leaderViewer, meView, pageMan, pageView, signInTeam, teamOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
 /** The demo church here also has episodes and the Pathway. */
 export class MockChurchStore extends BaseMockStore implements PlannerStore {
@@ -117,7 +118,7 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
   }
 }
 
-interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv {
+interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv, HomeEnv {
   MOCK_STORE: DurableObjectNamespace<MockChurchStore>;
   ASSETS: Fetcher;
   /** Public OAuth client id. Absent until Planning Center is set up, and the intake then stays on sample data. */
@@ -136,8 +137,8 @@ class Refusal extends Error {
   }
 }
 
-function json(body: unknown, status = 200, setCookie?: string) {
-  const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+function json(body: unknown, status = 200, setCookie?: string, cache = "no-store") {
+  const headers = new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": cache, "x-content-type-options": "nosniff" });
   if (setCookie) headers.set("set-cookie", setCookie);
   return new Response(JSON.stringify(body), { status, headers });
 }
@@ -283,6 +284,13 @@ async function teamViewer(request: Request, env: Env): Promise<Viewer> {
 
 const teamSignInSchema = z.object({ email: z.string().max(320), password: z.string().max(500) });
 const prepKingSchema = z.object({ passage: z.string().max(200), sunday: z.string().max(20).optional(), notes: z.string().max(2_000).optional() });
+const noteSchema = z.object({ item_id: z.string().uuid(), kind: z.enum(["seen", "done", "undone", "reply"]), body: z.string().max(4_000).optional() });
+const wallSchema = z.object({ kind: z.enum(["cheer", "prayer", "win"]), body: z.string().max(2_000), about_person_id: z.string().uuid().nullable().optional(), pastor_only: z.boolean().optional() });
+const postIdSchema = z.object({ post_id: z.string().uuid(), on: z.boolean().optional() });
+const studySchema = z.object({ key: z.string().max(40), status: z.enum(["done", "known", "again", "answer", "clear"]), body: z.string().max(8_000).optional(), shared: z.boolean().optional() });
+const sendSchema = z.object({ type: z.enum(["assignment", "devotional", "announcement", "todo"]), title: z.string().max(400), body: z.string().max(10_000).optional(), scripture_ref: z.string().max(400).optional(), media_url: z.string().max(600).optional(), due_on: z.string().max(20).optional(), to: z.string().max(64) });
+const itemIdSchema = z.object({ item_id: z.string().uuid() });
+const profileSchema = z.object({ person_id: z.string().uuid(), role_title: z.string().max(200).nullable().optional(), path_week: z.number().int().nullable().optional() });
 const chatSchema = z.object({ messages: z.array(z.object({ role: z.string().max(20), content: z.string().max(5_000) })).max(40) });
 
 async function teamRoute(request: Request, env: Env, url: URL) {
@@ -300,6 +308,21 @@ async function teamRoute(request: Request, env: Env, url: URL) {
     if (pathname === "/api/team/page" && request.method === "GET") return json(pageView(viewer, url.searchParams.get("path") ?? ""));
     if (pathname === "/api/team/prep-king" && isPost) return json(await prepKing(env, viewer, await bodyOf(request, prepKingSchema)));
     if (pathname === "/api/team/chat" && isPost) return json(await chat(env, viewer, (await bodyOf(request, chatSchema)).messages));
+    const get = request.method === "GET";
+    if (pathname === "/api/team/content" && get) return json(CONTENT, 200, undefined, "private, max-age=600");
+    if (pathname === "/api/team/home" && get) return json(await homeView(env, viewer, pageMan(viewer, url.searchParams.get("path") ?? "")));
+    if (pathname === "/api/team/note" && isPost) return json(await noteAction(env, viewer, await bodyOf(request, noteSchema)));
+    if (pathname === "/api/team/wall" && isPost) return json(await postToWall(env, viewer, await bodyOf(request, wallSchema)));
+    if (pathname === "/api/team/wall/pray" && isPost) {
+      const { post_id, on } = await bodyOf(request, postIdSchema);
+      return json(await prayed(env, viewer, post_id, on !== false));
+    }
+    if (pathname === "/api/team/wall/hide" && isPost) return json(await hidePost(env, viewer, (await bodyOf(request, postIdSchema)).post_id));
+    if (pathname === "/api/team/study" && isPost) return json(await markStudy(env, viewer, await bodyOf(request, studySchema)));
+    if (pathname === "/api/team/lead" && get) return json(await leadView(env, viewer));
+    if (pathname === "/api/team/lead/send" && isPost) return json(await sendNote(env, viewer, await bodyOf(request, sendSchema)));
+    if (pathname === "/api/team/lead/archive" && isPost) return json(await archiveNote(env, viewer, (await bodyOf(request, itemIdSchema)).item_id));
+    if (pathname === "/api/team/lead/profile" && isPost) return json(await editProfile(env, viewer, await bodyOf(request, profileSchema)));
     return json({ error: "Not found." }, 404);
   } catch (error) {
     if (error instanceof TeamRefusal) throw new Refusal(error.status, error.message);

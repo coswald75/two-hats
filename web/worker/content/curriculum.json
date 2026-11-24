@@ -1,0 +1,1932 @@
+{
+"path": [
+{
+"id": "P0",
+"title": "Getting started",
+"blurb": "Where you are starting, and a plan for the road.",
+"weeks": [
+{
+"from": 1,
+"to": 1,
+"title": "Intake: Where am I starting?",
+"objective": "Baseline Bible knowledge; personal Bible plan; calling statement draft",
+"readings": "Guide: Introduction; §5 Self-Evaluation Questions; 1 Tim 3:1-7; Titus 1:5-9",
+"touch": "🎯 100-Q practice exam (2 sittings) · 🛡 Soul + Sexual Integrity tests · 🤝 1:1 kickoff"
+}
+]
+},
+{
+"id": "P1",
+"title": "Orientation",
+"blurb": "What ordination is, why it matters, and how to run the long race.",
+"weeks": [
+{
+"from": 2,
+"to": 2,
+"title": "What is ordination, and why does it matter?",
+"readings": "1 Tim 3:1; Acts 20:28; Guide: Introduction; Rationale for Ordination Standards; Summary of the Ordination Process; Jas 3:1; Luke 14:28-33; Prov 16:3; Ps 37:5-7",
+"touch": "🛡 Marriage test"
+},
+{
+"from": 3,
+"to": 3,
+"title": "Introduction to the Statement of Faith",
+"readings": "Jude 3; Statement of Faith Preamble; Statement of Faith headings scan; Statement of Faith The Scriptures; 2 Tim 3:16-17; Statement of Faith The Triune God; Matt 28:18-20; Statement of Faith God's Sovereign Purposes; Eph 1:3-6",
+"touch": "🛡 Money & Work test"
+},
+{
+"from": 4,
+"to": 4,
+"title": "Introduction to the BCO",
+"readings": "Acts 14:21-23; Heb 13:7,17; BCO Section 2 Office of Elder; BCO Section 3 (qualifications); 1 Tim 3:1-7; Acts 20:17-31; 1 Pet 5:1-5",
+"touch": "🛡 Pulpit test"
+},
+{
+"from": 5,
+"to": 5,
+"title": "Preparing for exams, papers, and the long haul",
+"readings": "Guide: Bible Knowledge Exam description; Ps 119:9-16; Guide: Theology Exam overview; Guide: Ordination Papers list; Hab 2:2; Titus 1:9; Ps 78:70-72",
+"touch": "🛡 Body & Habits · 🤝 monthly 1:1 · 📝 note which paper topics feel daunting"
+}
+]
+},
+{
+"id": "P2",
+"title": "Foundations of theology",
+"blurb": "Scripture, the triune God, His purposes, man, sin and Christ.",
+"weeks": [
+{
+"from": 6,
+"to": 6,
+"title": "Scripture 1: What is Scripture?",
+"readings": "Statement of Faith Scriptures (main + Editor's Ed.); Ps 19:7-11; Grudem ch. 2; 2 Tim 3:14-17; 2 Pet 1:20-21; Grudem ch. 3 (selected)",
+"prompt": "5-7 sentences: what we believe about Scripture and why it matters",
+"touch": "🛡 Pride & Anger"
+},
+{
+"from": 7,
+"to": 7,
+"title": "Scripture 2: Inerrancy, sufficiency, clarity",
+"readings": "Grudem chs. 4-6 (short sections)",
+"prompt": "Can Scripture ever contradict itself?"
+},
+{
+"from": 8,
+"to": 8,
+"title": "Scripture 3: Canon and God's speech today",
+"readings": "Grudem ch. 7; ch. 8 (brief)",
+"prompt": "What does it mean that the canon is closed; prophecy?"
+},
+{
+"from": 9,
+"to": 9,
+"title": "Scripture 4: Teaching from Scripture",
+"readings": "Re-read Grudem chs. 2-5; optional Allison chs. 2-8",
+"prompt": "Why must pastors rightly handle the Word?",
+"touch": "🤝 monthly · 📝 Paper 3 seed: 1 paragraph on expositional preaching"
+},
+{
+"from": 10,
+"to": 10,
+"title": "Triune God 1: Attributes (incommunicable)",
+"readings": "Statement of Faith Triune God; Isa 40; Grudem chs. 9-14 selectively",
+"prompt": "God's transcendence",
+"touch": "🛡 Fear of Man · Pareto Saturday #1 \"Word & Messenger\" (optional)"
+},
+{
+"from": 11,
+"to": 11,
+"title": "Triune God 2: Attributes (communicable)",
+"readings": "Grudem chs. 9-14"
+},
+{
+"from": 12,
+"to": 12,
+"title": "Triune God 3: Trinity",
+"readings": "Statement of Faith; Matt 28; Grudem ch. 14; Apostles' & Nicene Creeds (in Grudem)",
+"prompt": "Explain the Trinity without jargon"
+},
+{
+"from": 13,
+"to": 13,
+"title": "Triune God 4: Review",
+"readings": "Grudem vs Statement of Faith language (Thu)",
+"prompt": "Retrieval quiz",
+"touch": "🤝 monthly"
+},
+{
+"from": 14,
+"to": 14,
+"title": "Sovereignty 1: Providence",
+"readings": "Statement of Faith God's Sovereign Purposes; Grudem ch. 16",
+"touch": "🛡 Soul"
+},
+{
+"from": 15,
+"to": 15,
+"title": "Sovereignty 2: Election",
+"readings": "Statement of Faith; Eph 1:3-6",
+"prompt": "Does God elect based on foreknowledge?",
+"touch": "📝 Paper 1 seed"
+},
+{
+"from": 16,
+"to": 16,
+"title": "Creation & Man 1",
+"readings": "Statement of Faith Creation, Providence, and Man; Grudem chs. 21-23"
+},
+{
+"from": 17,
+"to": 17,
+"title": "Creation & Man 2: Male and female",
+"readings": "Grudem chs. 22-25; optional Piper *What's the Difference?*",
+"prompt": "Sovereignty and human responsibility",
+"touch": "🤝 monthly · 📝 Paper 4 seed"
+},
+{
+"from": 18,
+"to": 18,
+"title": "Sin",
+"readings": "Statement of Faith Man's Sin and Its Effects; Grudem ch. 24; optional Allison ch. 16",
+"touch": "🛡 Sexual Integrity · Pareto #2 \"Sovereignty & salvation\""
+},
+{
+"from": 19,
+"to": 19,
+"title": "Person of Christ",
+"readings": "Statement of Faith The Person of Jesus Christ; Grudem ch. 26; Chalcedonian & Athanasian Creeds (in Grudem)"
+},
+{
+"from": 20,
+"to": 20,
+"title": "Work of Christ 1: Atonement",
+"readings": "Grudem chs. 27-28",
+"touch": "📝 Paper 1 reading"
+},
+{
+"from": 21,
+"to": 21,
+"title": "Work of Christ 2",
+"readings": "Grudem ch. 29",
+"prompt": "Are repentance and faith gifts or works?",
+"touch": "🤝 monthly · 📝 Paper 1 outline"
+}
+]
+},
+{
+"id": "P3",
+"title": "Spirit, church and last things",
+"blurb": "A survey to round out the first pass through our Statement of Faith.",
+"weeks": [
+{
+"from": 22,
+"to": 22,
+"title": "Holy Spirit",
+"readings": "Grudem ch. 30",
+"touch": "🛡 Marriage"
+},
+{
+"from": 23,
+"to": 23,
+"title": "Gifts & continuationism",
+"readings": "Grudem chs. 39, 52-53",
+"touch": "📝 Paper 2 seed"
+},
+{
+"from": 24,
+"to": 24,
+"title": "Church",
+"readings": "Grudem chs. 44-46"
+},
+{
+"from": 25,
+"to": 25,
+"title": "Last Things overview + capstone",
+"readings": "Grudem chs. 54-57 (overview)",
+"touch": "Capstone: mission of the church and the pastor's role → 📝 Paper 6 seed · 🎯 Checkpoint 1 (100-Q re-run) · 🤝 quarterly elder review"
+}
+]
+},
+{
+"id": "P4",
+"title": "Bible knowledge: the memory palace",
+"blurb": "Build the house room by room, then walk it until it sticks.",
+"weeks": [
+{
+"from": 26,
+"to": 26,
+"readings": "Longman & Dillard ch. 1; Carson & Moo ch. 1; \"The Theology of the OT\" ESVSB pp. 29-31; Bootcamp Session 2 canonical order",
+"title": "House tour (walk all 10 empty rooms twice) + A Front Porch: Who did it? (A-01-A-13) · B Entry Hall: Where? (B-01-B-11) · Thu/Fri: walk A-B"
+},
+{
+"from": 27,
+"to": 27,
+"readings": "\"Introduction to the Pentateuch\" ESVSB pp. 35-37; book intros Genesis-Deuteronomy; Bootcamp Sessions 1 and 3",
+"title": "C Library: Which book? (C-01-C-12) · D Study: Book & chapter (D-01-D-15) · Fri: walk A-D · A-B due at day 7"
+},
+{
+"from": 28,
+"to": 28,
+"readings": "\"Introduction to the Historical Books\" ESVSB pp. 385-387; Bootcamp Session 4 \"Quote Quest\"",
+"title": "E Gallery: Chapter topics (E-01-E-11) · F Dining Room: Who said it? (F-01-F-11) · Fri: walk A-F · C-D due at day 7"
+},
+{
+"from": 29,
+"to": 29,
+"readings": "\"Introduction to the Poetic and Wisdom Literature\" ESVSB pp. 865-868",
+"title": "G Doctor's Office: Which book for this error? (G-01-G-10) · H Grand Staircase: Chronology (H-01-H-11, one step per era) · Fri: walk A-H · E-F due at day 7"
+},
+{
+"from": 30,
+"to": 30,
+"readings": "\"Introduction to the Prophetic Books\" ESVSB pp. 1229-1232",
+"title": "I Chapel: Verse → doctrine (I-01-I-10) · J Rooftop: Messianic prophecy (J-01-J-10) · Fri: first full walk A-J (about 15 min) · G-H due at day 7"
+},
+{
+"from": 31,
+"to": 31,
+"readings": "\"The Theology of the NT\" ESVSB pp. 1803-1805; \"Reading the Gospels and Acts\" pp. 1811-1813",
+"title": "No new rooms: daily full walk A-J, then a 21-day walk of A-D and repair of the weak loci · I-J due at day 7"
+},
+{
+"from": 32,
+"to": 32,
+"readings": "\"Reading the Epistles\" ESVSB pp. 2147-2149",
+"title": "Daily timed full walk A-J; 21-day walks of E-J as they fall due · 🎯 Checkpoint 2 (100-Q re-run). Book the Bible Knowledge Exam only if ≥ 80%"
+},
+{
+"from": 33,
+"to": 33,
+"readings": "optional NDBT \"Biblical History\" pp. 43-51",
+"title": "Weak-room week: rebuild the loci missed at checkpoint 2 (new images, same ids and spots), then walk A-J daily · 🤝 monthly · all rooms on their 21-day walks"
+}
+]
+},
+{
+"id": "P5",
+"title": "Theology review, part 1",
+"blurb": "Timed practice essays on the first half of our Statement of Faith.",
+"weeks": [
+{
+"from": 35,
+"to": 35,
+"title": "Scriptures (3 of 14 TH1 questions )",
+"touch": "Two timed 17-min essays; mentor grades on 10 points against a sample answers"
+},
+{
+"from": 36,
+"to": 36,
+"title": "Triune God",
+"touch": "Timed essays · 🛡 Money & Work · start leading a ministry area (9-12 mo)"
+},
+{
+"from": 37,
+"to": 37,
+"title": "Sovereign Purposes",
+"touch": "Timed essays · start 2-3 counseling/discipleship cases (≥6 mo)"
+},
+{
+"from": 38,
+"to": 38,
+"title": "Creation, Providence, Man",
+"touch": "Timed essays"
+},
+{
+"from": 39,
+"to": 39,
+"title": "Sin & Person of Christ",
+"touch": "Timed essays · 🤝 monthly"
+},
+{
+"from": 40,
+"to": 40,
+"title": "🎯 Full mock TH1",
+"touch": "14 questions, 4 hrs (split across 2 evenings for practice, then one full sitting on a Saturday)"
+}
+]
+},
+{
+"id": "P6",
+"title": "Theology in depth, part 2",
+"blurb": "The saving work of Christ, the Spirit, the church and the end.",
+"weeks": [
+{
+"from": 42,
+"to": 44,
+"title": "Saving Work of Christ",
+"readings": "Grudem chs. 27-29 (review); optional Allison chs. 18-19",
+"touch": "📝 Paper 1 draft"
+},
+{
+"from": 45,
+"to": 46,
+"title": "Person & Work of the Spirit",
+"readings": "Grudem ch. 30; optional Allison ch. 20",
+"touch": "📝 Paper 1 mentor review · Pareto #3 \"Creation, gender, sexuality\" (wk 46)"
+},
+{
+"from": 47,
+"to": 50,
+"title": "Gospel & Application of Salvation (union, calling, regeneration, conversion, justification, adoption, sanctification, perseverance) (`units/P6-W048-paper1-milestone.json` sits in wk 48)",
+"readings": "Grudem chs. 32-38, 40; optional Allison chs. 22-25; supplemental: Murray *Redemption Accomplished and Applied* Part 2 chs. 1-10",
+"touch": "📝 Paper 1 final (wk 48) · Paper 4 reading (wk 49-50)"
+},
+{
+"from": 51,
+"to": 52,
+"title": "Empowering Ministry of the Spirit",
+"readings": "Grudem chs. 39, 52-53; supplemental Grudem *The Gift of Prophecy*… / *Are Miraculous Gifts for Today?*",
+"touch": "📝 Paper 2 draft → review"
+},
+{
+"from": 53,
+"to": 53,
+"title": "Life in Christ (1 of 14 TH2 questions )",
+"readings": "Grudem ch. 43; supplemental Powlison *How Does Sanctification Work?*; Ryle *Holiness*",
+"touch": "📝 Paper 4 outline"
+},
+{
+"from": 54,
+"to": 57,
+"title": "Church of Christ (offices, baptism, Lord's Supper)",
+"readings": "Grudem chs. 44-46, 47, 48-50; optional Allison chs. 26, 28-29; Merkle *40 Questions About Elders and Deacons*; Strauch *Biblical Eldership* · Pareto #4 \"Spirit & Church\" (wk 54)",
+"touch": "📝 Paper 4 draft → review · a Baptism/Lord's Supper paper optional"
+},
+{
+"from": 58,
+"to": 59,
+"title": "Last Things",
+"readings": "Grudem chs. 54-57; optional Allison chs. 31-33",
+"touch": "📝 Paper 6 draft from the wk-25 capstone; DeYoung & Gilbert *What is the Mission of the Church?*"
+},
+{
+"from": 60,
+"to": 60,
+"title": "🎯 Full mock TH2",
+"touch": "📝 Paper 6 review"
+},
+{
+"from": 61,
+"to": 61,
+"title": "Weak-spot week",
+"touch": "🤝 monthly · 🛡 Pride & Anger"
+}
+]
+},
+{
+"id": "P7",
+"title": "Papers and sermon",
+"blurb": "Write the papers and preach the sermon.",
+"weeks": [
+{
+"from": 63,
+"to": 64,
+"title": "Paper 5 Sexual ethics: reading",
+"readings": "DeYoung *What Does the Bible Really Teach About Homosexuality?*; Walker *God and the Transgender Debate*; optional Gagnon, Anderson, James",
+"touch": "outline"
+},
+{
+"from": 65,
+"to": 65,
+"title": "Paper 5 draft",
+"readings": "Guide prompt: homosexuality, SSA, transgenderism, \"sexual orientation\"/\"gay Christian\"",
+"touch": "draft → review"
+},
+{
+"from": 66,
+"to": 66,
+"title": "Paper 3 Expositional preaching: reading",
+"readings": "Chapell *Christ-Centered Preaching*; Robinson *Biblical Preaching*",
+"touch": "outline · 🏛 Contact ordination committee (≥6 months before ordination date)"
+},
+{
+"from": 67,
+"to": 67,
+"title": "Paper 3 draft; choose sermon text",
+"touch": "draft"
+},
+{
+"from": 68,
+"to": 68,
+"title": "Divorce & remarriage (NEW unit; a list says \"resource needed\" )",
+"touch": "position memo (not one of the 6 ordination committee papers)"
+},
+{
+"from": 69,
+"to": 72,
+"title": "Sermon: exegesis → outline → manuscript → preach",
+"readings": "Chapell/Robinson; preach in any setting (3-5 sermons over the pathway )",
+"touch": "🤝 sermon review · 🛡 Pulpit"
+},
+{
+"from": 73,
+"to": 75,
+"title": "Revise all papers to final, 750-1000 words each",
+"touch": "finals 1-6"
+},
+{
+"from": 76,
+"to": 78,
+"title": "Sermon recording + manuscript final; packet assembly begins"
+}
+]
+},
+{
+"id": "P8",
+"title": "Oral prep and evaluations",
+"blurb": "Calling story, polity, counseling cases and mock orals.",
+"weeks": [
+{
+"from": 70,
+"to": 70,
+"title": "Calling story",
+"readings": "Write the calling story; Guide oral sample Q1",
+"touch": "🤝"
+},
+{
+"from": 79,
+"to": 79,
+"title": "Our polity",
+"readings": "BCO overview; Guide oral sample Q2 (elder plurality, extra-local leadership, the congregation)"
+},
+{
+"from": 80,
+"to": 80,
+"title": "Seven shared values"
+},
+{
+"from": 81,
+"to": 81,
+"title": "Gathered worship & ordinances",
+"readings": "Guide oral sample Q3"
+},
+{
+"from": 82,
+"to": 82,
+"title": "Counseling cases",
+"readings": "Guide oral sample Q4 (election in a new-members class); debrief own cases; ICBC course optional; DRIVER approach"
+},
+{
+"from": 83,
+"to": 83,
+"title": "Self-evaluation written",
+"readings": "Guide §5 self-evaluation questions",
+"touch": "🛡 all 8 tests re-run"
+},
+{
+"from": 84,
+"to": 84,
+"title": "Local elder evaluation; Statement of Faith reservations statement",
+"readings": "Guide §5 elder questions; §4",
+"touch": "🤝 elder review"
+},
+{
+"from": 85,
+"to": 85,
+"title": "Congregational feedback launched",
+"readings": "BCO 2.8.2.3; finalize ≥30 days before the service"
+},
+{
+"from": 86,
+"to": 89,
+"title": "Mock orals ×4 (personal, polity, pastoral, follow-ups on papers/exams)",
+"touch": "🤝 elder panel"
+}
+]
+},
+{
+"id": "P9",
+"title": "The finish line",
+"blurb": "The oral exam, approval, and the ordination service.",
+"weeks": [
+{
+"from": 90,
+"to": 95,
+"title": "🏛 Oral exam (date set by the ordination committee"
+},
+{
+"from": 96,
+"to": 100,
+"title": "🏛 regional assembly approval: local elders present; signed Statement of Faith subscription and BCO submission (BCO 2.8.2.7-8) ."
+},
+{
+"from": 101,
+"to": 104,
+"title": "🏛 Ordination service: BCO 2.8.2.9 questions; laying on of hands . Ongoing 🛡 cycle continues"
+}
+]
+}
+],
+"palace": {
+"house": "a two-storey house. Ground floor: front porch (A) → entry hall (B) → library (C) → study (D) → gallery corridor (E) → dining room (F) → doctor's office (G). Grand staircase (H) up to the second floor: chapel (I) → rooftop observatory (J). Walk in this order every time.",
+"review_days": [
+1,
+3,
+7,
+21
+],
+"rooms": [
+{
+"id": "A",
+"name": "Front Porch",
+"section": "Who did the following?",
+"description": "The covered front porch of the house: you climb the steps from the street and walk left to right along the railing before the front door.",
+"loci": [
+{
+"id": "A-01",
+"spot": "Front Porch: the bottom step",
+"prompt": "Wrote the book of Acts",
+"answer": "Luke",
+"ref": "Luke 1:1–4; Acts 1:1–2",
+"image": "a doctor in a white coat (Luke) writing a scroll on the bottom step"
+},
+{
+"id": "A-02",
+"spot": "Front Porch: the boot scraper",
+"prompt": "Appeared with Jesus on the Mount of Transfiguration",
+"answer": "Moses and Elijah",
+"ref": "Matt 17:1–8",
+"image": "Moses with stone tablets and Elijah in a fiery chariot scraping their sandals on the boot scraper"
+},
+{
+"id": "A-03",
+"spot": "Front Porch: the left porch post",
+"prompt": "Directed the rebuilding of the wall of Jerusalem",
+"answer": "Nehemiah",
+"ref": "Neh 1–6",
+"image": "a man laying bricks around the left porch post"
+},
+{
+"id": "A-04",
+"spot": "Front Porch: the porch swing",
+"prompt": "Killed a thousand Philistines with a donkey's jawbone",
+"answer": "Samson",
+"ref": "Judg 15:9–17",
+"image": "long-haired Samson swinging a donkey jawbone from the porch swing"
+},
+{
+"id": "A-05",
+"spot": "Front Porch: the wind chime",
+"prompt": "Led the Israelites into the promised land",
+"answer": "Joshua",
+"ref": "Josh 1–4",
+"image": "Joshua blowing a trumpet that rings the wind chime"
+},
+{
+"id": "A-06",
+"spot": "Front Porch: the rocking chair",
+"prompt": "Was exiled to Patmos, where he wrote Revelation",
+"answer": "John (the apostle)",
+"ref": "Rev 1:9–11",
+"image": "an old apostle John writing in the rocking chair, a tiny island under it"
+},
+{
+"id": "A-07",
+"spot": "Front Porch: the welcome mat",
+"prompt": "Was going to curse Israel, but had to bless them",
+"answer": "Balaam",
+"ref": "Num 22–24",
+"image": "a talking donkey standing on the welcome mat, blocking Balaam"
+},
+{
+"id": "A-08",
+"spot": "Front Porch: the mailbox",
+"prompt": "Became the first king of the 10 northern tribes",
+"answer": "Jeroboam (I)",
+"ref": "1 Kgs 12",
+"image": "Jeroboam tearing the mailbox into ten pieces"
+},
+{
+"id": "A-09",
+"spot": "Front Porch: the porch light",
+"prompt": "Rescued David from her foolish husband Nabal",
+"answer": "Abigail",
+"ref": "1 Sam 25",
+"image": "Abigail carrying a basket of loaves under the porch light"
+},
+{
+"id": "A-10",
+"spot": "Front Porch: the front door knocker",
+"prompt": "Was rebuked by Paul for refusing to eat with Gentiles",
+"answer": "Peter",
+"ref": "Gal 2:11–14",
+"image": "Peter pushing a plate away while Paul pounds the door knocker"
+},
+{
+"id": "A-11",
+"spot": "Front Porch: the flower box under the window",
+"prompt": "Prophet who anointed David as king",
+"answer": "Samuel",
+"ref": "1 Sam 16; Guide §7.1 sample Q2",
+"image": "Samuel pouring a horn of oil into the flower box"
+},
+{
+"id": "A-12",
+"spot": "Front Porch: the stack of firewood",
+"prompt": "The religious leader to whom Jesus says 'You must be born again'",
+"answer": "Nicodemus",
+"ref": "John 3; Guide §7.1 sample Q9",
+"image": "Nicodemus sneaking up at night with a lantern beside the firewood"
+},
+{
+"id": "A-13",
+"spot": "Front Porch: the doorbell",
+"prompt": "To whom God promised 'in you all the families of the earth shall be blessed'",
+"answer": "Abraham (Abram)",
+"ref": "Gen 12:3; Guide §7.1 sample Q11",
+"image": "Abraham counting stars on the doorbell button"
+}
+]
+},
+{
+"id": "B",
+"name": "Entry Hall Map Wall",
+"section": "Where geographically did the following events take place?",
+"description": "Just inside the front door: a long hall with a giant wall map; you walk clockwise from the coat hooks.",
+"loci": [
+{
+"id": "B-01",
+"spot": "Entry Hall Map Wall: the coat hooks",
+"prompt": "God gave Moses the Ten Commandments",
+"answer": "Mount Sinai (Horeb)",
+"ref": "Exod 19–20",
+"image": "stone tablets hanging from the coat hooks, smoke pouring off them"
+},
+{
+"id": "B-02",
+"spot": "Entry Hall Map Wall: the umbrella stand",
+"prompt": "A silversmith caused a riot",
+"answer": "Ephesus",
+"ref": "Acts 19:23–41",
+"image": "silver idols jammed in the umbrella stand, a mob shouting 'Great is Artemis!'"
+},
+{
+"id": "B-03",
+"spot": "Entry Hall Map Wall: the hall mirror",
+"prompt": "Elijah confronted the prophets of Baal",
+"answer": "Mount Carmel",
+"ref": "1 Kgs 18",
+"image": "fire falling from the ceiling into the hall mirror"
+},
+{
+"id": "B-04",
+"spot": "Entry Hall Map Wall: the shoe bench",
+"prompt": "Believers were first called 'Christians'",
+"answer": "Antioch",
+"ref": "Acts 11:19–26",
+"image": "name tags reading 'Christian' lined on the shoe bench"
+},
+{
+"id": "B-05",
+"spot": "Entry Hall Map Wall: the key bowl",
+"prompt": "The river Jesus was baptized in",
+"answer": "The Jordan River",
+"ref": "Matt 3:13–17",
+"image": "a dove landing in a key bowl overflowing with river water"
+},
+{
+"id": "B-06",
+"spot": "Entry Hall Map Wall: the floor vent",
+"prompt": "Walls collapsed after the Israelites marched around",
+"answer": "Jericho",
+"ref": "Josh 6",
+"image": "toy walls crumbling into the floor vent as trumpets blow"
+},
+{
+"id": "B-07",
+"spot": "Entry Hall Map Wall: the light switch",
+"prompt": "Jesus walked on water",
+"answer": "The Sea of Galilee",
+"ref": "Matt 14:22–33",
+"image": "the light switch floating on waves while Jesus walks up to it"
+},
+{
+"id": "B-08",
+"spot": "Entry Hall Map Wall: the framed map's top-left corner",
+"prompt": "Where Jonah was supposed to go when he fled to Tarshish",
+"answer": "Nineveh",
+"ref": "Jonah 1:1–3",
+"image": "a whale's tail sticking out of the map's top-left corner, labeled Nineveh"
+},
+{
+"id": "B-09",
+"spot": "Entry Hall Map Wall: the map's center",
+"prompt": "Where Paul was heading when blinded on the road",
+"answer": "Damascus",
+"ref": "Acts 9:1–19",
+"image": "a blinding light bursting from the center of the map"
+},
+{
+"id": "B-10",
+"spot": "Entry Hall Map Wall: the map's bottom-right corner",
+"prompt": "The river where Ezekiel saw a vision with the exiles",
+"answer": "The Kebar (Chebar) River",
+"ref": "Ezek 1:1–3",
+"image": "wheels within wheels rolling out of a river at the map's bottom-right corner"
+},
+{
+"id": "B-11",
+"spot": "Entry Hall Map Wall: the grandfather clock",
+"prompt": "When the kingdom divided, the two tribes of the southern kingdom",
+"answer": "Judah and Benjamin",
+"ref": "1 Kgs 12:21; Guide §7.1 sample Q3",
+"image": "the grandfather clock split in half, the south half holding a lion (Judah) and a wolf (Benjamin)"
+}
+]
+},
+{
+"id": "C",
+"name": "Library",
+"section": "In which book of the Bible do you find the following?",
+"description": "A wood-paneled library to the right of the hall; walk clockwise along the shelves starting at the door.",
+"loci": [
+{
+"id": "C-01",
+"spot": "Library: the library door handle",
+"prompt": "Peter visits Cornelius and learns God accepts Jews and Gentiles",
+"answer": "Acts",
+"ref": "Acts 10",
+"image": "a sheet full of animals lowered onto the library door handle"
+},
+{
+"id": "C-02",
+"spot": "Library: the globe",
+"prompt": "Paul asks a runaway slave to be welcomed back",
+"answer": "Philemon",
+"ref": "Philemon",
+"image": "a runaway slave hugging the globe, a short letter tied to it"
+},
+{
+"id": "C-03",
+"spot": "Library: the first bookshelf",
+"prompt": "Israel worships a golden calf made by Aaron",
+"answer": "Exodus",
+"ref": "Exod 32",
+"image": "a golden calf on the first bookshelf"
+},
+{
+"id": "C-04",
+"spot": "Library: the rolling ladder",
+"prompt": "The story of Joseph and his brothers",
+"answer": "Genesis",
+"ref": "Gen 37–50",
+"image": "a many-colored coat draped on the rolling ladder"
+},
+{
+"id": "C-05",
+"spot": "Library: the reading lamp",
+"prompt": "Twelve spies explore Canaan; only two trust God",
+"answer": "Numbers",
+"ref": "Num 13–14",
+"image": "twelve spies with a giant grape cluster on the reading lamp, a big number 12 on it"
+},
+{
+"id": "C-06",
+"spot": "Library: the leather armchair",
+"prompt": "God's judgment pictured as a horde of locusts",
+"answer": "Joel",
+"ref": "Joel 1–2",
+"image": "locusts swarming the leather armchair"
+},
+{
+"id": "C-07",
+"spot": "Library: the fireplace mantel",
+"prompt": "A description of the armor of God",
+"answer": "Ephesians",
+"ref": "Eph 6:10–18",
+"image": "a full suit of armor standing on the mantel"
+},
+{
+"id": "C-08",
+"spot": "Library: the fire grate",
+"prompt": "'My God, my God, why have you forsaken me?' in the OT",
+"answer": "Psalms (Psalm 22)",
+"ref": "Ps 22",
+"image": "a harp crying out in the fire grate"
+},
+{
+"id": "C-09",
+"spot": "Library: the window seat",
+"prompt": "A prophet marries a prostitute",
+"answer": "Hosea",
+"ref": "Hos 1–3",
+"image": "a wedding on the window seat, a hose (Hosea) for a ring"
+},
+{
+"id": "C-10",
+"spot": "Library: the card catalog",
+"prompt": "The Magi visit the Christ child",
+"answer": "Matthew",
+"ref": "Matt 2",
+"image": "three Magi filing gifts into the card catalog"
+},
+{
+"id": "C-11",
+"spot": "Library: the writing desk",
+"prompt": "The book that comes after Ezra",
+"answer": "Nehemiah",
+"ref": "Canonical order; Guide §7.1 sample Q12",
+"image": "Ezra's scroll on the desk, Nehemiah's trowel lying right after it"
+},
+{
+"id": "C-12",
+"spot": "Library: the brass bookend",
+"prompt": "Summarized as 'the ascended Lord continues growing his church and saving the lost through the Spirit and the unstoppable Word'",
+"answer": "Acts",
+"ref": "Acts 1:1–8; Guide §7.1 sample Q14",
+"image": "tongues of fire sitting on the brass bookend"
+}
+]
+},
+{
+"id": "D",
+"name": "Study",
+"section": "In which book and chapter(s) do you find the following?",
+"description": "The study behind the library: a desk, filing cabinet and corkboard; walk clockwise from the door.",
+"loci": [
+{
+"id": "D-01",
+"spot": "Study: the study door",
+"prompt": "God first speaks the Ten Commandments",
+"answer": "Exodus 20",
+"ref": "Exod 20",
+"image": "two stone tablets propping open the study door, the number 20 carved on them"
+},
+{
+"id": "D-02",
+"spot": "Study: the coat rack",
+"prompt": "The call of Abram",
+"answer": "Genesis 12",
+"ref": "Gen 12",
+"image": "Abram hanging his travel cloak on the coat rack, a dozen (12) camels behind"
+},
+{
+"id": "D-03",
+"spot": "Study: the filing cabinet",
+"prompt": "The Sermon on the Mount",
+"answer": "Matthew 5–7",
+"ref": "Matt 5–7",
+"image": "a tiny mountain on the filing cabinet, drawers labeled 5, 6, 7"
+},
+{
+"id": "D-04",
+"spot": "Study: the top drawer",
+"prompt": "The Great Commission",
+"answer": "Matthew 28",
+"ref": "Matt 28:16–20",
+"image": "a globe of nations stuffed in the top drawer"
+},
+{
+"id": "D-05",
+"spot": "Study: the corkboard",
+"prompt": "The Spirit comes in wind, fire and tongues",
+"answer": "Acts 2",
+"ref": "Acts 2",
+"image": "tongues of fire pinned to the corkboard"
+},
+{
+"id": "D-06",
+"spot": "Study: the desk lamp",
+"prompt": "Adam and Christ as the two heads of humanity",
+"answer": "Romans 5",
+"ref": "Rom 5:12–21",
+"image": "two heads, Adam's and Christ's, sharing the desk lamp"
+},
+{
+"id": "D-07",
+"spot": "Study: the desk blotter",
+"prompt": "'Faith, hope and love… the greatest of these is love'",
+"answer": "1 Corinthians 13",
+"ref": "1 Cor 13",
+"image": "a heart drawn on the blotter"
+},
+{
+"id": "D-08",
+"spot": "Study: the typewriter",
+"prompt": "'Unless a man is born again…'",
+"answer": "John 3",
+"ref": "John 3",
+"image": "a newborn's cry from the typewriter"
+},
+{
+"id": "D-09",
+"spot": "Study: the swivel chair",
+"prompt": "Satan bound for a thousand years",
+"answer": "Revelation 20",
+"ref": "Rev 20",
+"image": "a dragon chained to the swivel chair"
+},
+{
+"id": "D-10",
+"spot": "Study: the wastebasket",
+"prompt": "Three Hebrews saved from the fiery furnace",
+"answer": "Daniel 3",
+"ref": "Dan 3",
+"image": "three men walking unharmed out of a burning wastebasket"
+},
+{
+"id": "D-11",
+"spot": "Study: the wall safe",
+"prompt": "The armor of God (book and chapter)",
+"answer": "Ephesians 6",
+"ref": "Eph 6:10–18; Guide §7.1 sample Q5",
+"image": "a helmet and shield locked in the wall safe"
+},
+{
+"id": "D-12",
+"spot": "Study: the bulletin calendar",
+"prompt": "'My God, my God, why have you forsaken me?' (OT book and chapter)",
+"answer": "Psalm 22",
+"ref": "Ps 22; Guide §7.1 sample Q6",
+"image": "day 22 circled in black on the calendar"
+},
+{
+"id": "D-13",
+"spot": "Study: the window blind",
+"prompt": "A vision of Christ among the lampstands",
+"answer": "Revelation 1",
+"ref": "Rev 1:12–20; Guide §7.1 sample Q7",
+"image": "seven golden lamps glowing behind the window blind"
+},
+{
+"id": "D-14",
+"spot": "Study: the bookend clock",
+"prompt": "'An excellent wife who can find?'",
+"answer": "Proverbs 31",
+"ref": "Prov 31:10; Guide §7.1 sample Q8",
+"image": "a jeweled wife's ring on the bookend clock"
+},
+{
+"id": "D-15",
+"spot": "Study: the doorstop",
+"prompt": "The section of Genesis focused on Abraham",
+"answer": "Genesis 12–24",
+"ref": "Gen 12–24; Guide §7.1 sample Q4",
+"image": "Abraham's tent pegs wedged in the doorstop"
+}
+]
+},
+{
+"id": "E",
+"name": "Picture Gallery",
+"section": "Give the main topic or event of the following Bible chapters",
+"description": "A long gallery corridor with one large framed painting per spot; walk down the left wall and back up the right.",
+"loci": [
+{
+"id": "E-01",
+"spot": "Picture Gallery: frame 1, left wall by the entrance",
+"prompt": "Genesis 3",
+"answer": "The fall: the serpent tempts Adam and Eve; sin enters the world",
+"ref": "Gen 3",
+"image": "a painting of a serpent coiled around a bitten fruit"
+},
+{
+"id": "E-02",
+"spot": "Picture Gallery: frame 2, left wall",
+"prompt": "Isaiah 53",
+"answer": "The suffering servant bearing our sins",
+"ref": "Isa 53",
+"image": "a painting of a pierced servant carrying the world's sins"
+},
+{
+"id": "E-03",
+"spot": "Picture Gallery: frame 3, left wall",
+"prompt": "Romans 4",
+"answer": "Justification by faith: Abraham counted righteous by faith",
+"ref": "Rom 4",
+"image": "a painting of Abraham under a starry sky with a ledger marked 'righteous'"
+},
+{
+"id": "E-04",
+"spot": "Picture Gallery: frame 4, left wall",
+"prompt": "Psalm 119",
+"answer": "The excellence of God's Word / delight in Scripture",
+"ref": "Ps 119",
+"image": "the longest painting in the hall: an endless scroll of the Word"
+},
+{
+"id": "E-05",
+"spot": "Picture Gallery: frame 5, left wall at the far end",
+"prompt": "Hebrews 11",
+"answer": "Faith: the 'hall of faith'",
+"ref": "Heb 11",
+"image": "a painting of a hall of OT heroes, each holding a lamp of faith"
+},
+{
+"id": "E-06",
+"spot": "Picture Gallery: frame 6, end wall",
+"prompt": "Acts 15",
+"answer": "The Jerusalem Council: Gentiles need not be circumcised",
+"ref": "Acts 15",
+"image": "a painting of apostles around a council table voting"
+},
+{
+"id": "E-07",
+"spot": "Picture Gallery: frame 7, right wall at the far end",
+"prompt": "John 17",
+"answer": "Jesus' high priestly prayer for his disciples and their unity",
+"ref": "John 17",
+"image": "a painting of Jesus kneeling, praying with hands linking the disciples"
+},
+{
+"id": "E-08",
+"spot": "Picture Gallery: frame 8, right wall",
+"prompt": "Revelation 21–22",
+"answer": "New heaven and new earth; the New Jerusalem",
+"ref": "Rev 21–22",
+"image": "a painting of a shining golden city descending"
+},
+{
+"id": "E-09",
+"spot": "Picture Gallery: frame 9, right wall",
+"prompt": "Luke 15",
+"answer": "The lost found: lost sheep, lost coin, prodigal son",
+"ref": "Luke 15",
+"image": "a painting of a father running to embrace a ragged son"
+},
+{
+"id": "E-10",
+"spot": "Picture Gallery: frame 10, right wall near the entrance",
+"prompt": "Exodus 3",
+"answer": "The burning bush: God calls Moses and reveals his name",
+"ref": "Exod 3",
+"image": "a painting of a bush on fire but not burning up"
+},
+{
+"id": "E-11",
+"spot": "Picture Gallery: the gallery bench",
+"prompt": "Day of creation on which God created man",
+"answer": "The sixth day",
+"ref": "Gen 1:26–31; Guide §7.1 sample Q1",
+"image": "six newborn men sitting in a row on the gallery bench"
+}
+]
+},
+{
+"id": "F",
+"name": "Dining Room",
+"section": "Who said the following?",
+"description": "A long dining table with chairs; each speaker sits at a fixed place. Walk clockwise from the head of the table.",
+"loci": [
+{
+"id": "F-01",
+"spot": "Dining Room: the head chair",
+"prompt": "'If I perish, I perish.'",
+"answer": "Esther (also G sample Q10)",
+"ref": "Esth 4:16",
+"image": "Queen Esther on the head chair wearing a crown"
+},
+{
+"id": "F-02",
+"spot": "Dining Room: chair 2 on the left",
+"prompt": "'What is truth?'",
+"answer": "Pilate",
+"ref": "John 18:38",
+"image": "Pilate washing his hands in a bowl at chair 2"
+},
+{
+"id": "F-03",
+"spot": "Dining Room: chair 3 on the left",
+"prompt": "'Will I really have a child, now that I am old?'",
+"answer": "Sarah",
+"ref": "Gen 18:1–15",
+"image": "old Sarah laughing at chair 3"
+},
+{
+"id": "F-04",
+"spot": "Dining Room: chair 4 on the left",
+"prompt": "'O Jerusalem… as a hen gathers her chicks'",
+"answer": "Jesus",
+"ref": "Matt 23:37–39",
+"image": "Jesus at chair 4 with a hen and chicks under his arms"
+},
+{
+"id": "F-05",
+"spot": "Dining Room: the foot chair",
+"prompt": "'Grant that these two sons of mine may sit at your right and left'",
+"answer": "The mother of James and John (wife of Zebedee)",
+"ref": "Matt 20:20–21",
+"image": "a mother at the foot chair pushing two sons forward"
+},
+{
+"id": "F-06",
+"spot": "Dining Room: chair 4 on the right",
+"prompt": "'The fire and the wood are here, but where is the lamb?'",
+"answer": "Isaac",
+"ref": "Gen 22:7",
+"image": "young Isaac carrying firewood to chair 4 right"
+},
+{
+"id": "F-07",
+"spot": "Dining Room: chair 3 on the right",
+"prompt": "'He must increase; I must decrease.'",
+"answer": "John the Baptist",
+"ref": "John 3:30",
+"image": "John the Baptist in camel hair shrinking at chair 3 right"
+},
+{
+"id": "F-08",
+"spot": "Dining Room: chair 2 on the right",
+"prompt": "'Am I a dog that you come at me with sticks?'",
+"answer": "Goliath",
+"ref": "1 Sam 17:43",
+"image": "giant Goliath crammed into chair 2 right, holding a stick"
+},
+{
+"id": "F-09",
+"spot": "Dining Room: the sideboard",
+"prompt": "'I know that my Redeemer lives'",
+"answer": "Job",
+"ref": "Job 19:25",
+"image": "Job covered in sores leaning on the sideboard, eyes lifted"
+},
+{
+"id": "F-10",
+"spot": "Dining Room: the chandelier",
+"prompt": "'Give your servant a discerning heart to govern your people'",
+"answer": "Solomon",
+"ref": "1 Kgs 3:9",
+"image": "Solomon reaching up to the chandelier for wisdom"
+},
+{
+"id": "F-11",
+"spot": "Dining Room: the china cabinet",
+"prompt": "'What does the LORD require of you but to do justice, love kindness, walk humbly'",
+"answer": "Micah",
+"ref": "Mic 6:8; Guide §7.1 sample Q13",
+"image": "Micah polishing a set of scales in the china cabinet"
+}
+]
+},
+{
+"id": "G",
+"name": "Doctor's Office",
+"section": "To which book would you turn for help with this error?",
+"description": "A small clinic room off the dining room: each error is a patient, cured by one book on the prescription pad. Walk clockwise from the door.",
+"loci": [
+{
+"id": "G-01",
+"spot": "Doctor's Office: the waiting chair by the door",
+"prompt": "'As long as you believe the right things, it doesn't matter how you live'",
+"answer": "James",
+"ref": "Jas 1–2",
+"image": "a patient on the waiting chair who talks but can't move; prescription: James"
+},
+{
+"id": "G-02",
+"spot": "Doctor's Office: the exam table",
+"prompt": "'I don't have any spiritual gifts; only special people do'",
+"answer": "1 Corinthians",
+"ref": "1 Cor 12",
+"image": "a patient on the exam table holding an unopened gift box"
+},
+{
+"id": "G-03",
+"spot": "Doctor's Office: the blood-pressure cuff",
+"prompt": "'We're saved by Jesus, but also must keep the OT law'",
+"answer": "Galatians",
+"ref": "Gal 2–3",
+"image": "a blood-pressure cuff squeezing a man in chains; cut free by Galatians"
+},
+{
+"id": "G-04",
+"spot": "Doctor's Office: the eye chart",
+"prompt": "'If you are sick, you must have sin; good people don't suffer'",
+"answer": "Job",
+"ref": "Job 1–2, 42",
+"image": "a man covered in sores reading the eye chart"
+},
+{
+"id": "G-05",
+"spot": "Doctor's Office: the scale",
+"prompt": "'God doesn't care about the poor and oppressed'",
+"answer": "Amos",
+"ref": "Amos 5",
+"image": "justice rolling down like waters over the scale"
+},
+{
+"id": "G-06",
+"spot": "Doctor's Office: the sink",
+"prompt": "'I can't trust God's promises through famine, barrenness, imprisonment'",
+"answer": "Genesis",
+"ref": "Gen 12–50",
+"image": "Joseph in prison chains washing at the sink"
+},
+{
+"id": "G-07",
+"spot": "Doctor's Office: the medicine cabinet",
+"prompt": "'It won't matter who we followed; Jesus will treat everyone the same'",
+"answer": "Revelation",
+"ref": "Rev 20–22",
+"image": "a judgment-day trumpet in the medicine cabinet"
+},
+{
+"id": "G-08",
+"spot": "Doctor's Office: the stethoscope hook",
+"prompt": "'Jesus is just one way among many, a good moral teacher'",
+"answer": "John",
+"ref": "John 1, 14",
+"image": "a stethoscope listening to a heart that says 'I am the way'"
+},
+{
+"id": "G-09",
+"spot": "Doctor's Office: the X-ray light box",
+"prompt": "'Pick elders by business success, degrees, popularity, good looks'",
+"answer": "1 Timothy",
+"ref": "1 Tim 3",
+"image": "an X-ray of a man's heart, not his résumé, on the light box"
+},
+{
+"id": "G-10",
+"spot": "Doctor's Office: the prescription pad on the desk",
+"prompt": "'The Bible says nothing about intimacy between husband and wife'",
+"answer": "Song of Songs",
+"ref": "Song 1–2",
+"image": "a love song written on the prescription pad"
+}
+]
+},
+{
+"id": "H",
+"name": "Grand Staircase",
+"section": "Arrange the events in chronological order",
+"description": "The staircase up to the second floor: each step is one era, bottom to top, so climbing = moving forward in time.",
+"loci": [
+{
+"id": "H-01",
+"spot": "Grand Staircase: step 1 (bottom)",
+"prompt": "Creation and fall",
+"answer": "1st event",
+"ref": "Gen 1–3; H_CORRECT_ORDER",
+"image": "a garden with a bitten fruit on the bottom step"
+},
+{
+"id": "H-02",
+"spot": "Grand Staircase: step 2",
+"prompt": "Covenant in which God promises to preserve creation and never again curse the ground",
+"answer": "The Noahic covenant",
+"ref": "Gen 8:21–9:17; Guide §7.1 sample Q15",
+"image": "a rainbow arching over step 2 with an ark beached on it"
+},
+{
+"id": "H-03",
+"spot": "Grand Staircase: step 3",
+"prompt": "The promise to Abraham",
+"answer": "2nd event",
+"ref": "Gen 12",
+"image": "Abraham counting stars on step 3"
+},
+{
+"id": "H-04",
+"spot": "Grand Staircase: step 4",
+"prompt": "The giving of the Law",
+"answer": "3rd event",
+"ref": "Exod 19–20",
+"image": "stone tablets on step 4"
+},
+{
+"id": "H-05",
+"spot": "Grand Staircase: step 5",
+"prompt": "The Judges rule over Israel",
+"answer": "4th event",
+"ref": "Judges 2",
+"image": "a judge's gavel on step 5"
+},
+{
+"id": "H-06",
+"spot": "Grand Staircase: step 6",
+"prompt": "David is King over Israel",
+"answer": "5th event",
+"ref": "2 Sam 5–7",
+"image": "David's crown and harp on step 6"
+},
+{
+"id": "H-07",
+"spot": "Grand Staircase: step 7",
+"prompt": "Exile in Babylon",
+"answer": "6th event",
+"ref": "2 Kgs 25",
+"image": "Babylonian chains dragging down step 7"
+},
+{
+"id": "H-08",
+"spot": "Grand Staircase: step 8",
+"prompt": "Malachi prophesies",
+"answer": "7th event (last OT prophet)",
+"ref": "Malachi 1",
+"image": "a messenger with a closing book on step 8"
+},
+{
+"id": "H-09",
+"spot": "Grand Staircase: step 9",
+"prompt": "The atoning death of Christ",
+"answer": "8th event",
+"ref": "Gospels",
+"image": "a cross on step 9"
+},
+{
+"id": "H-10",
+"spot": "Grand Staircase: step 10",
+"prompt": "Pentecost",
+"answer": "9th event",
+"ref": "Acts 2",
+"image": "tongues of fire on step 10"
+},
+{
+"id": "H-11",
+"spot": "Grand Staircase: step 11",
+"prompt": "Paul is shipwrecked",
+"answer": "10th event",
+"ref": "Acts 27",
+"image": "a ship's broken mast on step 11"
+}
+]
+},
+{
+"id": "I",
+"name": "Chapel",
+"section": "Match the verse with the doctrine it best supports",
+"description": "A small upstairs chapel; walk down the left side aisle, across the front and back up the right side.",
+"loci": [
+{
+"id": "I-01",
+"spot": "Chapel: the holy-water font by the door",
+"prompt": "'Be holy in all you do' (1 Pet 1:15)",
+"answer": "Sanctification",
+"ref": "1 Pet 1:15",
+"image": "a font of water slowly washing a man clean"
+},
+{
+"id": "I-02",
+"spot": "Chapel: the back-left pew",
+"prompt": "'While we were still sinners, Christ died for us' (Rom 5:8)",
+"answer": "Atonement",
+"ref": "Rom 5:8",
+"image": "a lamb laid on the back-left pew"
+},
+{
+"id": "I-03",
+"spot": "Chapel: the left stained-glass window",
+"prompt": "'What you meant for evil, God meant for good' (Gen 50:20)",
+"answer": "Providence",
+"ref": "Gen 50:20",
+"image": "Joseph's story in the left stained glass, a guiding hand above"
+},
+{
+"id": "I-04",
+"spot": "Chapel: the left candle stand",
+"prompt": "'He chose us in him before the foundation of the world' (Eph 1:4)",
+"answer": "Election",
+"ref": "Eph 1:4",
+"image": "a candle chosen and lit before the stand was built"
+},
+{
+"id": "I-05",
+"spot": "Chapel: the pulpit steps",
+"prompt": "'I the LORD do not change' (Mal 3:6)",
+"answer": "Immutability",
+"ref": "Mal 3:6",
+"image": "pulpit steps carved in unchanging granite"
+},
+{
+"id": "I-06",
+"spot": "Chapel: the pulpit",
+"prompt": "'Blessed is the man whose sin the Lord will not count against him' (Rom 4:8)",
+"answer": "Justification",
+"ref": "Rom 4:8",
+"image": "a judge's gavel on the pulpit declaring 'not guilty'"
+},
+{
+"id": "I-07",
+"spot": "Chapel: the communion table",
+"prompt": "'In the beginning was the Word… and the Word was God' (John 1:1)",
+"answer": "Deity of Christ",
+"ref": "John 1:1",
+"image": "a glowing Word shaped like a crown on the communion table"
+},
+{
+"id": "I-08",
+"spot": "Chapel: the baptismal basin",
+"prompt": "'Baptizing them in the name of the Father, Son and Holy Spirit' (Matt 28:19)",
+"answer": "Trinity",
+"ref": "Matt 28:19",
+"image": "three streams pouring into one baptismal basin"
+},
+{
+"id": "I-09",
+"spot": "Chapel: the organ",
+"prompt": "'Men spoke from God as they were carried along by the Holy Spirit' (2 Pet 1:21)",
+"answer": "Inspiration",
+"ref": "2 Pet 1:21",
+"image": "wind blowing through organ pipes, playing words"
+},
+{
+"id": "I-10",
+"spot": "Chapel: the right candle stand",
+"prompt": "'There is no one righteous, not even one' (Rom 3:10–11)",
+"answer": "Total depravity",
+"ref": "Rom 3:10–11",
+"image": "every candle on the right stand snuffed out"
+}
+]
+},
+{
+"id": "J",
+"name": "Rooftop Observatory",
+"section": "In which Old Testament book is this Messianic prophecy?",
+"description": "The rooftop: a telescope platform looking toward the coming King; walk clockwise from the hatch.",
+"loci": [
+{
+"id": "J-01",
+"spot": "Rooftop Observatory: the roof hatch",
+"prompt": "The Messiah would be born in Bethlehem",
+"answer": "Micah",
+"ref": "Mic 5:1–5",
+"image": "a tiny Bethlehem manger in the roof hatch"
+},
+{
+"id": "J-02",
+"spot": "Rooftop Observatory: the weather vane",
+"prompt": "He would crush the head of the serpent",
+"answer": "Genesis",
+"ref": "Gen 3:14–15",
+"image": "a heel crushing a snake on the weather vane"
+},
+{
+"id": "J-03",
+"spot": "Rooftop Observatory: the telescope eyepiece",
+"prompt": "He would come riding on a colt, the foal of a donkey",
+"answer": "Zechariah",
+"ref": "Zech 9:9–10",
+"image": "a king on a donkey colt seen through the telescope eyepiece"
+},
+{
+"id": "J-04",
+"spot": "Rooftop Observatory: the star chart table",
+"prompt": "Born of a virgin",
+"answer": "Isaiah",
+"ref": "Isa 7:14",
+"image": "a virgin with a baby drawn on the star chart"
+},
+{
+"id": "J-05",
+"spot": "Rooftop Observatory: the chimney",
+"prompt": "Preach good news to the poor, bind up the brokenhearted, free the captives",
+"answer": "Isaiah",
+"ref": "Isa 61:1–3",
+"image": "captives climbing out of the chimney, chains broken"
+},
+{
+"id": "J-06",
+"spot": "Rooftop Observatory: the north parapet",
+"prompt": "A priest forever in the order of Melchizedek",
+"answer": "Psalms (Psalm 110)",
+"ref": "Ps 110",
+"image": "a priest-king offering bread and wine on the north parapet"
+},
+{
+"id": "J-07",
+"spot": "Rooftop Observatory: the lantern",
+"prompt": "Like a sun of righteousness rising with healing in its wings",
+"answer": "Malachi",
+"ref": "Mal 4:2",
+"image": "the lantern glowing like a winged sunrise"
+},
+{
+"id": "J-08",
+"spot": "Rooftop Observatory: the bench",
+"prompt": "'They divided my garments and cast lots for my clothing'",
+"answer": "Psalms (Psalm 22)",
+"ref": "Ps 22:18",
+"image": "soldiers throwing dice for a robe on the bench"
+},
+{
+"id": "J-09",
+"spot": "Rooftop Observatory: the east parapet (sunrise side)",
+"prompt": "Buried with the rich in his death",
+"answer": "Isaiah",
+"ref": "Isa 53:9",
+"image": "a rich man's tomb glowing on the east parapet at sunrise"
+},
+{
+"id": "J-10",
+"spot": "Rooftop Observatory: the flagpole",
+"prompt": "Like a lion's cub of the tribe of Judah",
+"answer": "Genesis",
+"ref": "Gen 49:8–12",
+"image": "a lion cub climbing the flagpole"
+}
+]
+}
+]
+},
+"theology": [
+{
+"id": "w01",
+"week": 6,
+"title": "What Is Scripture?",
+"minutes": 15,
+"paragraphs": [
+"Someone in your church says, \"The Bible contains God's word.\" What do you do with that sentence?",
+"It sounds close, and the closeness is what makes it dangerous. If the Bible only contains God's word, then some of it might not be his. Then you get to decide, on a tired Thursday night, which parts you will trust. Our Statement of Faith will not let us stop at \"contains.\" It tells us what Scripture is. I want you to hear three of its four sections this week, in the actual words.",
+"It does not even start with the book. It starts with God. This is the first section, called \"God and Revelation.\" Listen to the whole paragraph.",
+"\"Our eternal, transcendent, all-glorious God, who forever exists as Father, Son, and Holy Spirit, is by his very nature a communicative being. He both creates and governs through his words and has graciously revealed himself to humanity in order to commune with us. He has revealed himself through creation and providence in ways plain to all people, leaving no one without a testimony of himself. He also revealed himself through specific words, that we might come to a fuller knowledge of his character and will, learning what is necessary for salvation and life. Through the medium of human language, which is suitable and adequate for communication with those who bear his image, God has preserved in Holy Scripture the only authoritative and complete revelation for all humanity.\"",
+"The editors' first note tells you why that paragraph is built this way. It roots revelation in the nature of God. Revelation is not a strange idea we invented. It is plausible because of who he is. He is a communicative being. The paragraph then names both general revelation, what is plain to all people, and special revelation, the specific words that bring us into a saving knowledge of his will.",
+"That is why the first thing God does in the Bible is speak. Listen to Genesis 1, verse 3.",
+"\"And God said, 'Let there be light,' and there was light.\"",
+"And to John 1, verse 1.",
+"\"In the beginning was the Word, and the Word was with God, and the Word was God.\"",
+"He creates by his words and governs by his words. And he has not left himself without a witness, even for the man who has never opened a Bible. Hear Romans 1, verses 19 and 20.",
+"\"For what can be known about God is plain to them, because God has shown it to them. For his invisible attributes, namely, his eternal power and divine nature, have been clearly perceived, ever since the creation of the world, in the things that have been made. So they are without excuse.\"",
+"The psalmist heard that same sermon in the sky. Listen to Psalm 19, verses 1 and 2.",
+"\"The heavens declare the glory of God, and the sky above proclaims his handiwork. Day to day pours out speech, and night to night reveals knowledge.\"",
+"The sky preaches. General revelation is real, and it leaves us without excuse. But the sky cannot tell you the name of the Son, or how a guilty man is made right with the Father. It is not enough to save us. That is why he also revealed himself through specific words.",
+"The editors linger on one more sentence, the one about language. Some modern theologies treat human words as fog, always ambiguous, always a barrier. Our Statement of Faith says the opposite. \"Human language is a function of God's image in man and, far from being inadequate, or even incidental, is a suitable and necessary medium for special revelation.\" He chose words on purpose. Then comes the large claim: in Holy Scripture, God has preserved \"the only authoritative and complete revelation for all humanity.\"",
+"Psalm 19 makes that same move, from the sky to the book. Listen to verses 7 through 11.",
+"\"The law of the LORD is perfect, reviving the soul; the testimony of the LORD is sure, making wise the simple; the precepts of the LORD are right, rejoicing the heart; the commandment of the LORD is pure, enlightening the eyes; the fear of the LORD is clean, enduring forever; the rules of the LORD are true, and righteous altogether. More to be desired are they than gold, even much fine gold; sweeter also than honey and drippings of the honeycomb. Moreover, by them is your servant warned; in keeping them there is great reward.\"",
+"Now, where did this book come from? Here is the second section, \"The Origin of Scripture,\" in full.",
+"\"All of Scripture is breathed out by God, being accurately delivered through various human authors by the inspiration and sovereign agency of the Holy Spirit. We therefore receive the sixty-six books of the Old and New Testaments as the perfect, infallible, and authoritative Word of God. With the fullness of revelation given in Christ and his completed redemptive work, no new normative revelation will or need be given until Christ returns. In its original manuscripts, the whole of Scripture (and all its parts) is inerrant, without error in all it affirms. Because there is one divine author behind all of Scripture, we are able to arrive confidently at a harmonious, doctrinally unified understanding of the whole. Furthermore, God in his loving providence has determined to preserve his Word as pure and trustworthy throughout history, just as he guided the early church in discerning and identifying the canon of Scripture he inspired.\"",
+"You should be able to say the first sentence in your sleep: \"All of Scripture is breathed out by God.\" Not some of it. All of it. The editors' long note on this paragraph is worth knowing almost by heart. They wrote it to stress the divine source of Scripture, given to us by inspiration, and the result: the Bible is infallible and inerrant. The wording captures both plenary inspiration, all of it, and verbal inspiration, the words themselves. That \"precludes any notion of partial inspiration,\" as if only the ethical or religious portions were from God. \"By affirming that all of Scripture carries these qualities, we require that our pastors agree that the Bible, in its entirety, is itself the word of God. It does not become the word of God through encounter or mystical experience, and there exists no canon within the canon.\"",
+"Hear how Paul said it to Timothy. This is 2 Timothy 3, verses 14 through 17.",
+"\"But as for you, continue in what you have learned and have firmly believed, knowing from whom you learned it and how from childhood you have been acquainted with the sacred writings, which are able to make you wise for salvation through faith in Christ Jesus. All Scripture is breathed out by God and profitable for teaching, for reproof, for correction, and for training in righteousness, that the man of God may be complete, equipped for every good work.\"",
+"Breathed out by God, and still truly written by men. Peter will not let us forget either side. Listen to 2 Peter 1, verses 20 and 21.",
+"\"Knowing this first of all, that no prophecy of Scripture comes from someone's own interpretation. For no prophecy was ever produced by the will of man, but men spoke from God as they were carried along by the Holy Spirit.\"",
+"Men spoke, with real vocabulary and real times. And they spoke from God, carried along by the Holy Spirit. Wayne Grudem makes this same point: this is God's word, given through human authors. If that is true, then to ignore Scripture is to ignore God.",
+"The editors add two more things you will need. First, because there is one divine author, we can arrive at a harmonious, doctrinally unified understanding of the whole. That counters views that shrug at systematic theology, or that elevate the diversity of the human authors over the unity of Scripture. Second, \"the redemptive-historical logic of the notion of canon is included here.\" Scripture is redemptive revelation, and \"the canon closed with the completion of the apostolic witness to Christ's redemptive work.\" No new normative revelation will or need be given until Christ returns.",
+"Hear Hebrews 1, verses 1 and 2.",
+"\"Long ago, at many times and in many ways, God spoke to our fathers by the prophets, but in these last days he has spoken to us by his Son, whom he appointed the heir of all things, through whom also he created the world.\"",
+"The list is closed because God has spoken his last and best word in his Son. And the church did not create that list. The editors are plain: \"the church does not create the canon, but we recognize and receive God's revelation.\" God, in his loving providence, has preserved his Word and led his people to identify it.",
+"There is one more section I want you to hear this week. This is \"The Reception of Scripture,\" in full.",
+"\"We come to know that the Bible is God's Word through Scripture's own self-attesting authority and by the work of the Holy Spirit bearing witness through the Word in our hearts. As the Scriptures are preached and read, the Spirit delights to illuminate our minds so that we understand, cherish, and obey his Word. God's intended meaning is revealed through the intentions of the inspired human authors, rendering the truth of God's Word a fixed, historical reality. Therefore, the Bible is to be prayerfully interpreted according to its context and original intent, with due regard to the progressive nature of revelation and the collective interpretation of believers through the ages. Ultimately, Scripture interprets Scripture, and the meaning of each text must be understood in light of the whole. As we devote ourselves to God's Word, we commune with God himself and are fortified in faith, sanctified from sin, strengthened in weakness, and sustained in suffering by his unchanging revelation in Scripture.\"",
+"The editors place that paragraph \"squarely in the Reformed tradition.\" We do not wait for a church office, or for a private impression apart from the text, to tell us that the Bible is from God. Scripture attests to itself, and the Spirit bears witness through the Word in our hearts. \"As the Scriptures are preached and read\" is there on purpose. The Spirit's illuminating work happens through Scripture, not around it. And meaning is not a matter of our mood. \"It is the very words of Scripture that are God-breathed, and we have access to God's Word only through the words of the Bible's human authors. Meaning and truth are therefore fixed,\" even when interpreting them takes work. We also give \"due regard\" to the brothers who came before us, so that we do not treat the Bible as a private playground. And when we devote ourselves to this Word, we commune with God himself.",
+"Why does this matter for a man who clocks in on Monday and shepherds people on Sunday? You do not have a quiet study and long, unbroken mornings. You have a commute, a family, and a thin slice of evening to get ready. That does not change what this book is. You are asked to receive what God has actually said, and to hold it.",
+"Paul told Titus what an elder must do with this word. Listen to Titus 1, verse 9.",
+"\"He must hold firm to the trustworthy word as taught, so that he may be able to give instruction in sound doctrine and also to rebuke those who contradict it.\"",
+"Hold firm. Then you can teach. Then you can correct. The authority is already on the page.",
+"Here is an exam-style question to practice out loud this week. Why is Scripture foundational to every other doctrine?",
+"Walk it in five moves. First, God makes himself known by speaking. Our Statement of Faith begins there: he is \"by his very nature a communicative being,\" and Holy Scripture is the only authoritative and complete revelation for all humanity. Second, we do not start with our experience of God and then hunt for verses to match it. We start with what he has said. Third, \"all of Scripture is breathed out by God,\" as 2 Timothy 3, verse 16 says, and \"men spoke from God as they were carried along by the Holy Spirit,\" as 2 Peter 1, verse 21 says. The whole of it is itself the word of God. It does not become the word of God through a feeling. Fourth, because there is one divine author, every doctrine we confess must be drawn from this book and tested by it. Fifth, if Scripture were only a human record, we would have religious opinions. Because it is God's word, we have a foundation. That is why our Statement of Faith begins here, and why the canon is closed in the Son.",
+"Work that answer until you can say it in your own words, with those paragraphs and those verses in your mouth.",
+"Take a few minutes before your next thing and talk to the Lord yourself. Ask him to make you a man who receives this book as his voice, and holds firm to the trustworthy word."
+]
+},
+{
+"id": "w02",
+"week": 7,
+"title": "Inerrant, Sufficient, and Clear",
+"minutes": 15,
+"paragraphs": [
+"There is an old hymn you may have sung, \"How Firm a Foundation.\" One line asks the question I want to hang this whole lesson on: \"What more can he say than to you he hath said, to you who for refuge to Jesus have fled?\"",
+"A brother, writing about this paragraph in our Statement of Faith, ponders the implications of that line. It is easy to think we need God to say more. Have you ever wanted more confirmation, more explanation of your suffering, more updated instructions for the week? That hunger is understandable. The danger is not only that we discard what God has spoken, but that we fail to plumb what he has already said.",
+"Our Statement of Faith will not flatter that hunger. Last week we heard what Scripture is. This week we hear what it is like: inerrant, sufficient, clear, and final. I will read \"The Attributes of Scripture\" in full, and the sentences from \"The Origin of Scripture\" where inerrancy, unity, preservation, and the closed canon live. Then we will walk the editors' notes, and the Scriptures under them.",
+"Hear these sentences from \"The Origin of Scripture.\"",
+"\"With the fullness of revelation given in Christ and his completed redemptive work, no new normative revelation will or need be given until Christ returns. In its original manuscripts, the whole of Scripture (and all its parts) is inerrant, without error in all it affirms. Because there is one divine author behind all of Scripture, we are able to arrive confidently at a harmonious, doctrinally unified understanding of the whole. Furthermore, God in his loving providence has determined to preserve his Word as pure and trustworthy throughout history, just as he guided the early church in discerning and identifying the canon of Scripture he inspired.\"",
+"And here is \"The Attributes of Scripture,\" in full.",
+"\"Believers live by every word that comes from the mouth of God. The Word of God is therefore necessary and wholly sufficient for knowing the Father's love in Christ, experiencing his glorious plan of redemption, and being instructed in the way of fruitful and godly living. The Word of God is clear, and everything we need in order to know, love, and fellowship with God can be plainly understood through ordinary means, without appeal to any human authority. Although not all Scripture is equally plain, when its intended meaning is misunderstood, the fault lies not in the clarity of God's communication but in the recipient. Scripture alone is our supreme and final authority and the rule of faith and life. The Scriptures must not be added to or taken away from, and all creeds, confessions, teachings, and prophecies are to be tested by the final authority of God's Word.\"",
+"Inerrant, sufficient, clear, and final.",
+"If God has spoken, then the truthfulness of this book is the truthfulness of God. The editors say we use \"standard language linking inspiration to the autographs,\" the original manuscripts, \"given the Bible's own teaching about inspiration.\" Inerrancy is about the whole of Scripture, and all its parts, and all it affirms. That does not mean every later copyist was kept from every slip of the pen. It does mean that what God breathed out is without error, and that he has preserved his Word as pure and trustworthy.",
+"Hear the verses the editors place under that claim. First, Numbers 23, verse 19.",
+"\"God is not man, that he should lie, or a son of man, that he should change his mind. Has he said, and will he not do it? Or has he spoken, and will he not fulfill it?\"",
+"And Titus 1, verse 2.",
+"\"In hope of eternal life, which God, who never lies, promised before the ages began.\"",
+"Jesus treated even a single word in the Psalms as something he could hang an argument on. Listen to John 10, verses 34 through 36.",
+"\"Jesus answered them, 'Is it not written in your Law, \"I said, you are gods\"? If he called them gods to whom the word of God came, and Scripture cannot be broken, do you say of him whom the Father consecrated and sent into the world, \"You are blaspheming,\" because I said, \"I am the Son of God\"?'\"",
+"Scripture cannot be broken. The psalmist and the wise man say the same thing. Hear Psalm 119, verse 160.",
+"\"The sum of your word is truth, and every one of your righteous rules endures forever.\"",
+"And Proverbs 30, verses 5 and 6.",
+"\"Every word of God proves true; he is a shield to those who take refuge in him. Do not add to his words, lest he rebuke you and you be found a liar.\"",
+"Apparent tensions in the Bible are real work for a preacher. They are not cracks in God. There is one divine author behind the whole, so we read the difficult text in light of all of Scripture.",
+"That leads us to sufficiency. If this word is true, is it enough? The attributes paragraph begins, \"Believers live by every word that comes from the mouth of God.\" That is Matthew 4, verse 4.",
+"\"But he answered, 'It is written, \"Man shall not live by bread alone, but by every word that comes from the mouth of God.\"'\"",
+"The statement then says the Word is \"necessary and wholly sufficient for knowing the Father's love in Christ, experiencing his glorious plan of redemption, and being instructed in the way of fruitful and godly living.\" The editors' note here is one of the most important in the document. These attributes \"are not merely boilerplate but are critical theologically and pastorally.\" Theologically, \"God's words partake of his attributes\" and \"share in his perfections.\" Pastorally, necessity and sufficiency have a \"fundamentally redemptive\" scope, and that scope extends to \"the way of fruitful and godly living.\" That \"conveys Scripture's sufficiency to address all issues related to human life and wholeness,\" and it rules out narrowing the Bible's authority to \"only matters of religion or spirituality,\" as sometimes happens when psychology or other fields are treated as necessary and authoritative if we are going to understand human struggles.",
+"Paul told Timothy why the book is enough. Last week we heard 2 Timothy 3, verses 16 and 17: all Scripture is breathed out by God, and the man of God is \"complete, equipped for every good work.\" Peter says it another way. Listen to 2 Peter 1, verses 3 and 4.",
+"\"His divine power has granted to us all things that pertain to life and godliness, through the knowledge of him who called us to his own glory and excellence, by which he has granted to us his precious and very great promises, so that through them you may become partakers of the divine nature, having escaped from the corruption that is in the world because of sinful desire.\"",
+"The Bible does not tell us everything. It does tell us everything we need in order to know, love, and honor God. We need to go deeper into the revelation we already have.",
+"Why is the book enough, and why is the canon closed? Because of \"the fullness of revelation given in Christ and his completed redemptive work.\" Last week we heard Hebrews 1, verses 1 and 2: in these last days God has spoken to us by his Son. Jesus did not say everything that needed to be said before he ascended. He said, in John 16, verse 12,",
+"\"I still have many things to say to you, but you cannot bear them now.\"",
+"After he completed the work of redemption, the Spirit inspired the New Testament authors to write what the church needed to explain and apply that work. Our confidence in the sixty-six books rests in the providence of God, not in the decisions of men. As Herman Bavinck put it, \"it is the Spirit of the Lord who guided the authors in writing them and the church in acknowledging them.\" John Calvin said the books which the Lord judged necessary for his church \"have been selected by his providence for everlasting remembrance.\"",
+"And yet sufficiency is the attribute we forget first. The brother writing on this paragraph says the most significant challenge is not outside the church but within our hearts. It is the reach for more than what God has said, or the impulse to wait for an experiential sense of the truth before we obey a clear command. To lay hold of sufficiency is to recognize that God has already provided what we need to know him, delight in him, and live for him.",
+"Then clarity. What is clear, the editors say, is \"everything we need to know, love, and fellowship with God, and not necessarily everything in God's Word.\" \"Without appeal to any human authority\" means you do not need a special office, or a magisterium, to unlock the Bible. Listen to Deuteronomy 30, verses 11 through 14.",
+"\"For this commandment that I command you today is not too hard for you, neither is it far off. It is not in heaven, that you should say, 'Who will ascend to heaven for us and bring it to us, that we may hear it and do it?' Neither is it beyond the sea, that you should say, 'Who will go over the sea for us and bring it to us, that we may hear it and do it?' But the word is very near you. It is in your mouth and in your heart, so that you can do it.\"",
+"Psalm 119, verse 130, says it shorter.",
+"\"The unfolding of your words gives light; it imparts understanding to the simple.\"",
+"Clarity is not the same as ease. \"Although not all Scripture is equally plain, when its intended meaning is misunderstood, the fault lies not in the clarity of God's communication but in the recipient.\" The editors point us to 2 Peter 3, verse 16, where Peter, speaking of Paul's letters, says,",
+"\"There are some things in them that are hard to understand, which the ignorant and unstable twist to their own destruction, as they do the other Scriptures.\"",
+"Some things are hard. We are the fog, not the book. So we use ordinary means: we read, compare Scripture with Scripture, and listen to brothers who came before us. You do need to become a worker who rightly handles the word of truth.",
+"Finally, authority and completeness. \"Scripture alone is our supreme and final authority and the rule of faith and life.\" The Scriptures must not be added to or taken away from. Listen to Revelation 22, verses 18 and 19.",
+"\"I warn everyone who hears the words of the prophecy of this book: if anyone adds to them, God will add to him the plagues described in this book, and if anyone takes away from the words of the book of this prophecy, God will take away his share in the tree of life and in the holy city, which are described in this book.\"",
+"The editors point to the old confession: unto which nothing at any time is to be added, whether by new revelations of the Spirit, or traditions of men. Creeds and confessions can serve us, including this Statement of Faith. They do not sit beside the Bible. They are tested by it.",
+"Why does this matter for a man who works Monday and shepherds Sunday? Because you will be tempted, in a thin week, to wait for a feeling, or to hope God will say something new, rather than open the book you already have. Inerrancy means you can lean your weight on what you find there. Sufficiency means that book is enough. Clarity means a bye-vocational man, at a kitchen table after a long shift, can still understand what he needs in order to obey, and to teach. Final authority means you open what he has already said, and you stand there.",
+"Here is the exam-style question for this week. Can Scripture ever contradict itself?",
+"Walk it in five moves. First, no, because Scripture is God's word, and God does not lie. Hang that on Numbers 23, verse 19, and on the God \"who never lies\" in Titus 1, verse 2. Second, our Statement of Faith calls the whole of Scripture, and all its parts, inerrant, without error in all it affirms, in the original manuscripts, and preserved for us. Jesus said Scripture cannot be broken. Third, there is one divine author, so we may arrive at a harmonious, doctrinally unified understanding. Fourth, difficult texts are real. Not all Scripture is equally plain. We interpret Scripture with Scripture, and we do not turn a hard passage into a charge against God. Fifth, we do not make a Bible inside the Bible, and we do not add to it. We receive the sixty-six books and test every other teaching by them.",
+"Work that answer until it is yours, with those paragraphs in your mouth, not only the outline.",
+"Take a few minutes before your next thing and talk to the Lord yourself. Thank him that his word is true, that it is enough, and that it is near enough to hear and do. The Lord has spoken, and his Word is sufficient."
+]
+},
+{
+"id": "w03",
+"week": 8,
+"title": "Canon and God's Speech Today",
+"minutes": 14,
+"paragraphs": [
+"Someone in your church says, \"The canon is closed, so God does not speak anymore.\" Another brother says, \"God told me,\" and he means a word that sits beside the Bible, or even over it. Those are two ditches, and a shepherd has to walk the road between them.",
+"This week we stay in the Scriptures, but we press the question the exam will press: what does it mean that the canon is closed, and how does that relate to prophecy, and to God's speech today? Our Statement of Faith already answered this in \"The Origin of Scripture.\" We heard that paragraph in week 1. I want you to hear it again, in full, because this is the paragraph you will be asked to explain.",
+"\"All of Scripture is breathed out by God, being accurately delivered through various human authors by the inspiration and sovereign agency of the Holy Spirit. We therefore receive the sixty-six books of the Old and New Testaments as the perfect, infallible, and authoritative Word of God. With the fullness of revelation given in Christ and his completed redemptive work, no new normative revelation will or need be given until Christ returns. In its original manuscripts, the whole of Scripture (and all its parts) is inerrant, without error in all it affirms. Because there is one divine author behind all of Scripture, we are able to arrive confidently at a harmonious, doctrinally unified understanding of the whole. Furthermore, God in his loving providence has determined to preserve his Word as pure and trustworthy throughout history, just as he guided the early church in discerning and identifying the canon of Scripture he inspired.\"",
+"Hold that middle sentence. \"With the fullness of revelation given in Christ and his completed redemptive work, no new normative revelation will or need be given until Christ returns.\" Normative means binding for the whole church, the kind of speech that belongs in the Bible and rules the people of God. The list is not open. We receive sixty-six books, no more, no less.",
+"The editors built that sentence on purpose. Scripture is redemptive revelation, and \"the canon closed with the completion of the apostolic witness to Christ's redemptive work.\" The church did not create the list. \"The church does not create the canon, but we recognize and receive God's revelation.\" God, in his loving providence, preserved his Word and led his people to identify the books he had inspired.",
+"That is why we keep coming back to Hebrews 1, verses 1 and 2. Hear them again.",
+"\"Long ago, at many times and in many ways, God spoke to our fathers by the prophets, but in these last days he has spoken to us by his Son, whom he appointed the heir of all things, through whom also he created the world.\"",
+"God has spoken his last and best word in his Son, and in the apostolic witness to his finished work. Last week we also heard Revelation 22, verses 18 and 19: the words of this book must not be added to or taken away from. The attributes paragraph said the same thing, and then applied it to every other kind of speech: \"The Scriptures must not be added to or taken away from, and all creeds, confessions, teachings, and prophecies are to be tested by the final authority of God's Word.\"",
+"So the canon is closed. Does that mean God is silent? No. It means no new Bible is coming. It does not mean the Spirit has retired, or that he no longer gives gifts, or that he no longer illumines the Word he already gave. To hear how our Statement of Faith holds those together, I want you to hear a later section, \"The Gifts of the Spirit,\" in full. Listen for the phrase \"normative revelation,\" and for the phrase \"final revelation of God.\"",
+"\"Christ loves the church, his body, and provides for its health and growth through the Holy Spirit. In addition to giving new life, the Spirit sovereignly bestows gifts on every believer. Spiritual gifts are those abilities and expressions of God's power given by his grace for the glory of Christ and the building up of the church. The variety of these gifts, some permanent and some occasional, some more natural and some more remarkable, reflects the diversity of the members of Christ's body and demonstrates our need for one another. The gifts are not to be exercised with apprehension, pride, or disorder, but with faith, love, and order, and always in submission to the authority of Scripture as the final revelation of God. With the exception of those among the apostles who were commissioned as eyewitnesses of Christ and made recipients of normative revelation, the full range of spiritual gifts remain at work in the church and are given for the good of the church and its witness to the world. We are therefore to earnestly desire and practice them until Christ returns.\"",
+"The editors' long note on this paragraph is as important as the paragraph itself. The gifts are placed first as Christ's care for his church, so that we stay Christ-centered and grateful, not fascinated with phenomena. They are given \"for the glory of Christ and the building up of the church.\" They vary, and that variety is meant to make us need one another. They are to be practiced with faith, love, and order, because churches must \"vigilantly guard against the abuse and misuse of the gifts.\"",
+"Then comes the line that answers both ditches. The statement \"affirms the continuity of spiritual gifts, thereby excluding the view\" that \"some classes of the Spirit's manifestations have ceased and are no longer needed by the church in the present age.\" The one exception is \"those among the apostles who were commissioned as eyewitnesses of Christ and made recipients of normative revelation.\" That technical sense of apostle, the eyewitness who was given binding revelation for the church, is closed. Hear how Acts describes that office. This is Acts 1, verses 21 and 22, where Peter is speaking of the man who would take Judas's place.",
+"\"So one of the men who have accompanied us during all the time that the Lord Jesus went in and out among us, beginning from the baptism of John until the day when he was taken up from us, one of these men must become with us a witness to his resurrection.\"",
+"That kind of apostleship, the eyewitness of the risen Christ who was made a recipient of normative revelation, does not continue. The New Testament is not still being written. When Jesus promised the apostles, in John 16, verse 13, that the Spirit would guide them into all the truth, he was talking to them, about the witness that would become our New Testament, not handing every later generation a new set of articles of faith.",
+"\"When the Spirit of truth comes, he will guide you into all the truth, for he will not speak on his own authority, but whatever he hears he will speak, and he will declare to you the things that are to come.\"",
+"That promise is how we got the books we have. It is not a promise that the canon will keep growing.",
+"But the statement does not stop at the exception. \"The full range of spiritual gifts remain at work in the church.\" And we are \"to earnestly desire and practice them until Christ returns.\" The editors are plain about why that last sentence is there. It is not enough to admit that gifts might still happen, and then live as if they do not. The biblical mandate is not merely to allow them, but to earnestly desire them, always under Scripture.",
+"Hear Paul on both the desire and the test. First, 1 Corinthians 12, verse 7.",
+"\"To each is given the manifestation of the Spirit for the common good.\"",
+"Then 1 Corinthians 14, verse 1.",
+"\"Pursue love, and earnestly desire the spiritual gifts, especially that you may prophesy.\"",
+"Desire is not optional in that sentence. But desire is never untested. Listen to 1 Thessalonians 5, verses 19 through 21.",
+"\"Do not quench the Spirit. Do not despise prophecies, but test everything; hold fast what is good.\"",
+"And to 1 Corinthians 14, verse 29.",
+"\"Let two or three prophets speak, and let the others weigh what is said.\"",
+"How do you weigh it? By the final revelation of God, the book that is already in your hands. Paul would not even let a prophet put himself over the apostolic word. Listen to 1 Corinthians 14, verse 37.",
+"\"If anyone thinks that he is a prophet, or spiritual, he should acknowledge that the things I am writing to you are a command of the Lord.\"",
+"The prophet is under the written word, not over it. That is what a closed canon means for prophecy today. God may still give gifts, including speech that serves, warns, encourages, and builds up the church. None of that speech is a new article of faith. None of it binds the conscience the way Scripture does. If it agrees with the Bible, you hold fast what is good. If it does not, you let it go, no matter how sincere the brother is, and no matter how strong the impression felt.",
+"A brother writing on the sufficiency of Scripture asked, \"What more can he say than to you he hath said?\" The danger, he said, is not only that we discard what God has spoken, but that we fail to plumb the depths of what he has already said. That still stands. The closed canon is a gift. You do not have to wait for a new word from heaven in order to know the Father's will. You open the book you have. And you do not treat the Spirit's present work as a rival to that book. He is the same Spirit who inspired it. He loves to illumine it, and to give gifts that serve it.",
+"Why does this matter for a man who clocks in on Monday and shepherds people on Sunday? Because both ditches will open at a kitchen table, or in a hallway after the meeting. Someone will be afraid of any gift, and will quench what he should test. Someone else will be sure God has spoken, and will be slow to bring that word under the Scriptures. You do not need a bigger personality to handle either moment. You need a closed canon in your bones, and a real willingness to test everything by the book. A bye-vocational man can do that. The authority is already on the page.",
+"Here is the exam-style question for this week. Practice it out loud. What does it mean that the canon is closed, and how does that relate to prophecy?",
+"Walk it in five moves. First, we receive the sixty-six books as the perfect, infallible, and authoritative Word of God. The church did not create that list. We recognize and receive what God inspired and preserved. Second, because of the fullness of revelation given in Christ and his completed redemptive work, no new normative revelation will or need be given until Christ returns. Hang that on Hebrews 1, verses 1 and 2: in these last days God has spoken to us by his Son. Third, closed does not mean the Spirit is silent. The gifts of the Spirit remain at work in the church, and we are to earnestly desire and practice them until Christ returns, always in submission to Scripture as the final revelation of God. Fourth, the exception is the apostles who were eyewitnesses of Christ and recipients of normative revelation. That office, and that kind of binding revelation, is finished. Fifth, therefore prophecy today is to be desired, not despised, and always tested. \"Test everything; hold fast what is good.\" No gift, no impression, and no \"God told me\" sits beside the Bible, or over it.",
+"Work that answer until it is yours, with those paragraphs in your mouth, not only the outline.",
+"Take a few minutes before your next thing and talk to the Lord yourself. Ask him to make you a man who loves the book he has already given, and who tests everything by it."
+]
+},
+{
+"id": "w04",
+"week": 9,
+"title": "Teaching from Scripture",
+"minutes": 15,
+"paragraphs": [
+"This is Christmas week, and the grace of God has appeared. That is not only a line for a carol. It is how the Word trains a man. Listen to Titus 2, verses 11 through 14.",
+"\"For the grace of God has appeared, bringing salvation for all people, training us to renounce ungodliness and worldly passions, and to live self-controlled, upright, and godly lives in the present age, waiting for our blessed hope, the appearing of the glory of our great God and Savior Jesus Christ, who gave himself for us to redeem us from all lawlessness and to purify for himself a people for his own possession who are zealous for good works.\"",
+"Grace has appeared, and grace trains. A brother, writing on this very point in our Statement of Faith, says the path to maturity runs through obedience as we apply the Scriptures in our hearts and lives. The exam question this week is not, \"Can you quote a lot of Bible?\" It is, \"Why must pastors rightly handle the Word?\" Knowing is not the same as handling, and hearing is not the same as doing.",
+"We start where the Statement of Faith tells us how the Bible is to be received and interpreted. This is \"The Reception of Scripture,\" in full. We heard it in week 1. Hear it again, and listen this time for preaching, for meaning that is fixed, and for what the Word does in us.",
+"\"We come to know that the Bible is God's Word through Scripture's own self-attesting authority and by the work of the Holy Spirit bearing witness through the Word in our hearts. As the Scriptures are preached and read, the Spirit delights to illuminate our minds so that we understand, cherish, and obey his Word. God's intended meaning is revealed through the intentions of the inspired human authors, rendering the truth of God's Word a fixed, historical reality. Therefore, the Bible is to be prayerfully interpreted according to its context and original intent, with due regard to the progressive nature of revelation and the collective interpretation of believers through the ages. Ultimately, Scripture interprets Scripture, and the meaning of each text must be understood in light of the whole. As we devote ourselves to God's Word, we commune with God himself and are fortified in faith, sanctified from sin, strengthened in weakness, and sustained in suffering by his unchanging revelation in Scripture.\"",
+"The editors placed that paragraph \"squarely in the Reformed tradition.\" \"As the Scriptures are preached and read\" is there on purpose. The Spirit's illuminating work happens through Scripture, not around it, and not through a private impression that skips the text. Meaning is not a matter of our mood. \"It is the very words of Scripture that are God-breathed, and we have access to God's Word only through the words of the Bible's human authors. Meaning and truth are therefore fixed,\" even when interpreting them takes work. We also give due regard to the brothers who came before us, so that we do not treat the Bible as a private playground. Scripture interprets Scripture.",
+"That is what it means to handle the Word rightly. You do not invent a meaning. You labor to say what God has said, in context, in light of the whole, and then you bring it to bear on real lives. Paul told Timothy to treat that work like a craftsman's work. Listen to 2 Timothy 2, verse 15.",
+"\"Do your best to present yourself to God as one approved, a worker who has no need to be ashamed, rightly handling the word of truth.\"",
+"A worker. Not a performer. Not a man who uses a verse to decorate a point he already had. A worker who handles the word of truth rightly, and who can look God in the face without shame. Paul also told him what that work looks like when the church gathers. Listen to 1 Timothy 4, verse 13.",
+"\"Until I come, devote yourself to the public reading of Scripture, to exhortation, to teaching.\"",
+"And to 2 Timothy 4, verses 1 and 2.",
+"\"I charge you in the presence of God and of Christ Jesus, who is to judge the living and the dead, and by his appearing and his kingdom: preach the word; be ready in season and out of season; reprove, rebuke, and exhort, with complete patience and teaching.\"",
+"In season and out of season. On a full week, and on a thin one. In the presence of God and of Christ Jesus. This is not optional equipment for an elder. Our Statement of Faith says the same thing when it describes a true church. Hear this paragraph from \"The Local Church.\"",
+"\"As an expression of Christ's universal church, the local church is the focal point of God's plan to mature his people and save sinners. Therefore, all Christians are to join themselves as committed members to a specific local church. A true church is marked by the faithful preaching of the Word, the right administration of the sacraments, and the proper exercise of church discipline. Even true churches are imperfect: they often contain a mixture of unbelievers hidden among the true flock and are vulnerable to theological error and moral failure. Yet Christ is unwavering in his commitment to build his church and will surely bring it to maturity.\"",
+"A true church is marked, first, by the faithful preaching of the Word. The editors note that this is the old Reformation mark, preaching, the sacraments, and discipline, all biblically defined. Then the statement says what an elder is for: \"Elders occupy the sole office of governance and are called to teach, oversee, care for, and protect the flock entrusted to them by the Lord.\" You are not asked, first, to be impressive. You are asked to be faithful with the book.",
+"And the aim of that work is not information for its own sake. The aim is people who are changed. Here is \"Growing in Christ,\" in full.",
+"\"All believers, by virtue of their union with Christ, are progressively transformed into his image. Although the ruling power of sin in our lives has been broken, remnants of corruption remain in our hearts that we will fight throughout our lives. This lifelong process of growth takes place as the Spirit empowers us to abide in Christ and strive for holiness in every area of life. Resting in Christ's finished work never renders our effort unnecessary but rather enables the joyful pursuit of loving and pleasing God. Compelled by grace, believers grow in the knowledge of God, obey Christ's commands, walk by the Spirit, mortify sin, and pursue God's priorities and purposes. Although such actions are not the ground of our salvation, they demonstrate the authenticity of our salvation and are a means by which God keeps us faithful to the end. Among the many public and private means of grace, the Word of God, prayer, and fellowship are primary instruments of our sanctification, fostering communion with God and training us together to glorify him, love others, and testify to Christ in the world.\"",
+"The editors say this paragraph confronts a false antithesis between faith and obedience. \"Genuine faith in Jesus always overflows in glad obedience of his commands.\" Good works are not the ground of our salvation. They never merit the gift of saving grace. But they are necessary in the sense that the new life Christ gives actually obeys. And among the means of that growth, the Word of God stands first, with prayer and fellowship.",
+"That is why a brother writing on this paragraph can say, \"Scripture alone is our supreme and final authority and the rule of faith and life.\" That calls us to hear the Word and apply the Word. The necessity and priority of application are in the sentence we just heard: \"Compelled by grace, believers grow in the knowledge of God, obey Christ's commands, walk by the Spirit, mortify sin, and pursue God's priorities and purposes.\" He walks those phrases one by one, and he starts where Christmas starts, with grace. Grace is not a thing, or an impersonal force. Titus 2 shows us a person: Jesus has appeared, saved us, and trains us to hate sin and live godly lives. John Stott put it this way: \"Grace is love that cares and stoops and rescues.\" Compelled by that grace, we obey. Jesus said it simply, in John 14, verse 15.",
+"\"If you love me, you will keep my commandments.\"",
+"So rightly handling the Word means you do not stop at explaining a passage. You bring it all the way to obedience, without turning the sermon into a scold, and without leaving the text behind. James will not let us stop at hearing. Listen to James 1, verses 22 through 25.",
+"\"But be doers of the word, and not hearers only, deceiving yourselves. For if anyone is a hearer of the word and not a doer, he is like a man who looks intently at his natural face in a mirror. For he looks at himself and goes away and at once forgets what he was like. But the one who looks into the perfect law, the law of liberty, and perseveres, being no hearer who forgets but a doer who acts, he will be blessed in his doing.\"",
+"And the people who hear you preach are not supposed to take your word for it. They are supposed to do what the Bereans did. Listen to Acts 17, verse 11.",
+"\"Now these Jews were more noble than those in Thessalonica; they received the word with all eagerness, examining the Scriptures daily to see if these things were so.\"",
+"You want a church like that. Eager to receive, and careful to examine. That is not a threat to a faithful preacher. That is the fruit of rightly handling the Word. You are training them to go back to the same book you just opened.",
+"This is also why the risen Lord defined the church's mission the way he did. Listen to Matthew 28, verses 18 through 20.",
+"\"And Jesus came and said to them, 'All authority in heaven and on earth has been given to me. Go therefore and make disciples of all nations, baptizing them in the name of the Father and of the Son and of the Holy Spirit, teaching them to observe all that I have commanded you. And behold, I am with you always, to the end of the age.'\"",
+"Teaching them to observe. Not merely teaching them to know. The authority behind that charge is his, and the promise that goes with it is his nearness, even to a man who is walking into Christmas week with two jobs and a thin slice of time to prepare.",
+"Why does this matter for a man who works Monday and shepherds Sunday? Because you will be tempted to borrow a point, or to skim a passage, or to say something true that is not actually in the text in front of you. Rightly handling the Word is slow work. It can be done at a kitchen table. It cannot be done on autopilot. A bye-vocational man is not excused from 2 Timothy 2, verse 15. He is the very man it was written to help: a worker, doing his best, unashamed, because he has actually handled what God said. And when you do that, you are not only informing people. You are putting the primary instrument of their sanctification into their hands, the same grace that has appeared and now trains us to wait for his appearing.",
+"Here is the exam-style question for this week. Why must pastors rightly handle the Word?",
+"Walk it in five moves. First, because Scripture is God's Word, and meaning is fixed in the words he breathed out through human authors. We interpret it according to context and original intent, and Scripture interprets Scripture. Second, because a true church is marked by the faithful preaching of the Word, and elders are called to teach, oversee, care for, and protect the flock. Third, because Paul commands it. \"Do your best to present yourself to God as one approved, a worker who has no need to be ashamed, rightly handling the word of truth.\" \"Preach the word, in season and out of season.\" Fourth, because the Spirit uses the Word, with prayer and fellowship, as a primary means of sanctification. Hearing without doing is self-deception. Compelled by grace, we obey. Fifth, because the risen Christ sends us to make disciples, \"teaching them to observe all that I have commanded you.\" We do not handle the Word rightly in order to look able. We handle it rightly so that God's people can hear him, trust him, and walk in what he has said.",
+"Work that answer until it is yours, with those paragraphs in your mouth, not only the outline.",
+"Take a few minutes before your next thing and talk to the Lord yourself. Thank him that the grace that has appeared is still training you, and ask him to make you a worker who rightly handles his word."
+]
+},
+{
+"id": "w05",
+"week": 10,
+"title": "Incommunicable Attributes",
+"minutes": 11,
+"paragraphs": [
+"This week we turn a page in our Statement of Faith, from the book God has given us to the God who gave it. That is not a new subject. It is the reason Scripture matters. If you are listening in the week after Christmas, at the turn of the year, this is a good time to say it: the year changes. God does not.",
+"A brother, writing on this very paragraph, remembers seasons when he woke wishing the day were already over. What carried him was not a new technique. It was the doctrine of God. He quotes Spurgeon, who once told his congregation, \"Would you lose your sorrow? Would you drown your cares? Then go, plunge yourself in the Godhead's deepest sea.\" That is what this unit is for. Not speculation. Strength.",
+"Here is \"The Nature of God,\" in full. I want you to hear the whole paragraph this week and next. This week we will walk the attributes that belong to God alone. Next week we will walk the perfections he shares with us in a creaturely way, and the truth that he is not divided into parts.",
+"\"There is only one true and living God, who is infinite in being, power, and perfections. God is eternal, independent, and self-sufficient, having life in himself with no need for anyone or anything. He is spirit, transcendent and invisible, with no limitations or imperfections, immutable, and everywhere present with the fullness of his being. His knowledge is exhaustive, including all things actual and possible, so that nothing, past, present, or future, is hidden from his sight. God is not divided into parts, but his whole being includes all of his attributes: he is entirely holy, loving, wise, just, good, merciful, gracious, and truthful. Our God is the infinite fountain of being who created all things, and all things exist by him and for him. He is supremely powerful to perform all his holy and perfect will, ruling over his creation with total dominion, righteousness, wisdom, and love. In his transcendence, God is incomprehensible in his being and actions, yet he reveals himself such that we can know him truly and personally.\"",
+"The paragraph begins where Israel began. Listen to Deuteronomy 6, verse 4.",
+"\"Hear, O Israel: The LORD our God, the LORD is one.\"",
+"There is one true and living God. Not many gods. Not a force with no name. One. And he is infinite in being, power, and perfections. The editors say this paragraph moves from his self-existence, to his transcendence, to his sovereignty, and to his knowability. We will take it in that order.",
+"First, he has life in himself. He does not need us. Listen to Acts 17, verses 24 and 25.",
+"\"The God who made the world and everything in it, being Lord of heaven and earth, does not live in temples made by man, nor is he served by human hands, as though he needed anything, since he himself gives to all mankind life and breath and everything.\"",
+"And to Exodus 3, verse 14, when Moses asked his name.",
+"\"God said to Moses, 'I AM WHO I AM.' And he said, 'Say this to the people of Israel: \"I AM has sent me to you.\"'\"",
+"He is eternal. Hear Psalm 90, verse 2.",
+"\"Before the mountains were brought forth, or ever you had formed the earth and the world, from everlasting to everlasting you are God.\"",
+"He is immutable. He does not shift. Listen to Malachi 3, verse 6.",
+"\"For I the LORD do not change; therefore you, O children of Jacob, are not consumed.\"",
+"And to James 1, verse 17.",
+"\"Every good gift and every perfect gift is from above, coming down from the Father of lights, with whom there is no variation or shadow due to change.\"",
+"That is why a changing year cannot unmake him, and why your worst week cannot exhaust him.",
+"He is spirit, transcendent and invisible, with no limitations or imperfections, and everywhere present with the fullness of his being. You cannot hide from him, and you cannot outrun his help. Listen to Psalm 139, verses 7 through 10.",
+"\"Where shall I go from your Spirit? Or where shall I flee from your presence? If I ascend to heaven, you are there! If I make my bed in Sheol, you are there! If I take the wings of the morning and dwell in the uttermost parts of the sea, even there your hand shall lead me, and your right hand shall hold me.\"",
+"His knowledge is exhaustive, including all things actual and possible, so that nothing, past, present, or future, is hidden from his sight. The editors are plain about why that adjective matters. It rules out the view that God does not know the future choices of human beings, and that his plans are therefore conditional on what we decide. He is not waiting to find out. Listen to Isaiah 46, verses 9 and 10.",
+"\"Remember the former things of old; for I am God, and there is no other; I am God, and there is none like me, declaring the end from the beginning and from ancient times things not yet done, saying, 'My counsel shall stand, and I will accomplish all my purpose.'\"",
+"And to Psalm 139, verses 1 through 4.",
+"\"O LORD, you have searched me and known me! You know when I sit down and when I rise up; you discern my thoughts from afar. You search out my path and my lying down and are acquainted with all my ways. Even before a word is on my tongue, behold, O LORD, you know it altogether.\"",
+"The exam question this week is about transcendence. Transcendent means he is not a larger version of us. He is not confined to the conditions, bounds, and limits of our finite life. Isaiah asked the question that belongs at the turn of a year. Listen to Isaiah 40, verses 25 through 28.",
+"\"To whom then will you compare me, that I should be like him? says the Holy One. Lift up your eyes on high and see: who created these? He who brings out their host by number, calling them all by name; by the greatness of his might and because he is strong in power, not one is missing. Why do you say, O Jacob, and speak, O Israel, 'My way is hidden from the LORD, and my right is disregarded by my God'? Have you not known? Have you not heard? The LORD is the everlasting God, the Creator of the ends of the earth. He does not faint or grow weary; his understanding is unsearchable.\"",
+"And yet the paragraph does not end with distance. \"In his transcendence, God is incomprehensible in his being and actions, yet he reveals himself such that we can know him truly and personally.\" The editors say the fact that we cannot know God exhaustively does not mean we cannot know him truly. Through revelation we can have true and authentic knowledge of God. Hear Psalm 145, verse 3.",
+"\"Great is the LORD, and greatly to be praised, and his greatness is unsearchable.\"",
+"Unsearchable, and still known, because he has spoken.",
+"The same power that made the heavens is not a frightening power, if this God is also good. Listen to Jeremiah 32, verse 17.",
+"\"Ah, Lord GOD! It is you who have made the heavens and the earth by your great power and by your outstretched arm! Nothing is too hard for you.\"",
+"Nothing is too hard for him, and nothing is hidden from him, and he is not far from the man who is tired at the end of a year. The incommunicable attributes are not cold. They are why his promises hold. If he could change, or if he could faint, or if some future choice could rewrite his counsel, then the comfort of this paragraph would collapse. Because he is I AM, you can rest.",
+"Why does this matter for a man who clocks in on Monday and shepherds people on Sunday? Because a bye-vocational week can make God feel small, or far, or late. He is none of those things. He does not need your thirty minutes in the car in order to be God. And those thirty minutes are not wasted if you use them to remember who he is. The God who has life in himself is the God who gives you life and breath and everything. The God who does not change is the God who will not drop you when the year turns.",
+"You might also be asked, in another form, about his independence, or his immutability, or his exhaustive knowledge. Use the same paragraph. Independence is \"having life in himself with no need for anyone or anything.\" Immutability is \"the LORD do not change.\" Exhaustive knowledge is \"nothing, past, present, or future, is hidden from his sight.\" Do not invent a second doctrine of God. Stay inside the words you have already heard.",
+"Here is the exam-style question for this week. Practice it out loud. What do we mean by God's transcendence, and how can we still know him?",
+"Walk it in five moves. First, there is only one true and living God, infinite in being, power, and perfections. Second, he is eternal, independent, and self-sufficient, having life in himself. He does not need anyone or anything. Third, he is spirit, transcendent and invisible, immutable, and everywhere present with the fullness of his being. His knowledge is exhaustive, including all things actual and possible. Fourth, transcendent means he is not confined to our limits, and we cannot know him exhaustively. His greatness is unsearchable. Fifth, he reveals himself, in Scripture and in his Son, such that we can know him truly and personally. We do not know him by climbing up to him. We know him because he has spoken.",
+"Work that answer until it is yours, with that paragraph in your mouth, not only the outline.",
+"Take a few minutes before your next thing and talk to the Lord yourself. Ask him to make you a man who is steadied by who he is, not by how the week feels."
+]
+},
+{
+"id": "w06",
+"week": 11,
+"title": "Communicable Attributes",
+"minutes": 10,
+"paragraphs": [
+"Last week we heard \"The Nature of God\" in full, and we walked the attributes that belong to God alone. This week I want you to hear the same paragraph again, because the statement will not let us treat God as a pile of separate qualities. Then we will walk the perfections he shares with us in a creaturely way: holy, loving, wise, just, good, merciful, gracious, and truthful.",
+"Listen again to \"The Nature of God.\"",
+"\"There is only one true and living God, who is infinite in being, power, and perfections. God is eternal, independent, and self-sufficient, having life in himself with no need for anyone or anything. He is spirit, transcendent and invisible, with no limitations or imperfections, immutable, and everywhere present with the fullness of his being. His knowledge is exhaustive, including all things actual and possible, so that nothing, past, present, or future, is hidden from his sight. God is not divided into parts, but his whole being includes all of his attributes: he is entirely holy, loving, wise, just, good, merciful, gracious, and truthful. Our God is the infinite fountain of being who created all things, and all things exist by him and for him. He is supremely powerful to perform all his holy and perfect will, ruling over his creation with total dominion, righteousness, wisdom, and love. In his transcendence, God is incomprehensible in his being and actions, yet he reveals himself such that we can know him truly and personally.\"",
+"Hold that middle sentence. \"God is not divided into parts, but his whole being includes all of his attributes.\" The editors call this the simplicity of God. It \"precludes contemporary views that pit one attribute of God against another,\" as if you could have his love without his holiness, or his mercy without his justice. He is entirely each of these. You never meet a slice of God.",
+"That is why, when the Lord proclaimed his name to Moses, he did not pick one word. Listen to Exodus 34, verses 6 and 7.",
+"\"The LORD passed before him and proclaimed, 'The LORD, the LORD, a God merciful and gracious, slow to anger, and abounding in steadfast love and faithfulness, keeping steadfast love for thousands, forgiving iniquity and transgression and sin, but who will by no means clear the guilty, visiting the iniquity of the fathers on the children and the children's children, to the third and the fourth generation.'\"",
+"Merciful and gracious, and he will by no means clear the guilty. That is not a contradiction in God. That is God. The same whole being is forgiving and just.",
+"He is entirely holy. Listen to 1 Peter 1, verses 15 and 16.",
+"\"But as he who called you is holy, you also be holy in all your conduct, since it is written, 'You shall be holy, for I am holy.'\"",
+"He is entirely loving. Listen to 1 John 4, verses 8 through 10.",
+"\"Anyone who does not love does not know God, because God is love. In this the love of God was made manifest among us, that God sent his only Son into the world, so that we might live through him. In this is love, not that we have loved God but that he loved us and sent his Son to be the propitiation for our sins.\"",
+"God is love, and love is not a softer God who sets holiness aside. Love sent the Son to be the propitiation for our sins. Holiness and love meet in the cross, because both are who he is.",
+"He is just. Hear Deuteronomy 32, verse 4.",
+"\"The Rock, his work is perfect, for all his ways are justice. A God of faithfulness and without iniquity, just and upright is he.\"",
+"He is merciful and gracious. Hear Psalm 103, verse 8.",
+"\"The LORD is merciful and gracious, slow to anger and abounding in steadfast love.\"",
+"He is wise, and he is good, and he is truthful, and he is powerful to perform all his holy and perfect will. The same God who is the infinite fountain of being is the God who rules with righteousness, wisdom, and love. The editors say \"the infinite fountain of being\" guards us from a remote, sterile picture of God, as if he were a lonely power with no life in himself. He is full. And because he is full, he can give. All things exist by him and for him.",
+"A brother writing on this paragraph says that few things have sustained him more, in downcast weeks, than this doctrine. \"Okay, brother, tell me again who God is.\" That is not a luxury for a man with two jobs. That is how a soul is kept. The communicable attributes are not a second, smaller God for practical life. They are the one God, coming near. You cannot be holy as he is holy if he is only distant power. You cannot love as he loves if his love is only a mood. And you cannot preach a God of mercy who has no justice, or a God of justice who has no mercy. The people you serve need the whole God, because that is the only God there is.",
+"One more word about power, because last week we said he is infinite in power, and this week we must not leave power hanging in the air. Infinite power, if it were not also infinite goodness, would be a terror. The same whole being who can do whatever he wills is the God who wills what is good, and wise, and just. His power serves his character, because his character is not a part he puts on. Jeremiah, overwhelmed at the thought of that power, overflowed with worship: \"Nothing is too hard for you.\" We can say that without fear, because the God for whom nothing is too hard is the God who is entirely good.",
+"The communicable attributes also have a claim on you. They are communicable not because you become infinite, but because, in Christ, you are made to share them in a creaturely way. You shall be holy, for he is holy. You love, because he is love, and he first loved us. You aim at truth, because he is truthful. You pursue wisdom, because he is wise. A man who only studies the attributes that make God unlike us can end up admiring him from a distance. A man who only studies the attributes he wants to copy can end up with a smaller God, cut down to human size. The paragraph will not let you do either. He is the infinite fountain of being, and he is entirely holy and loving, and you can know him truly, because he has revealed himself.",
+"Why does this matter for a man who works Monday and shepherds Sunday? Because you will be tempted, in a hard conversation, to use only one word for him. You will want a God who is only gentle, or only firm, depending on the room. A bye-vocational man does not have time to invent a smaller deity for each meeting. You open the name he proclaimed: merciful and gracious, slow to anger, abounding in steadfast love and faithfulness, and he will by no means clear the guilty. Then you stand there, and you let the whole God do the work.",
+"If you are asked about any one of the other words in the list, wise, just, good, merciful, gracious, truthful, do the same work. Show it from the paragraph. Show it from a text. And then say, \"And this is not a part of God standing alone. His whole being includes all of his attributes.\" That last sentence will keep you from preaching a lopsided God, even when the week only gives you time for one angle.",
+"Here is the exam-style question for this week. Practice it out loud. How can God be entirely holy and entirely loving at the same time?",
+"Walk it in five moves. First, God is not divided into parts. His whole being includes all of his attributes. We do not pit one against another. Second, he is entirely holy, loving, wise, just, good, merciful, gracious, and truthful. Each of those words is true of the whole God. Third, when he names himself, he holds mercy and justice together, as in Exodus 34. Fourth, \"God is love,\" and that love sent the Son to be the propitiation for our sins. Holiness is not canceled there. It is satisfied, and love is not canceled either. Fifth, we can know him truly because he has revealed himself. We do not have to choose a favorite attribute. We receive the one true and living God, and we become, in a creaturely way, what he is: holy, as he is holy, and loving, because he first loved us.",
+"Work that answer until it is yours, with that paragraph in your mouth, not only the outline.",
+"Take a few minutes before your next thing and talk to the Lord yourself. Thank him that he is not a piece of a God, and ask him to make you a man who will not shrink him to one word."
+]
+},
+{
+"id": "w07",
+"week": 12,
+"title": "The Holy Trinity",
+"minutes": 11,
+"paragraphs": [
+"If you have ever tried to explain the Trinity and felt the sentence fall apart in your mouth, you are not the first. The exam this week will ask you to explain it without jargon. Our Statement of Faith has already done the hard work in two short paragraphs. I want you to hear them both, in full, and then we will walk them in plain words.",
+"This is \"The Holy Trinity.\"",
+"\"The one true God eternally exists as three persons, Father, Son, and Holy Spirit, infinitely excellent and all-glorious. Each person is fully God, sharing the same deity, attributes, and essential nature, yet there is but one God. Each person is distinct, yet God is not by this distinction divided into three parts, natures, or gods. The Father has always existed as Father, the unbegotten fountain of all life. The Son has always existed as Son, eternally begotten of the Father, uncreated and without beginning, of one essence with the Father. The Holy Spirit has always existed as Spirit, eternally proceeding from the Father and the Son, and of one essence with them. The Godhead thus exists in a perfect unity, indivisible as to nature and substance, yet inseparably distinguished as persons who enjoy a fullness of fellowship and love.\"",
+"And this is \"The Relations and Actions of the Trinity.\"",
+"\"The persons of the Trinity, being one in nature, are also inseparably united in their external works, such that to deal with one person is to deal with the Trinity as a whole. Yet within this unity there are distinctions in the way the divine persons relate to each other and to creation, although there is no difference in essence or attributes. Within the Godhead, the ordered relations among the persons are eternal yet without any inequality. In the works of creation, providence, and redemption, the persons fulfill roles consistent with their eternal relations: the Father originates, the Son accomplishes, and the Spirit completes. Nevertheless, the three, thus distinct, are neither divided nor mixed, are of one and the same essence, are equal from all eternity, and are worthy to be worshipped as the one God, Father, Son, and Holy Spirit.\"",
+"Start where the first paragraph starts. There is one God. We already heard Deuteronomy 6, verse 4: \"The LORD our God, the LORD is one.\" Hear it again, because this is the guardrail.",
+"\"Hear, O Israel: The LORD our God, the LORD is one.\"",
+"And yet this one God eternally exists as three persons, Father, Son, and Holy Spirit. Each person is fully God. The Son is not a lesser deity. The Spirit is not an energy. Yet there is but one God. Each person is distinct, yet God is not divided into three parts, or three natures, or three gods.",
+"The editors say this paragraph rules out old errors that still show up in new clothes. One error denies that the Son and the Spirit are fully God, as if Christ were less than the Father, or only became Son at a later moment. Another error denies that the persons are really distinct, as if Father, Son, and Spirit were only three masks the one God wears in history. A third error makes them three gods. Our Statement of Faith will not take any of those roads. One God. Three persons. Each fully God. Distinct, not divided.",
+"You can see the distinction and the unity in the baptism of Jesus. Listen to Matthew 3, verses 16 and 17.",
+"\"And when Jesus was baptized, immediately he went up from the water, and behold, the heavens were opened to him, and he saw the Spirit of God descending like a dove and coming to rest on him; and behold, a voice from heaven said, 'This is my beloved Son, with whom I am well pleased.'\"",
+"The Son is in the water. The Spirit comes to rest on him. The Father speaks from heaven. This is not one person playing three parts. And it is not three gods sharing a stage. This is the one God, Father, Son, and Holy Spirit.",
+"The Son has always been the Son, uncreated and without beginning, of one essence with the Father. Listen to John 1, verses 1 through 3.",
+"\"In the beginning was the Word, and the Word was with God, and the Word was God. He was in the beginning with God. All things were made through him, and without him was not any thing made that was made.\"",
+"And Jesus said, in John 10, verse 30,",
+"\"I and the Father are one.\"",
+"The Spirit has always been the Spirit, eternally proceeding from the Father and the Son, and of one essence with them. The persons enjoy a fullness of fellowship and love. The editors linger on that line. God is love in himself, not only when he turns toward us. He did not have to create in order to have someone to love. The Father has always loved the Son, in the fellowship of the Spirit.",
+"Then the second paragraph takes us from who God is in himself to what he does. To deal with one person is to deal with the Trinity as a whole. The Father originates, the Son accomplishes, and the Spirit completes, in creation, providence, and redemption. Those roles are consistent with their eternal relations, and they involve no inequality. The three are equal from all eternity, and worthy to be worshipped as the one God.",
+"The risen Lord put that worship on our lips in the baptismal name. We heard Matthew 28 in week 4. Hear verse 19 again, in this light: we baptize \"in the name of the Father and of the Son and of the Holy Spirit.\" One name. Three persons.",
+"And Paul closes a letter this way, in 2 Corinthians 13, verse 14.",
+"\"The grace of the Lord Jesus Christ and the love of God and the fellowship of the Holy Spirit be with you all.\"",
+"Grace, love, and fellowship, from the Son, the Father, and the Spirit. That is not jargon. That is the God who has come near.",
+"If you have to say it in a kitchen, say it like this. We believe in one God. The Father is God, the Son is God, and the Holy Spirit is God. They are not three gods, and they are not one person wearing three names. The Father sent the Son. The Son accomplished our redemption. The Spirit applies that work to us and lives in us. And when you deal with any one of them, you are dealing with the one true God.",
+"The editors add two more things that will help you if the conversation gets tighter. First, the persons mutually indwell one another. That is an old word, and you do not have to use it in an exam if you can say the thing itself: you never get the Father without the Son, or the Son without the Spirit. To deal with one is to deal with the three. Second, the ordered relations are eternal, and they involve no inequality of being. The Son is not less God than the Father. Difference in role is not difference in worth. The statement, the editors say, is written so that it can be confessed by brothers who describe those relations in slightly different words, so long as we all account for both the equality of the persons and the eternally ordered relations between them.",
+"If someone says, \"That still sounds like jargon,\" come back to the ordinary means of the church. You already live this doctrine. You pray to the Father, in the name of the Son, by the help of the Spirit. You baptize into one name. You ask the Spirit to make Christ known. You do not have to wait until you can define every term before you can worship the one God, Father, Son, and Holy Spirit.",
+"Why does this matter for a man who clocks in on Monday and shepherds Sunday? Because you will pray, and baptize, and bless, and you will be asked, by a child or a new believer, \"How can God be three and one?\" You do not need a new vocabulary for that moment. You need these two paragraphs in your bones. A bye-vocational man can learn them, and say them, and then get back to the text.",
+"The old creeds can help you, if you use them as servants of this paragraph and not as a second Bible. The church has long confessed one God, and one Lord Jesus Christ, and the Holy Spirit, the Lord and giver of life. That is the same confession, in older clothes. You are not required to recite a creed from memory in this unit, but you should know that our Statement of Faith stands in that line: one God, three persons, no division, no inequality, no third God.",
+"Here is the exam-style question for this week. Explain the Trinity without jargon.",
+"Walk it in five moves. First, there is one true God. The LORD our God, the LORD is one. Second, this one God eternally exists as three persons, Father, Son, and Holy Spirit. Each person is fully God, sharing the same deity, attributes, and essential nature. Third, the persons are distinct, but God is not divided into three parts, natures, or gods. The Father has always been Father, the Son has always been Son, the Spirit has always been Spirit. Fourth, they are inseparably united in their works. The Father originates, the Son accomplishes, the Spirit completes, with no inequality. Fifth, they are worthy to be worshipped as the one God. We baptize into one name, and we live by the grace of the Son, the love of the Father, and the fellowship of the Spirit.",
+"Work that answer until you can say it to a twelve-year-old, and to an examiner, without changing what you mean.",
+"Take a few minutes before your next thing and talk to the Lord yourself. Thank the Father, and the Son, and the Spirit, that the one God has made himself known, and has not left you to invent him."
+]
+},
+{
+"id": "w08",
+"week": 13,
+"title": "The Triune God Review",
+"minutes": 10,
+"paragraphs": [
+"This week is a review week. The outline calls it a retrieval week, and that is exactly what an oral exam will feel like: no notes, the same paragraphs, said in your own words. We have spent three weeks in \"The Triune God.\" Today I will read all three sections again, in full. Then we will practice the three exam questions out loud, and I will ask you to close the gap between hearing them and being able to say them.",
+"First, \"The Nature of God.\"",
+"\"There is only one true and living God, who is infinite in being, power, and perfections. God is eternal, independent, and self-sufficient, having life in himself with no need for anyone or anything. He is spirit, transcendent and invisible, with no limitations or imperfections, immutable, and everywhere present with the fullness of his being. His knowledge is exhaustive, including all things actual and possible, so that nothing, past, present, or future, is hidden from his sight. God is not divided into parts, but his whole being includes all of his attributes: he is entirely holy, loving, wise, just, good, merciful, gracious, and truthful. Our God is the infinite fountain of being who created all things, and all things exist by him and for him. He is supremely powerful to perform all his holy and perfect will, ruling over his creation with total dominion, righteousness, wisdom, and love. In his transcendence, God is incomprehensible in his being and actions, yet he reveals himself such that we can know him truly and personally.\"",
+"Second, \"The Holy Trinity.\"",
+"\"The one true God eternally exists as three persons, Father, Son, and Holy Spirit, infinitely excellent and all-glorious. Each person is fully God, sharing the same deity, attributes, and essential nature, yet there is but one God. Each person is distinct, yet God is not by this distinction divided into three parts, natures, or gods. The Father has always existed as Father, the unbegotten fountain of all life. The Son has always existed as Son, eternally begotten of the Father, uncreated and without beginning, of one essence with the Father. The Holy Spirit has always existed as Spirit, eternally proceeding from the Father and the Son, and of one essence with them. The Godhead thus exists in a perfect unity, indivisible as to nature and substance, yet inseparably distinguished as persons who enjoy a fullness of fellowship and love.\"",
+"Third, \"The Relations and Actions of the Trinity.\"",
+"\"The persons of the Trinity, being one in nature, are also inseparably united in their external works, such that to deal with one person is to deal with the Trinity as a whole. Yet within this unity there are distinctions in the way the divine persons relate to each other and to creation, although there is no difference in essence or attributes. Within the Godhead, the ordered relations among the persons are eternal yet without any inequality. In the works of creation, providence, and redemption, the persons fulfill roles consistent with their eternal relations: the Father originates, the Son accomplishes, and the Spirit completes. Nevertheless, the three, thus distinct, are neither divided nor mixed, are of one and the same essence, are equal from all eternity, and are worthy to be worshipped as the one God, Father, Son, and Holy Spirit.\"",
+"Now retrieve. I will name the question, give you a breath, and then walk the answer. After this episode, do it without me.",
+"Question one. What do we mean by God's transcendence, and how can we still know him?",
+"He is the one true and living God, infinite in being, power, and perfections. He is eternal, independent, and self-sufficient. He is spirit, transcendent and invisible, immutable, and everywhere present. His knowledge is exhaustive. Transcendent means he is not a larger version of us. We cannot know him exhaustively. His greatness is unsearchable. And yet he reveals himself, such that we can know him truly and personally. We know him because he has spoken, not because we climbed up to him. Hang that on Deuteronomy 6, verse 4, on Psalm 90, verse 2, and on Isaiah 40: he is the everlasting God, and his understanding is unsearchable, and still he makes himself known.",
+"Question two. How can God be entirely holy and entirely loving at the same time?",
+"God is not divided into parts. His whole being includes all of his attributes. He is entirely holy, and entirely loving, and entirely just and merciful. We do not pit one word against another. When he named himself, he held mercy and justice together. \"God is love,\" and that love sent the Son to be the propitiation for our sins. Holiness is not canceled there, and love is not canceled either. We receive the whole God.",
+"Question three. Explain the Trinity without jargon.",
+"There is one God. This one God eternally exists as three persons, Father, Son, and Holy Spirit. Each person is fully God. They are distinct, but God is not divided into three gods. The Father has always been Father, the Son has always been Son, the Spirit has always been Spirit. In their works, the Father originates, the Son accomplishes, the Spirit completes, with no inequality. They are worthy to be worshipped as the one God. We baptize into one name. We live by the grace of the Son, the love of the Father, and the fellowship of the Spirit.",
+"If an examiner pushes, do not invent a new illustration that breaks the paragraph. A triangle, or water, or a man with three jobs, will almost always tip you into one of the errors the editors warned us about. Go back to the words. One God. Three persons. Each fully God. Distinct, not divided. United in their works. Equal, and worthy of worship.",
+"A few verses should be in your mouth without looking them up. Deuteronomy 6, verse 4: \"The LORD our God, the LORD is one.\" John 1, verse 1: \"In the beginning was the Word, and the Word was with God, and the Word was God.\" Matthew 28, verse 19: in the name of the Father and of the Son and of the Holy Spirit. 2 Corinthians 13, verse 14: the grace of the Lord Jesus Christ, and the love of God, and the fellowship of the Holy Spirit. Exodus 34, verses 6 and 7, if they ask how holiness and mercy stand together.",
+"Do this in the car as a set, not as three isolated talks. The first paragraph tells you who God is in his nature. The second tells you that this one God is Father, Son, and Holy Spirit. The third tells you how he acts toward us. If you can only say one of them, you do not yet have the unit. If you can say all three, and then answer the three questions, you are ready to be examined on \"The Triune God,\" and you are ready to move on.",
+"One more check. Does your answer to transcendence leave God unknowable? Then you have forgotten the last sentence of the first paragraph. Does your answer to holiness and love sound as if God were assembled from parts? Then you have forgotten simplicity. Does your answer to the Trinity lean toward three gods, or toward one person in three roles? Then go back and say the second paragraph slowly. Review is not a new lecture. It is a mercy, if you will use it.",
+"Why does this matter for a man who works Monday and shepherds Sunday? Because the exam is not the only time you will have to answer without notes. A child in the hallway, or a man on a job site, will ask you who God is. A bye-vocational week will not give you a quiet study to rebuild the doctrine from scratch. It will give you what you have already hidden in your mouth. That is why we review.",
+"If you have a brother in the car with you, trade questions. One of you asks, \"What is transcendence?\" The other answers in five moves, then you switch. Then holiness and love. Then the Trinity without jargon. Keep it kind, and keep it exact. Brotherhood, in this unit, is helping each other get ready to confess God well.",
+"Here is your work for this week. Say all three answers out loud, in the car, until you can do it without stacking jargon, and without leaving anything essential out. Then open the Statement of Faith and check yourself against the paragraphs, not against a feeling that you were close enough.",
+"Take a few minutes before your next thing and talk to the Lord yourself. Ask him to write these things on your mind, so that when you are asked, you can give him as he has given himself."
+]
+},
+{
+"id": "w09",
+"week": 14,
+"title": "Providence",
+"minutes": 10,
+"paragraphs": [
+"We move now from who God is to what he has planned. Our Statement of Faith calls this heading \"God's Sovereign Purposes.\" The first section is \"God Ordains All Things for His Glory.\" If last week's review left you with a God who is infinite, this week's question is whether that God actually rules the week you are about to have, including the parts you would not have chosen.",
+"Listen to the paragraph in full.",
+"\"From all eternity, God sovereignly ordained all that exists and all that occurs in his creation, in order to display the fullness of his glory. God's plans are efficacious, always coming to pass, and they are universal, encompassing all the affairs of nature, history, and individual lives. These decrees are an exercise of his free, unchangeable, wise, and holy will. Yet God, in his foreordination, is not the author of sin, nor do his decrees negate the will of his creatures, who act with the power of willing choice in accord with their nature. His ordaining and governing all things is compatible with his creatures' moral accountability such that God never condemns a person unjustly. Therefore, all persons are responsible for their actions, which have real and eternal consequences.\"",
+"The editors say this section describes \"an exhaustive sovereignty that allows for no competing authority,\" and no leftover corners of the world where God merely watches. His purpose in all of it is the display of his glory. Listen to Ephesians 1, verse 11.",
+"\"In him we have obtained an inheritance, having been predestined according to the purpose of him who works all things according to the counsel of his will.\"",
+"All things, according to the counsel of his will. Hear Isaiah 46, verses 9 and 10 again, now under this heading.",
+"\"Remember the former things of old; for I am God, and there is no other; I am God, and there is none like me, declaring the end from the beginning and from ancient times things not yet done, saying, 'My counsel shall stand, and I will accomplish all my purpose.'\"",
+"And Psalm 33, verses 10 and 11.",
+"\"The LORD brings the counsel of the nations to nothing; he frustrates the plans of the peoples. The counsel of the LORD stands forever, the plans of his heart to all generations.\"",
+"His plans are efficacious. They always come to pass. They are universal: nature, history, and individual lives. That includes the commute, the factory floor, the hospital waiting room, and the elder meeting. There is no second chair.",
+"But the paragraph will not let you become a fatalist, and it will not let you make God the author of sin. \"Yet God, in his foreordination, is not the author of sin, nor do his decrees negate the will of his creatures, who act with the power of willing choice in accord with their nature.\" The editors say our choices are free in the sense that they are willing choices, in accord with our nature. They are not free in the sense of being independent of God's sovereign rule, or of our own nature. Both things are true: God ordains, and we are accountable. He never condemns a person unjustly. Our actions have real and eternal consequences.",
+"Listen to James 1, verse 13.",
+"\"Let no one say when he is tempted, 'I am being tempted by God,' for God cannot be tempted with evil, and he himself tempts no one.\"",
+"And yet even the worst act in history was not outside his plan. Peter said this at Pentecost, in Acts 2, verse 23.",
+"\"This Jesus, delivered up according to the definite plan and foreknowledge of God, you crucified and killed by the hands of lawless men.\"",
+"God's definite plan, and lawless men, fully responsible. Joseph said the same thing to the brothers who sold him, in Genesis 50, verse 20.",
+"\"As for you, you meant evil against me, but God meant it for good, to bring it about that many people should be kept alive, as they are today.\"",
+"You meant evil. God meant it for good. The editors will not let us resolve that by cutting one of the sentences. This is what is sometimes called compatibility: God's ordaining and our responsibility stand together, because God is God, and we are not machines, and we are not a second god.",
+"So what do you do, as a man, under a sovereignty like this? You work, and you trust. Listen to Philippians 2, verses 12 and 13.",
+"\"Therefore, my beloved, as you have always obeyed, so now, not only as in my presence but much more in my absence, work out your own salvation with fear and trembling, for it is God who works in you, both to will and to work for his good pleasure.\"",
+"You work, because he is working. And you rest, because he works all things according to the counsel of his will. Hear Romans 8, verse 28.",
+"\"And we know that for those who love God all things work together for good, for those who are called according to his purpose.\"",
+"That also changes prayer, and it does not cancel it. If God works all things according to the counsel of his will, prayer is not you trying to wake a sleeping God. Prayer is one of the means he has ordained, like the Word, and like the ordinary work of your hands. You ask, because he is Father. You work, because he is Lord. You rest, because his counsel stands. A man who stops praying because God is sovereign has not understood this paragraph. A man who prays as if everything depended on the volume of his worry has not understood it either.",
+"The editors also say this section rules out views in which God merely foresees but does not foreordain, or in which he does not have exhaustive knowledge of the future. We already heard that last month, when we said his knowledge is exhaustive. Providence is that knowledge and that power, now seen in his actual government of the world. The God who declared the end from the beginning is the God who is not improvising your week.",
+"Why does this matter for a man who clocks in on Monday and shepherds Sunday? Because a bye-vocational life is full of things you did not schedule: a delayed order, a sick child, a hard conversation that lands on your one free evening. Providence does not make those things easy. It means they are not wasted, and they are not a second story God is trying to catch up with. He is not the author of the sin in them. The people in them are still responsible. And he is still able to mean them for good, and to hold you up while you do the next right thing.",
+"If someone asks you whether prayer, or planning, or evangelism still matter under a God like this, take them to the means. The next paragraph, on election, will say it even more clearly: God has foreordained the means as well as the end. Already in this paragraph you can say it. He governs individual lives, and our actions have real consequences, and we work because he works in us. Sovereignty is not an excuse to go quiet. It is a reason to go steady.",
+"Here is the exam-style question for this week. If God ordains all things, is he the author of sin, and are people still responsible?",
+"Walk it in five moves. First, from all eternity God sovereignly ordained all that exists and all that occurs, in order to display the fullness of his glory. His plans always come to pass, and they encompass nature, history, and individual lives. Second, these decrees are an exercise of his free, unchangeable, wise, and holy will. Third, he is not the author of sin. \"God cannot be tempted with evil, and he himself tempts no one.\" Fourth, his decrees do not negate the will of his creatures, who act with willing choice in accord with their nature. We are morally accountable. God never condemns a person unjustly. Fifth, both are true at once, as at the cross: delivered up according to the definite plan of God, and crucified by the hands of lawless men. We work out our salvation with fear and trembling, for it is God who works in us.",
+"Work that answer until it is yours. Do not solve the mystery by dropping either sentence.",
+"Take a few minutes before your next thing and talk to the Lord yourself. Thank him that his counsel stands, and ask him for a willing heart to do the next right thing under his hand."
+]
+},
+{
+"id": "w10",
+"week": 15,
+"title": "Election",
+"minutes": 12,
+"paragraphs": [
+"The exam question this week is simple to state and hard to rush: Does God elect based on foreknowledge? Our Statement of Faith answers it in three short paragraphs, and then tells you what the doctrine is for. A brother, writing on this very section, begins with a personal question, not a fight. Who pursued whom? Did God come looking for you, or does it seem that, in essence, you were pursuing God? He says those are not academic questions. If we misunderstand the cause of our conversion, we become vulnerable to pride, to self-reliance, to ingratitude, and to a thin assurance. If we see the grace that found us, we are positioned to enjoy the gospel's benefits.",
+"He also says, honestly, that we are in way over our heads. Election is a place of mystery. The deep question underneath the others is how to hold divine sovereignty and human responsibility together. Our Statement of Faith does not pretend the mystery is gone. It tells us what God has revealed, and then it tells us what this doctrine should produce in us.",
+"Here is \"God's Grace in Election,\" in full.",
+"\"God in his great love, before the foundation of the world, chose those whom he would save in Christ Jesus. God's election is entirely gracious and not at all conditioned upon foreseen faith, obedience, perseverance, or any merit in those whom God has chosen. His decision to set his saving love on the elect is based entirely on his sovereign will and good pleasure. The number of God's elect is fixed for eternity, and no one who has been chosen by God will be lost. In the mystery of his will, God passes over the non-elect, withholding his mercy and punishing them for their sins as a display of his holy justice and wrath.",
+"As God has appointed the elect to glory, so has he foreordained all the means necessary to carry out his saving purposes. Those whom he has predestined are redeemed by Christ, effectually called to faith by his Spirit, justified, adopted, sanctified, and kept by God's power to the end. God does all of this in order to demonstrate his mercy to the praise of his glorious grace.",
+"Although attended with mystery, the doctrine of election should not produce speculation, introspection, apathy, or pride but rather humility, gratitude, assurance, evangelistic passion, and eternal praise for the undeserved grace of God in Christ.\"",
+"The first sentence is the heart of it. God, in his great love, before the foundation of the world, chose those whom he would save in Christ Jesus. Election is in Christ, and it is love, and it is before we were there to offer him anything. Listen to Ephesians 1, verses 3 through 6.",
+"\"Blessed be the God and Father of our Lord Jesus Christ, who has blessed us in Christ with every spiritual blessing in the heavenly places, even as he chose us in him before the foundation of the world, that we should be holy and blameless before him. In love he predestined us for adoption to himself as sons through Jesus Christ, according to the purpose of his will, to the praise of his glorious grace, with which he has blessed us in the Beloved.\"",
+"In love. In Christ. Before the foundation of the world. According to the purpose of his will. To the praise of his glorious grace. That is the map.",
+"So, does God elect based on foreknowledge, in the sense that he looked ahead, saw who would believe, and then chose them for that reason? The statement says no. \"God's election is entirely gracious and not at all conditioned upon foreseen faith, obedience, perseverance, or any merit in those whom God has chosen.\" The editors say this excludes the view that God's election is based upon his foreknowledge of our choice to believe. It is based solely upon the good pleasure and mercy of God. He chose specific people, not merely a category. Listen to 2 Timothy 1, verse 9.",
+"\"Who saved us and called us to a holy calling, not because of our works but because of his own purpose and grace, which he gave us in Christ Jesus before the ages began.\"",
+"And to Romans 9, verses 11 through 16, where Paul is speaking of Jacob and Esau.",
+"\"Though they were not yet born and had done nothing either good or bad, in order that God's purpose of election might continue, not because of works but because of him who calls, she was told, 'The older will serve the younger.' As it is written, 'Jacob I loved, but Esau I hated.' What shall we say then? Is there injustice on God's part? By no means! For he says to Moses, 'I will have mercy on whom I have mercy, and I will have compassion on whom I have compassion.' So then it depends not on human will or exertion, but on God, who has mercy.\"",
+"Paul raises the objection for you. Is there injustice on God's part? By no means. It depends not on human will or exertion, but on God, who has mercy.",
+"What about Romans 8, verses 29 and 30, where we read that those whom he foreknew he also predestined? Listen to the whole chain.",
+"\"For those whom he foreknew he also predestined to be conformed to the image of his Son, in order that he might be the firstborn among many brothers. And those whom he predestined he also called, and those whom he called he also justified, and those whom he justified he also glorified.\"",
+"Foreknew, here, is not a bare glimpse of future faith. It is God's loving knowledge of a people he then predestines, calls, justifies, and glorifies. The chain does not break. \"The number of God's elect is fixed for eternity, and no one who has been chosen by God will be lost.\" Listen to Jesus, in John 10, verses 27 through 29.",
+"\"My sheep hear my voice, and I know them, and they follow me. I give them eternal life, and they will never perish, and no one will snatch them out of my hand. My Father, who has given them to me, is greater than all, and no one is able to snatch them out of the Father's hand.\"",
+"The statement also speaks, with care, of those God passes over. In the mystery of his will, he withholds his mercy and punishes them for their sins as a display of his holy justice and wrath. The editors note that the statement describes this as a passing by, not as a parallel decree in which God authors their sin. The elect are saved solely by his grace. The non-elect are justly condemned because of their sins. That asymmetry matters. You may not be able to say everything you wish you could say about it. You can say what the paragraph says, and then you can be quiet where Scripture is quiet. Hear Deuteronomy 29, verse 29.",
+"\"The secret things belong to the LORD our God, but the things that are revealed belong to us and to our children forever, that we may do all the words of this law.\"",
+"The second paragraph protects us from a second error: treating election as if faith, or the church, or holiness, were unnecessary, because the end is already fixed. \"As God has appointed the elect to glory, so has he foreordained all the means necessary to carry out his saving purposes.\" Those whom he predestined are redeemed by Christ, effectually called to faith by his Spirit, justified, adopted, sanctified, and kept to the end. No one will be saved apart from faith in Christ. Election does not skip the gospel. It is the reason the gospel actually saves people.",
+"The third paragraph tells you whether you have understood the doctrine. If it produces speculation, introspection, apathy, or pride, you have not yet arrived at what the statement is for. It should produce humility, gratitude, assurance, evangelistic passion, and eternal praise for undeserved grace. Listen to 1 Corinthians 1, verses 26 through 31.",
+"\"For consider your calling, brothers: not many of you were wise according to worldly standards, not many were powerful, not many were of noble birth. But God chose what is foolish in the world to shame the wise; God chose what is weak in the world to shame the strong; God chose what is low and despised in the world, even things that are not, to bring to nothing things that are, so that no human being might boast in the presence of God. And because of him you are in Christ Jesus, who became to us wisdom from God, righteousness and sanctification and redemption, so that, as it is written, 'Let the one who boasts, boast in the Lord.'\"",
+"Why does this matter for a man who works Monday and shepherds Sunday? Because you will sit with a brother who has no confidence, and with a brother who has too much of the wrong kind. Election, rightly held, humbles the proud and lifts the fearful. It will not let you treat a factory floor, or a family table, as a place where God is waiting to see how it goes. And it will not let you stop telling people about Christ, as if the means did not matter. A bye-vocational man can hold this. You do not have to master the secret things. You have to boast in the Lord, keep calling people to faith, and rest that no one will snatch his sheep from his hand.",
+"Here is the exam-style question for this week. Does God elect based on foreknowledge?",
+"Walk it in five moves. First, no, not if you mean that he chose us because he foresaw our faith, obedience, or perseverance. Election is entirely gracious, based on his sovereign will and good pleasure, in Christ, before the foundation of the world. Second, \"foreknew\" in Romans 8 is God's loving knowledge of those he then predestines, calls, justifies, and glorifies. Third, the number of the elect is fixed, and none of them will be lost. Fourth, in the mystery of his will he passes over the non-elect, who are justly punished for their sins. He is not the author of their sin. Fifth, he has also ordained the means: redemption in Christ, effectual calling, faith, justification, adoption, sanctification, and keeping to the end. The doctrine should produce humility, gratitude, assurance, evangelistic passion, and praise, not speculation or pride.",
+"Work that answer until it is yours, and until it makes you worship.",
+"Take a few minutes before your next thing and talk to the Lord yourself. Thank him that he came looking for you, and ask him for a humble heart, and for courage to tell others about the grace that found you."
+]
+}
+]
+}

@@ -1,0 +1,471 @@
+// The men's home base: notes and assignments from the pastor, the brotherhood wall, study marks on the
+// ordination path, and the leader's side (send, see the team, set roles). Everything goes through the
+// service client, scoped to the viewer's church; a man only ever writes rows as himself.
+import { serviceClient, type ServiceClient } from "@two-hats/shared/supabase";
+import { TeamRefusal, type TeamEnv, type TeamMan, type Viewer } from "./team";
+import curriculum from "./content/curriculum.json";
+
+export interface HomeEnv extends TeamEnv {
+  /** The church's call-in line, E.164. Shown as a tap-to-call button. */
+  CALL_LINE_NUMBER?: string;
+}
+
+export const CONTENT = curriculum;
+const LAST_WEEK = 104;
+
+type Db = ServiceClient;
+const fail = (what: string, error: { code?: string } | null) => {
+  if (error) throw new Error(`${what} failed (${error.code ?? "unknown"}).`);
+};
+
+/** The person a viewer acts as. A leader not on the call line still acts as himself. */
+export function actorId(viewer: Viewer): string {
+  if (viewer.kind === "member") return viewer.man.person_id;
+  return viewer.man?.person_id ?? viewer.props.person_id;
+}
+
+const fullName = (m: { first_name: string; last_name: string }) => `${m.first_name} ${m.last_name}`.trim();
+
+/** One brother a day to pray for, in a steady rotation that skips the man himself. */
+export function brotherOfTheDay(men: { person_id: string }[], self: string, now = Date.now()): string | null {
+  const others = men.filter((m) => m.person_id !== self).map((m) => m.person_id).sort();
+  if (!others.length) return null;
+  const day = Math.floor((now - 6 * 3_600_000) / 86_400_000); // Central-ish day boundary
+  return others[day % others.length]!;
+}
+
+/** The first week of the path he hasn't marked done, unless his pastor set where he is. */
+export function currentWeek(done: Set<number>, override: number | null | undefined): number {
+  if (override && override >= 1 && override <= LAST_WEEK) return override;
+  for (let w = 1; w <= LAST_WEEK; w++) if (!done.has(w)) return w;
+  return LAST_WEEK;
+}
+
+interface ProfileRow { person_id: string; role_title: string | null; path_week: number | null; last_seen_at: string | null }
+interface ItemRow { id: string; type: string; title: string; body: string | null; scripture_ref: string | null; media_url: string | null; due_at: string | null; created_at: string; approved_at: string | null; status: string; source_note: string | null }
+interface EventRow { item_id: string; person_id: string; kind: string; body: string | null; at: string }
+interface PostRow { id: string; person_id: string; kind: string; body: string; about_person_id: string | null; pastor_only: boolean; hidden: boolean; created_at: string }
+interface MarkRow { person_id: string; key: string; status: string; body: string | null; shared: boolean; updated_at: string }
+
+async function profiles(db: Db, churchId: string): Promise<Map<string, ProfileRow>> {
+  const { data, error } = await db.from("team_profiles").select("person_id,role_title,path_week,last_seen_at").eq("church_id", churchId).limit(500);
+  fail("Profiles read", error);
+  return new Map(((data ?? []) as ProfileRow[]).map((p) => [p.person_id, p]));
+}
+
+/** Published items aimed at this man: by name, at everyone, or at a team he's on. */
+async function itemsFor(db: Db, churchId: string, personId: string): Promise<ItemRow[]> {
+  const [mine, everyone, teams] = await Promise.all([
+    db.from("item_targets").select("item_id").eq("person_id", personId).limit(500),
+    db.from("item_targets").select("item_id").eq("all_members", true).limit(1000),
+    db.from("team_members").select("team_id").eq("person_id", personId).limit(100),
+  ]);
+  fail("Targets read", mine.error ?? everyone.error ?? teams.error);
+  const ids = new Set<string>([...(mine.data ?? []), ...(everyone.data ?? [])].map((t: { item_id: string }) => t.item_id));
+  const teamIds = ((teams.data ?? []) as { team_id: string }[]).map((t) => t.team_id);
+  if (teamIds.length) {
+    const { data, error } = await db.from("item_targets").select("item_id").in("team_id", teamIds).limit(500);
+    fail("Team targets read", error);
+    for (const t of (data ?? []) as { item_id: string }[]) ids.add(t.item_id);
+  }
+  if (!ids.size) return [];
+  const { data, error } = await db
+    .from("items")
+    .select("id,type,title,body,scripture_ref,media_url,due_at,created_at,approved_at,status,source_note")
+    .eq("church_id", churchId)
+    .eq("status", "published")
+    .in("id", [...ids].slice(0, 300))
+    .order("created_at", { ascending: false })
+    .limit(60);
+  fail("Items read", error);
+  return (data ?? []) as ItemRow[];
+}
+
+async function eventsOf(db: Db, churchId: string, personId: string | null, itemIds: string[]): Promise<EventRow[]> {
+  if (!itemIds.length) return [];
+  let q = db.from("item_events").select("item_id,person_id,kind,body,at").eq("church_id", churchId).in("item_id", itemIds.slice(0, 300));
+  if (personId) q = q.eq("person_id", personId);
+  const { data, error } = await q.order("at", { ascending: true }).limit(2000);
+  fail("Events read", error);
+  return (data ?? []) as EventRow[];
+}
+
+function itemState(events: EventRow[], itemId: string, personId: string) {
+  let done = false;
+  let seen = false;
+  const replies: { body: string; at: string }[] = [];
+  for (const e of events) {
+    if (e.item_id !== itemId || e.person_id !== personId) continue;
+    if (e.kind === "done") done = true;
+    if (e.kind === "undone") done = false;
+    if (e.kind === "seen") seen = true;
+    if (e.kind === "reply" && e.body) replies.push({ body: e.body, at: e.at });
+  }
+  return { done, seen, replies };
+}
+
+async function marksOf(db: Db, churchId: string, personId: string | null): Promise<MarkRow[]> {
+  let q = db.from("study_marks").select("person_id,key,status,body,shared,updated_at").eq("church_id", churchId);
+  if (personId) q = q.eq("person_id", personId);
+  const { data, error } = await q.limit(5000);
+  fail("Study read", error);
+  return (data ?? []) as MarkRow[];
+}
+
+const weeksDone = (marks: MarkRow[]) => new Set(marks.filter((m) => m.key.startsWith("week:") && m.status === "done").map((m) => Number(m.key.slice(5))));
+
+async function wall(db: Db, viewer: Viewer, r: { church_id: string; men: TeamMan[] }, self: string) {
+  const { data, error } = await db
+    .from("brotherhood_posts")
+    .select("id,person_id,kind,body,about_person_id,pastor_only,hidden,created_at")
+    .eq("church_id", r.church_id)
+    .eq("hidden", false)
+    .order("created_at", { ascending: false })
+    .limit(80);
+  fail("Wall read", error);
+  const leader = viewer.kind === "leader";
+  // A pastor-only request is seen by its author and the leaders, and no one else.
+  const posts = ((data ?? []) as PostRow[]).filter((p) => !p.pastor_only || leader || p.person_id === self);
+  const ids = posts.map((p) => p.id);
+  const prayed = new Map<string, Set<string>>();
+  if (ids.length) {
+    const { data: rows, error: failed } = await db.from("brotherhood_prayers").select("post_id,person_id").eq("church_id", r.church_id).in("post_id", ids).limit(5000);
+    fail("Prayers read", failed);
+    for (const row of (rows ?? []) as { post_id: string; person_id: string }[]) {
+      if (!prayed.has(row.post_id)) prayed.set(row.post_id, new Set());
+      prayed.get(row.post_id)!.add(row.person_id);
+    }
+  }
+  const nameOf = (id: string | null) => {
+    const man = id ? r.men.find((m) => m.person_id === id) : undefined;
+    return man ? fullName(man) : id ? "A brother" : null;
+  };
+  return posts.slice(0, 50).map((p) => ({
+    id: p.id,
+    kind: p.kind,
+    body: p.body,
+    author_id: p.person_id,
+    author: nameOf(p.person_id),
+    about_id: p.about_person_id,
+    about: nameOf(p.about_person_id),
+    pastor_only: p.pastor_only,
+    created_at: p.created_at,
+    prayed: prayed.get(p.id)?.size ?? 0,
+    i_prayed: prayed.get(p.id)?.has(self) ?? false,
+    mine: p.person_id === self,
+  }));
+}
+
+/** Everything a man's home page shows, for the man whose page it is. Actions are always the viewer's own. */
+export async function homeView(env: HomeEnv, viewer: Viewer, page: TeamMan) {
+  const db = serviceClient(env);
+  const r = viewer.r;
+  const self = actorId(viewer);
+  const own = page.person_id === self;
+  // Only a man's own visit counts as his last visit.
+  if (own) {
+    const { error } = await db.from("team_profiles").upsert({ church_id: r.church_id, person_id: self, last_seen_at: new Date().toISOString() }, { onConflict: "church_id,person_id" });
+    if (error) console.error("last seen failed", error.code);
+  }
+  const [profs, items, marks] = await Promise.all([profiles(db, r.church_id), itemsFor(db, r.church_id, page.person_id), marksOf(db, r.church_id, page.person_id)]);
+  const events = await eventsOf(db, r.church_id, page.person_id, items.map((i) => i.id));
+  const done = weeksDone(marks);
+  const profile = profs.get(page.person_id);
+  const brothers = r.men.map((m) => ({ person_id: m.person_id, first_name: m.first_name, last_name: m.last_name, role_title: profs.get(m.person_id)?.role_title ?? null, me: m.person_id === page.person_id }));
+  return {
+    me: {
+      person_id: page.person_id,
+      first_name: page.first_name,
+      last_name: page.last_name,
+      role_title: profile?.role_title ?? null,
+      own,
+      viewer: viewer.kind,
+      can_lead: viewer.kind === "leader",
+    },
+    church: { name: r.church_name, call_line: env.CALL_LINE_NUMBER?.trim() || null },
+    notes: items.map((i) => ({
+      id: i.id,
+      type: i.type,
+      title: i.title,
+      body: i.body,
+      scripture_ref: i.scripture_ref,
+      media_url: i.media_url,
+      due_at: i.due_at,
+      sent_at: i.approved_at ?? i.created_at,
+      ...itemState(events, i.id, page.person_id),
+    })),
+    brothers,
+    brother_of_the_day: brotherOfTheDay(r.men, page.person_id),
+    wall: await wall(db, viewer, r, self),
+    study: {
+      current_week: currentWeek(done, profile?.path_week),
+      set_by_pastor: !!profile?.path_week,
+      marks: Object.fromEntries(marks.map((m) => [m.key, { status: m.status, body: m.body, shared: m.shared, at: m.updated_at }])),
+    },
+  };
+}
+
+async function visibleItem(db: Db, churchId: string, personId: string, itemId: string) {
+  const items = await itemsFor(db, churchId, personId);
+  const item = items.find((i) => i.id === itemId);
+  if (!item) throw new TeamRefusal(404, "That note wasn't found.");
+  return item;
+}
+
+export interface NoteAction { item_id: string; kind: "seen" | "done" | "undone" | "reply"; body?: string }
+
+export async function noteAction(env: HomeEnv, viewer: Viewer, action: NoteAction) {
+  const db = serviceClient(env);
+  const self = actorId(viewer);
+  await visibleItem(db, viewer.r.church_id, self, action.item_id);
+  const body = action.kind === "reply" ? (action.body ?? "").trim() : null;
+  if (action.kind === "reply" && (!body || body.length > 2000)) throw new TeamRefusal(400, "Write a short reply first, under 2,000 characters.");
+  const { error } = await db.from("item_events").insert({ church_id: viewer.r.church_id, item_id: action.item_id, person_id: self, kind: action.kind, body });
+  fail("Event write", error);
+  return { ok: true };
+}
+
+export interface WallPost { kind: "cheer" | "prayer" | "win"; body: string; about_person_id?: string | null; pastor_only?: boolean }
+
+export async function postToWall(env: HomeEnv, viewer: Viewer, post: WallPost) {
+  const db = serviceClient(env);
+  const self = actorId(viewer);
+  const body = post.body.trim();
+  if (!body || body.length > 1000) throw new TeamRefusal(400, "Write a few words first, under 1,000 characters.");
+  const about = post.kind === "cheer" ? post.about_person_id ?? null : null;
+  if (post.kind === "cheer" && (!about || about === self || !viewer.r.men.some((m) => m.person_id === about))) throw new TeamRefusal(400, "Pick the brother you're cheering for.");
+  const key = `th:wall-count:${self}:${Math.floor(Date.now() / 3_600_000)}`;
+  const used = Number((await env.OAUTH_KV.get(key)) ?? 0);
+  if (used >= 30) throw new TeamRefusal(429, "That's a lot of posts for one hour. Try again a little later.");
+  await env.OAUTH_KV.put(key, String(used + 1), { expirationTtl: 3_700 });
+  const { error } = await db.from("brotherhood_posts").insert({
+    church_id: viewer.r.church_id,
+    person_id: self,
+    kind: post.kind,
+    body,
+    about_person_id: about,
+    pastor_only: post.kind === "prayer" && !!post.pastor_only,
+  });
+  fail("Post write", error);
+  return { ok: true };
+}
+
+async function postFor(db: Db, viewer: Viewer, postId: string) {
+  const { data, error } = await db.from("brotherhood_posts").select("id,person_id,pastor_only,hidden").eq("church_id", viewer.r.church_id).eq("id", postId).limit(1);
+  fail("Post read", error);
+  const post = (data ?? [])[0] as { id: string; person_id: string; pastor_only: boolean; hidden: boolean } | undefined;
+  const self = actorId(viewer);
+  if (!post || post.hidden || (post.pastor_only && viewer.kind !== "leader" && post.person_id !== self)) throw new TeamRefusal(404, "That post wasn't found.");
+  return post;
+}
+
+export async function prayed(env: HomeEnv, viewer: Viewer, postId: string, on: boolean) {
+  const db = serviceClient(env);
+  await postFor(db, viewer, postId);
+  const self = actorId(viewer);
+  const { error } = on
+    ? await db.from("brotherhood_prayers").upsert({ church_id: viewer.r.church_id, post_id: postId, person_id: self }, { onConflict: "post_id,person_id" })
+    : await db.from("brotherhood_prayers").delete().eq("post_id", postId).eq("person_id", self);
+  fail("Prayer write", error);
+  return { ok: true };
+}
+
+/** The author can take his own post down; a leader can take any down. */
+export async function hidePost(env: HomeEnv, viewer: Viewer, postId: string) {
+  const db = serviceClient(env);
+  const post = await postFor(db, viewer, postId);
+  if (viewer.kind !== "leader" && post.person_id !== actorId(viewer)) throw new TeamRefusal(403, "Only the man who posted it, or the pastor, can take it down.");
+  const { error } = await db.from("brotherhood_posts").update({ hidden: true }).eq("church_id", viewer.r.church_id).eq("id", postId);
+  fail("Post hide", error);
+  return { ok: true };
+}
+
+const LOCUS_IDS = new Set(CONTENT.palace.rooms.flatMap((room) => room.loci.map((l) => l.id)));
+
+export interface StudyMark { key: string; status: "done" | "known" | "again" | "answer" | "clear"; body?: string; shared?: boolean }
+
+export async function markStudy(env: HomeEnv, viewer: Viewer, mark: StudyMark) {
+  const db = serviceClient(env);
+  const self = actorId(viewer);
+  const [kind, id] = mark.key.split(":");
+  const week = Number(id);
+  const validWeek = (kind === "week" || kind === "answer") && Number.isInteger(week) && week >= 1 && week <= LAST_WEEK;
+  const validLocus = kind === "locus" && LOCUS_IDS.has(id ?? "");
+  if (!validWeek && !validLocus) throw new TeamRefusal(400, "That isn't a step on the path.");
+  if (mark.status === "clear") {
+    const { error } = await db.from("study_marks").delete().eq("church_id", viewer.r.church_id).eq("person_id", self).eq("key", mark.key);
+    fail("Study clear", error);
+    return { ok: true };
+  }
+  const fits = (kind === "week" && mark.status === "done") || (kind === "locus" && (mark.status === "known" || mark.status === "again")) || (kind === "answer" && mark.status === "answer");
+  if (!fits) throw new TeamRefusal(400, "That mark doesn't fit that step.");
+  const body = kind === "answer" ? (mark.body ?? "").trim() : null;
+  if (kind === "answer" && (!body || body.length > 6000)) throw new TeamRefusal(400, "Write your answer first, under 6,000 characters.");
+  const { error } = await db.from("study_marks").upsert(
+    { church_id: viewer.r.church_id, person_id: self, key: mark.key, status: mark.status, body, shared: kind === "answer" && !!mark.shared, updated_at: new Date().toISOString() },
+    { onConflict: "church_id,person_id,key" },
+  );
+  fail("Study write", error);
+  return { ok: true };
+}
+
+// ---------- The leader's side ----------
+
+function requireLeading(viewer: Viewer) {
+  if (viewer.kind !== "leader") throw new TeamRefusal(403, "Only the pastor can do that.");
+  return viewer;
+}
+
+export async function leadView(env: HomeEnv, viewer: Viewer) {
+  requireLeading(viewer);
+  const db = serviceClient(env);
+  const r = viewer.r;
+  const self = actorId(viewer);
+  const [profs, marks] = await Promise.all([profiles(db, r.church_id), marksOf(db, r.church_id, null)]);
+  const { data: itemRows, error } = await db
+    .from("items")
+    .select("id,type,title,body,scripture_ref,media_url,due_at,created_at,approved_at,status,source_note")
+    .eq("church_id", r.church_id)
+    .eq("status", "published")
+    .order("created_at", { ascending: false })
+    .limit(40);
+  fail("Sent read", error);
+  const items = (itemRows ?? []) as ItemRow[];
+  const ids = items.map((i) => i.id);
+  const events = await eventsOf(db, r.church_id, null, ids);
+  let targets: { item_id: string; person_id: string | null; all_members: boolean; team_id: string | null }[] = [];
+  if (ids.length) {
+    const { data, error: failed } = await db.from("item_targets").select("item_id,person_id,all_members,team_id").in("item_id", ids).limit(2000);
+    fail("Targets read", failed);
+    targets = (data ?? []) as typeof targets;
+  }
+  const { data: postRows, error: postsFailed } = await db
+    .from("brotherhood_posts")
+    .select("id,person_id,kind,body,about_person_id,pastor_only,hidden,created_at")
+    .eq("church_id", r.church_id)
+    .eq("pastor_only", true)
+    .eq("hidden", false)
+    .order("created_at", { ascending: false })
+    .limit(30);
+  fail("Requests read", postsFailed);
+  const pastorOnly = (postRows ?? []) as PostRow[];
+  const aimedAt = (itemId: string, personId: string) => targets.some((t) => t.item_id === itemId && (t.all_members || t.person_id === personId || t.team_id));
+  const men = r.men.map((m) => {
+    const mine = marks.filter((k) => k.person_id === m.person_id);
+    const done = weeksDone(mine);
+    const theirs = items.filter((i) => aimedAt(i.id, m.person_id));
+    const states = theirs.map((i) => ({ item: i, ...itemState(events, i.id, m.person_id) }));
+    return {
+      person_id: m.person_id,
+      name: fullName(m),
+      first_name: m.first_name,
+      path: `/${r.church_slug}/${m.handle}`,
+      role_title: profs.get(m.person_id)?.role_title ?? null,
+      path_week: profs.get(m.person_id)?.path_week ?? null,
+      last_seen_at: profs.get(m.person_id)?.last_seen_at ?? null,
+      current_week: currentWeek(done, profs.get(m.person_id)?.path_week),
+      weeks_done: done.size,
+      palace_known: mine.filter((k) => k.key.startsWith("locus:") && k.status === "known").length,
+      notes_total: theirs.length,
+      notes_done: states.filter((s) => s.done).length,
+      replies: states.flatMap((s) => s.replies.map((rep) => ({ title: s.item.title, body: rep.body, at: rep.at }))).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5),
+      shared_answers: mine.filter((k) => k.key.startsWith("answer:") && k.shared && k.body).map((k) => ({ week: Number(k.key.slice(7)), body: k.body!, at: k.updated_at })).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5),
+      pastor_prayers: pastorOnly.filter((p) => p.person_id === m.person_id).map((p) => ({ id: p.id, body: p.body, at: p.created_at })).slice(0, 5),
+      me: m.person_id === self,
+    };
+  });
+  const sent = items.map((i) => {
+    const t = targets.filter((x) => x.item_id === i.id);
+    const audience = t.some((x) => x.all_members) ? "Everyone" : t.map((x) => (x.person_id ? r.men.find((m) => m.person_id === x.person_id)?.first_name ?? "One man" : "A team")).join(", ") || "No one";
+    const reached = r.men.filter((m) => aimedAt(i.id, m.person_id));
+    return {
+      id: i.id,
+      type: i.type,
+      title: i.title,
+      sent_at: i.approved_at ?? i.created_at,
+      due_at: i.due_at,
+      audience,
+      done: reached.filter((m) => itemState(events, i.id, m.person_id).done).length,
+      seen: reached.filter((m) => itemState(events, i.id, m.person_id).seen).length,
+      of: reached.length,
+      replies: events.filter((e) => e.item_id === i.id && e.kind === "reply").length,
+    };
+  });
+  return { men, sent };
+}
+
+export interface SendNote { type: "assignment" | "devotional" | "announcement" | "todo"; title: string; body?: string; scripture_ref?: string; media_url?: string; due_on?: string; to: string }
+
+/** The pastor writing it himself is the approval: it publishes straight to the men he picks. */
+export async function sendNote(env: HomeEnv, viewer: Viewer, note: SendNote) {
+  const leader = requireLeading(viewer);
+  const db = serviceClient(env);
+  const title = note.title.trim();
+  if (!title || title.length > 140) throw new TeamRefusal(400, "Give it a short title, under 140 characters.");
+  const body = (note.body ?? "").trim();
+  if (body.length > 8000) throw new TeamRefusal(400, "Keep it under 8,000 characters.");
+  const media = (note.media_url ?? "").trim();
+  if (media && !/^https:\/\/[^\s]{3,500}$/.test(media)) throw new TeamRefusal(400, "A link has to start with https://.");
+  const due = (note.due_on ?? "").trim();
+  if (due && (!/^\d{4}-\d{2}-\d{2}$/.test(due) || due < "2025-01-01" || due > "2028-12-31")) throw new TeamRefusal(400, "That due date wasn't valid.");
+  const to = note.to === "all" ? null : leader.r.men.find((m) => m.person_id === note.to);
+  if (note.to !== "all" && !to) throw new TeamRefusal(400, "Pick who it goes to.");
+  const author = leader.props.person_id;
+  const now = new Date().toISOString();
+  const { data, error } = await db
+    .from("items")
+    .insert({
+      church_id: leader.r.church_id,
+      type: note.type,
+      title,
+      body: body || null,
+      scripture_ref: (note.scripture_ref ?? "").trim().slice(0, 200) || null,
+      media_url: media || null,
+      due_at: due ? `${due}T18:00:00.000Z` : null,
+      status: "published",
+      ai_generated: false,
+      source_note: "Sent from the team page",
+      created_by: author,
+      approved_by: author,
+      approved_at: now,
+    })
+    .select("id");
+  fail("Send", error);
+  const id = ((data ?? [])[0] as { id: string } | undefined)?.id;
+  if (!id) throw new Error("Send failed (no row).");
+  const { error: targetFailed } = await db.from("item_targets").insert(to ? { item_id: id, person_id: to.person_id } : { item_id: id, all_members: true });
+  if (targetFailed) {
+    await db.from("items").delete().eq("id", id);
+    fail("Send audience", targetFailed);
+  }
+  return { id };
+}
+
+export async function archiveNote(env: HomeEnv, viewer: Viewer, itemId: string) {
+  const leader = requireLeading(viewer);
+  const db = serviceClient(env);
+  const { data, error } = await db.from("items").update({ status: "archived" }).eq("church_id", leader.r.church_id).eq("id", itemId).select("id");
+  fail("Archive", error);
+  if (!(data ?? []).length) throw new TeamRefusal(404, "That note wasn't found.");
+  return { ok: true };
+}
+
+export interface ProfileEdit { person_id: string; role_title?: string | null; path_week?: number | null }
+
+export async function editProfile(env: HomeEnv, viewer: Viewer, edit: ProfileEdit) {
+  const leader = requireLeading(viewer);
+  if (!leader.r.men.some((m) => m.person_id === edit.person_id)) throw new TeamRefusal(404, "That man isn't on the team.");
+  const row: Record<string, unknown> = { church_id: leader.r.church_id, person_id: edit.person_id, updated_at: new Date().toISOString() };
+  if (edit.role_title !== undefined) {
+    const role = (edit.role_title ?? "").trim();
+    if (role.length > 80) throw new TeamRefusal(400, "Keep the role under 80 characters.");
+    row.role_title = role || null;
+  }
+  if (edit.path_week !== undefined) {
+    if (edit.path_week !== null && !(Number.isInteger(edit.path_week) && edit.path_week >= 1 && edit.path_week <= LAST_WEEK)) throw new TeamRefusal(400, "Pick a week from 1 to 104.");
+    row.path_week = edit.path_week;
+  }
+  const { error } = await serviceClient(env).from("team_profiles").upsert(row, { onConflict: "church_id,person_id" });
+  fail("Profile write", error);
+  return { ok: true };
+}
