@@ -7,7 +7,7 @@
 import { serviceClient } from "@two-hats/shared/supabase";
 import type { AudioEnv, AudioItem } from "./audio";
 import { addDays, chicagoDay, weekStartOf } from "./home";
-import { TeamRefusal, teamChurches, teamOpen, type Viewer } from "./team";
+import { memberChurches, TeamRefusal, type Viewer } from "./team";
 import aristoi from "./content/aristoi-content.json";
 
 export interface PodcastEnv extends AudioEnv {
@@ -85,7 +85,7 @@ interface WeekRow { week_start: string; greeting: string; notes: string; farewel
 interface ShipRow { week_start: string; day: Day; audio_id: string; v: string; title: string; seconds: number; size: number; chunks: number; shipped_at: string }
 
 /** Only where the team pages (and so the private feed) are set up for this church. */
-const setUp = (env: PodcastEnv, viewer: Viewer) => teamOpen(env) && teamChurches(env).includes(viewer.r.church_id);
+const setUp = (env: PodcastEnv, viewer: Viewer) => memberChurches(env).includes(viewer.r.church_id);
 
 function requireLeader(env: PodcastEnv, viewer: Viewer) {
   if (viewer.kind !== "leader") throw new TeamRefusal(403, "Only the pastor can do that.");

@@ -1444,6 +1444,9 @@ describe("with Supabase secrets", () => {
   const OTHER_DRAFT = "00000000-0000-4000-8000-0000000000b4";
   const EPISODE = "00000000-0000-4000-8000-0000000000e1";
   const TEAM_PASSWORD = randomBytes(12).toString("hex");
+  const DEMO_TEAM_PASSWORD = randomBytes(12).toString("hex");
+  const DEMO_PASSCODE = randomBytes(24).toString("hex");
+  const DEMO_LEADER_EMAIL = "dan@demo.example.com";
   // A stand-in for Prep King's request endpoint: nothing here reaches the real queue.
   const prepKingCalls = [];
   let prepKingReply = { status: 200, body: { ok: true } };
@@ -1538,7 +1541,7 @@ describe("with Supabase secrets", () => {
       });
     });
     await new Promise((resolve) => eleven.listen(8817, resolve));
-    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_API_URL: "http://localhost:8818" }, "web", { seed: seedAudio });
+    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_API_URL: "http://localhost:8818", DEMO_CHURCH_ID: "00000000-0000-4000-8000-0000000000d0", DEMO_LEADER_EMAIL, DEMO_LEADER_PASSCODE: DEMO_PASSCODE, DEMO_TEAM_PASSWORD }, "web", { seed: seedAudio });
   }, { timeout: 120_000 });
   after(() => {
     prepKing?.close();
@@ -1803,6 +1806,92 @@ describe("with Supabase secrets", () => {
       } finally {
         await browser.close();
       }
+    });
+  });
+
+  describe("the demo church", () => {
+    // A made-up church with its own leader passcode and team password. Nothing in it is real, and it
+    // must see nothing of the other churches.
+    const D = (n) => `00000000-0000-4000-8000-0000000000${n}`;
+    const DEMO = D("d0");
+    const [DAN, WALT, RAY] = [D("d1"), D("d2"), D("d3")];
+    const WALT_EMAIL = "walt@demo.example.com";
+    before(async () => {
+      await fake.db.exec(`
+        insert into twohats.churches (id, name, slug) values ('${DEMO}', 'Demo Community Church', 'demo');
+        insert into twohats.people (id, church_id, first_name, last_name, email) values
+          ('${DAN}', '${DEMO}', 'Dan', 'Mercer', '${DEMO_LEADER_EMAIL}'),
+          ('${WALT}', '${DEMO}', 'Walt', 'Hammond', '${WALT_EMAIL}'),
+          ('${RAY}', '${DEMO}', 'Ray', 'Delgado', 'ray@demo.example.com');
+        insert into twohats.memberships (church_id, person_id, role) values ('${DEMO}', '${DAN}', 'leader'), ('${DEMO}', '${WALT}', 'member'), ('${DEMO}', '${RAY}', 'member');
+        insert into twohats.agent_callers (church_id, phone, person_id, email, created_at) values
+          ('${DEMO}', '+15555550181', '${WALT}', '${WALT_EMAIL}', now() - interval '2 minutes'),
+          ('${DEMO}', '+15555550182', '${RAY}', 'ray@demo.example.com', now() - interval '1 minute');
+        insert into twohats.team_profiles (church_id, person_id, role_title, path_week, brother_id) values
+          ('${DEMO}', '${WALT}', 'Deacon', 6, '${RAY}'), ('${DEMO}', '${RAY}', 'Small group leader', 3, '${WALT}');
+        insert into twohats.podcast_weeks (church_id, week_start, greeting, notes, farewell) values
+          ('${DEMO}', '2026-11-30', 'Morning, men of Demo Community.', 'Men''s breakfast Saturday 8 AM.', 'See you Sunday.');
+      `);
+    });
+
+    const demoLeader = async () => {
+      const who = client(base);
+      assert.equal((await who.post("/api/sign-in/passcode", { email: DEMO_LEADER_EMAIL, passcode: DEMO_PASSCODE })).status, 200);
+      return who;
+    };
+
+    test("the demo leader gets his own passcode, and neither passcode opens the other church", async () => {
+      assert.equal((await client(base).post("/api/sign-in/passcode", { email: DEMO_LEADER_EMAIL, passcode: PASSCODE })).status, 401);
+      assert.equal((await client(base).post("/api/sign-in/passcode", { email: LEADER, passcode: DEMO_PASSCODE })).status, 401);
+      // The demo address can't ask for an emailed code either.
+      assert.equal((await client(base).post("/api/sign-in/code/request", { email: DEMO_LEADER_EMAIL })).status, 403);
+      const dan = await demoLeader();
+      assert.equal((await (await dan.get("/api/session")).json()).signed_in, true);
+    });
+
+    test("the demo leader sees only the demo church", async () => {
+      const dan = await demoLeader();
+      const board = await (await dan.get("/api/board")).text();
+      for (const other of ["An episode due this week", "Other church draft", "Turner", "Grace Fellowship"]) assert.equal(board.includes(other), false, other);
+      const { paths } = await (await dan.get("/api/team/paths")).json();
+      assert.deepEqual(Object.keys(paths).sort(), [WALT, RAY].sort());
+      assert.deepEqual(Object.values(paths).sort(), ["/demo/rdelgado", "/demo/whammond"]);
+      assert.equal((await dan.get("/api/team/page?path=/demo/whammond")).status, 200);
+      assert.equal((await dan.get("/api/team/page?path=/grace/dturner")).status, 404);
+      assert.equal((await dan.get("/api/team/home?path=/grace/dturner")).status, 404);
+      const lead = await (await dan.get("/api/team/lead")).text();
+      assert.match(lead, /Hammond|Walt/);
+      assert.equal(lead.includes("Turner"), false);
+      const plan = await (await dan.get("/api/team/podcast?from=2026-11-30")).json();
+      assert.equal(plan.available, true);
+      assert.equal(plan.weeks[0].notes, "Men's breakfast Saturday 8 AM.");
+      assert.equal(JSON.stringify(plan).includes("Good morning, men. A new week."), false, "not the other church's greeting");
+      // Another church's draft can't be touched from here.
+      const [draft] = await rows("select id from twohats.items where church_id = $1 and status = 'draft' limit 1", [DEMO_CHURCH]);
+      assert.notEqual((await dan.post(`/api/drafts/${draft.id}/approve`)).status, 200);
+      assert.equal((await rows("select status from twohats.items where id = $1", [draft.id]))[0].status, "draft");
+      assert.equal((await dan.post("/api/team/lead/publish", { item_id: draft.id })).status >= 400, true);
+      assert.equal((await rows("select status from twohats.items where id = $1", [draft.id]))[0].status, "draft");
+      const cx = await (await dan.get("/api/connectors")).json();
+      assert.ok(cx.connectors.every((c) => c.status !== "connected"));
+    });
+
+    test("demo men use the demo password only, and see only their own page", async () => {
+      assert.equal((await client(base).post("/api/team/sign-in", { email: WALT_EMAIL, password: TEAM_PASSWORD })).status, 401);
+      assert.equal((await client(base).post("/api/team/sign-in", { email: "dave@example.com", password: DEMO_TEAM_PASSWORD })).status, 401);
+      const walt = client(base);
+      const signIn = await walt.post("/api/team/sign-in", { email: WALT_EMAIL, password: DEMO_TEAM_PASSWORD });
+      assert.equal(signIn.status, 200);
+      assert.equal((await signIn.json()).path, "/demo/whammond");
+      assert.equal((await walt.get("/api/team/page?path=/demo/whammond")).status, 200);
+      assert.equal((await walt.get("/api/team/page?path=/demo/rdelgado")).status, 403);
+      assert.equal((await walt.get("/api/team/page?path=/grace/dturner")).status, 403);
+      assert.equal((await walt.get("/api/team/paths")).status, 403);
+      assert.equal((await walt.get("/api/board")).status, 401);
+      const home = await (await walt.get("/api/team/home?path=/demo/whammond")).text();
+      assert.equal(home.includes("Turner") || home.includes("An episode due this week"), false);
+      // The real team still signs in with its own password.
+      assert.equal((await client(base).post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
     });
   });
 
@@ -2637,9 +2726,9 @@ test("the web wrangler config has no route, so nothing here claims a domain", ()
   const config = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
   assert.ok(!/"routes"/.test(config));
   // The only plain vars are the public demo switch, the call line's public origin and the team church ids
-  // (ids only, no names or contacts) and the church's public call-in number; secrets never go in this file.
+  // (ids only, no names or contacts), the made-up demo church's id, and the church's public call-in number; secrets never go in this file.
   const vars = config.match(/"vars":\s*\{([^}]*)\}/g) ?? [];
-  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"(?:open|passcode)"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?(,\s*"TEAM_CHURCH_IDS":\s*"[0-9a-f-]{36}(,[0-9a-f-]{36})*")?(,\s*"CALL_LINE_NUMBER":\s*"\+1\d{10}")?\s*\}$/.test(block)));
+  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"(?:open|passcode)"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?(,\s*"TEAM_CHURCH_IDS":\s*"[0-9a-f-]{36}(,[0-9a-f-]{36})*")?(,\s*"DEMO_CHURCH_ID":\s*"[0-9a-f-]{36}")?(,\s*"CALL_LINE_NUMBER":\s*"\+1\d{10}")?\s*\}$/.test(block)));
 });
 
 test("onboarding copy has no em dash and does not name a prohibited network", () => {

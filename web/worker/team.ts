@@ -1,7 +1,7 @@
 // Team men's home pages: sign-in with the email on the call line plus one shared password (temporary,
 // a Worker secret), each man's own page, and the Web Bot on it. Real data only: with no Supabase, or
 // no password, or no team church, it's off.
-import { normalizeEmail, recordFailure, clearFailures, isLockedOut, secretMatches, type IdentityEnv, type Props } from "@two-hats/shared/identity";
+import { demoChurchId, normalizeEmail, recordFailure, clearFailures, isLockedOut, secretMatches, type IdentityEnv, type Props } from "@two-hats/shared/identity";
 import { serviceClient, supabaseConfigured } from "@two-hats/shared/supabase";
 import { assignHandles, CHAT_TURN_MAX, CHAT_TURNS_MAX, churchPathSlug, homePath, parseHomePath, type ChatTurn } from "@two-hats/shared/team";
 import { askWebBot, WebChatError } from "@two-hats/shared/web-chat";
@@ -13,6 +13,8 @@ export interface TeamEnv extends IdentityEnv, CallAnnouncementEnv {
   TEAM_PASSWORD?: string;
   /** Comma-separated church ids whose call-line men may sign in with it. */
   TEAM_CHURCH_IDS?: string;
+  /** The made-up demo church's own team password. Never opens a real church; the real one never opens it. */
+  DEMO_TEAM_PASSWORD?: string;
   /** Where Prep King report requests go. Tests point it at a local stand-in. */
   PREPKING_URL?: string;
 }
@@ -31,6 +33,20 @@ const CHATS_PER_HOUR = 60;
 
 export const teamChurches = (env: TeamEnv) => (env.TEAM_CHURCH_IDS ?? "").split(",").map((id) => id.trim()).filter((id) => UUID.test(id));
 export const teamOpen = (env: TeamEnv) => supabaseConfigured(env) && (env.TEAM_PASSWORD?.length ?? 0) >= MIN_PASSWORD && teamChurches(env).length > 0;
+
+/** The demo church, when its password is set and it isn't also one of the real team churches. */
+export function demoTeam(env: TeamEnv): string | null {
+  const id = demoChurchId(env);
+  return id && supabaseConfigured(env) && (env.DEMO_TEAM_PASSWORD?.length ?? 0) >= MIN_PASSWORD && !teamChurches(env).includes(id) ? id : null;
+}
+
+/** Every church whose men may sign in: the real team churches, then the demo church. */
+export const memberChurches = (env: TeamEnv) => [...(teamOpen(env) ? teamChurches(env) : []), ...(demoTeam(env) ? [demoTeam(env)!] : [])];
+
+export const teamSignInOpen = (env: TeamEnv) => memberChurches(env).length > 0;
+
+/** Each church's own password: the demo one opens only the demo church. */
+const passwordFor = (env: TeamEnv, churchId: string) => (churchId === demoTeam(env) ? env.DEMO_TEAM_PASSWORD! : env.TEAM_PASSWORD!);
 
 export interface TeamMan {
   person_id: string;
@@ -80,12 +96,12 @@ const pathOf = (r: Roster, man: TeamMan) => homePath(r.church_slug, man.handle);
 
 /** A wrong address and a wrong password read the same, and both count toward the lockout. */
 export async function signInTeam(env: TeamEnv, rawEmail: string, password: string): Promise<{ props: MemberProps; path: string }> {
-  if (!teamOpen(env)) throw new TeamRefusal(503, "Team sign-in isn't set up yet.");
+  if (!teamSignInOpen(env)) throw new TeamRefusal(503, "Team sign-in isn't set up yet.");
   const email = normalizeEmail(rawEmail);
   if (!email.includes("@")) throw new TeamRefusal(401, SIGN_IN_FAILED);
   if (await isLockedOut(env, email)) throw new TeamRefusal(429, LOCKED);
   let found: { r: Roster; man: TeamMan } | null = null;
-  for (const churchId of teamChurches(env)) {
+  for (const churchId of memberChurches(env)) {
     const r = await roster(env, churchId);
     const man = r.men.find((m) => m.email && m.email === email);
     if (man) {
@@ -93,7 +109,8 @@ export async function signInTeam(env: TeamEnv, rawEmail: string, password: strin
       break;
     }
   }
-  const matches = await secretMatches(password, env.TEAM_PASSWORD!);
+  // Unknown address: still compare against something, so it takes as long as a known one.
+  const matches = await secretMatches(password, found ? passwordFor(env, found.r.church_id) : (env.TEAM_PASSWORD ?? env.DEMO_TEAM_PASSWORD ?? ""));
   if (!found || !matches) {
     await recordFailure(env, email);
     throw new TeamRefusal(401, SIGN_IN_FAILED);
@@ -104,7 +121,7 @@ export async function signInTeam(env: TeamEnv, rawEmail: string, password: strin
 
 /** The member's session, re-checked on every call: still on the line, same email, password still set. */
 export async function currentMember(env: TeamEnv, props: MemberProps | null): Promise<{ r: Roster; man: TeamMan } | null> {
-  if (!props || !teamOpen(env) || !teamChurches(env).includes(props.church_id)) return null;
+  if (!props || !memberChurches(env).includes(props.church_id)) return null;
   const r = await roster(env, props.church_id);
   const man = r.men.find((m) => m.person_id === props.person_id && m.email === props.email);
   return man ? { r, man } : null;

@@ -5,7 +5,10 @@ import { CALL_ANNOUNCEMENT_MAX, callAnnouncementConfigured, getCallAnnouncement,
 import {
   authMode,
   clearFailures,
+  demoLeaderProps,
+  demoPasscodeMatches,
   hasPasscode,
+  isDemoLeaderEmail,
   isLeaderEmail,
   isLockedOut,
   isManEmail,
@@ -44,7 +47,7 @@ import { ConnectorError, connectorList, disconnect, finishConnect, isProvider, s
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
 import { AUDIO, feedFor, feedRoute, newFeed, stopFeed, streamAudio, type AudioEnv } from "./audio";
 import { actorId, archiveNote, CONTENT, discardDraft, editProfile, feedOwner, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
-import { chat, currentMember, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
+import { chat, currentMember, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamSignInOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
 /** The demo church here also has episodes and the Pathway. */
 export class MockChurchStore extends BaseMockStore implements PlannerStore {
@@ -188,6 +191,7 @@ async function signedIn(env: Env, request: Request, props: Props) {
 
 async function signInWithPasscode(request: Request, env: Env) {
   const { email: raw, passcode } = await bodyOf(request, emailOnly.extend({ passcode: z.string().max(500) }));
+  if (isDemoLeaderEmail(env, normalizeEmail(raw))) return demoSignIn(request, env, normalizeEmail(raw), passcode);
   const email = await checkEmail(env, raw);
   if (!hasPasscode(env) || !(await passcodeMatches(env, passcode))) {
     await recordFailure(env, email);
@@ -195,6 +199,19 @@ async function signInWithPasscode(request: Request, env: Env) {
   }
   await clearFailures(env, email);
   const props = await checkingLeader(() => passcodeLeaderProps(env, email));
+  if (!props) throw new Refusal(403, NOT_A_LEADER);
+  return signedIn(env, request, props);
+}
+
+/** The made-up demo church's leader: his own passcode, and only the demo church. */
+async function demoSignIn(request: Request, env: Env, email: string, passcode: string) {
+  if (await isLockedOut(env, email)) throw new Refusal(429, LOCKED);
+  if (!(await demoPasscodeMatches(env, passcode))) {
+    await recordFailure(env, email);
+    throw new Refusal(401, PASSCODE_FAILED);
+  }
+  await clearFailures(env, email);
+  const props = await checkingLeader(() => demoLeaderProps(env, email));
   if (!props) throw new Refusal(403, NOT_A_LEADER);
   return signedIn(env, request, props);
 }
@@ -234,7 +251,7 @@ const openMode = (env: Env) => (env as Env & { AUTH_MODE?: string }).AUTH_MODE =
 function sessionInfo(env: Env, props: Props | null) {
   if (openMode(env)) return { signed_in: true, email: DEMO_LEADER, demo: true, sign_in: { email_code: false, passcode: false } };
   const mode = authMode(env);
-  return { signed_in: !!props, email: props?.email ?? null, sign_in: { email_code: mode === "supabase", passcode: mode !== "unconfigured" && hasPasscode(env), team: teamOpen(env) } };
+  return { signed_in: !!props, email: props?.email ?? null, sign_in: { email_code: mode === "supabase", passcode: mode !== "unconfigured" && hasPasscode(env), team: teamSignInOpen(env) } };
 }
 
 /** The signed-in leader, checked on every call, so removing a leader cuts access straight away. */

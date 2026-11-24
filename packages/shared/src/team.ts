@@ -3,7 +3,7 @@
 // church gets a number (jsmith2), in the order the men were added to the call line.
 
 /** The board's own top-level pages, never read as a church. */
-const RESERVED = new Set(["api", "bots", "onboarding", "podcasts", "library", "team", "drafts", "pathway", "this-week", "sign-in"]);
+const RESERVED = new Set(["api", "bots", "onboarding", "podcasts", "library", "team", "drafts", "pathway", "this-week", "sign-in", "connectors"]);
 
 const letters = (value: string | null | undefined) => (value ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z]/g, "");
 

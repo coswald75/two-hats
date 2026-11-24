@@ -7,7 +7,7 @@
   // Public demo on workers.dev only. app.twohats.app gets a route here later, with Chris's OK.
   "workers_dev": true,
   // "passcode": real sign-in (passcode or emailed code). "open" made every visitor the sample leader on mock data, and is ignored once Supabase secrets are set.
-  "vars": { "AUTH_MODE": "passcode", "CALL_WORKER_URL": "https://two-hats-call.chris-386.workers.dev", "TEAM_CHURCH_IDS": "62f1aae3-b639-4a6e-9ada-358dbdff774e", "CALL_LINE_NUMBER": "+19135132698" },
+  "vars": { "AUTH_MODE": "passcode", "CALL_WORKER_URL": "https://two-hats-call.chris-386.workers.dev", "TEAM_CHURCH_IDS": "62f1aae3-b639-4a6e-9ada-358dbdff774e", "DEMO_CHURCH_ID": "be49e573-958e-4d53-a096-f3759b4d611a", "CALL_LINE_NUMBER": "+19135132698" },
   "services": [{ "binding": "CALL_WORKER", "service": "two-hats-call" }],
   "assets": {
     "directory": "./dist",
