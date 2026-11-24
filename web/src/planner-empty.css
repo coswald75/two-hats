@@ -1,0 +1,15 @@
+/* Empty planner grid for a church with no plan yet. Reuses the sample week's table classes. */
+.pl-empty-table .pl-empty-cell {
+  min-height: 36px;
+  background: #faf8f3;
+}
+
+.pl-empty-slot {
+  color: var(--th-text-3);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.pl-empty-table .pl-head .pl-banner {
+  margin-bottom: 0;
+}

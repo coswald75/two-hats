@@ -356,7 +356,7 @@ function PodcastCard({ item, timezone }: { item: ItemView; timezone: string }) {
 }
 
 export function PodcastsView({ board }: { board: BoardData }) {
-  if (board.podcasts.length === 0) return <p class="empty">No episodes yet. Ask Claude to write one for the men.</p>;
+  if (board.podcasts.length === 0) return <p class="empty">No episodes yet.</p>;
   return <div class="episodes">{board.podcasts.map((p) => <PodcastCard item={p} timezone={board.church.timezone} key={p.id} />)}</div>;
 }
 

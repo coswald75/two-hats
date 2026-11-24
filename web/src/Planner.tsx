@@ -7,6 +7,7 @@ import type { LibraryRow, LibrarySummary } from "@two-hats/shared/segment-librar
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "./api";
 import { KICKOFF_PATH } from "./Kickoff";
+import "./planner-empty.css";
 
 const SWIPE_PX = 50;
 const LIBRARY_ROWS: LibraryRow[] = ["leadership", "devotional", "brotherhood"];
@@ -264,6 +265,41 @@ function KickoffBanner({ plan, go }: { plan: PlannerView; go: (path: string) => 
   );
 }
 
+
+/** The same grid as the sample week, with no people, scripts or actions, for a church that has no plan yet. */
+function EmptyPlanner() {
+  const [shown, setShown] = useState(0);
+  return (
+    <>
+      <p class="pl-sub">No episodes yet. The weekly planner isn't set up for this church yet.</p>
+      <div class="pl-tabs" role="group" aria-label="Choose an episode">
+        {[1, 2, 3, 4].map((number, index) => (
+          <button class={index === shown ? "active" : ""} aria-pressed={index === shown} onClick={() => setShown(index)} key={number}>Ep {number}</button>
+        ))}
+      </div>
+      <div class="pl-table pl-empty-table" role="group" aria-label="Empty episode plan">
+        <div class="pl-labels" aria-hidden="true">
+          <div />
+          {ROW_LABELS.map((label) => <div key={label}>{label}{label === "Devotional" && <small>tied to Theology</small>}</div>)}
+          <div />
+        </div>
+        {[1, 2, 3, 4].map((number, index) => (
+          <article class={index === shown ? "pl-episode active" : "pl-episode"} aria-label={`Episode ${number}, empty`} key={number}>
+            <header class="pl-cell pl-head">
+              <h3>Ep {number}</h3>
+              <p class="pl-banner">No episode yet</p>
+            </header>
+            {ROW_LABELS.map((label) => (
+              <div class="pl-cell pl-empty-cell" key={label}><span class="pl-empty-slot">Empty</span></div>
+            ))}
+            <div class="pl-cell pl-empty-cell" />
+          </article>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function Planner({ onFailure, go }: { onFailure: (failure: unknown) => string; go: (path: string) => void }) {
   const [plan, setPlan] = useState<PlannerView | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -300,6 +336,7 @@ export function Planner({ onFailure, go }: { onFailure: (failure: unknown) => st
         <div class="pl-top">{title}</div>
         {error && <p class="error" role="alert">{error}</p>}
         {!error && !loaded && <p class="details" aria-busy="true">Loading the week's plan…</p>}
+        {!error && loaded && <EmptyPlanner />}
       </div>
     );
   }
