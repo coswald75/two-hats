@@ -1,7 +1,8 @@
-// This morning, on one screen: what the pastor sent, the brother to pray for, and the 30 minutes on the road.
+// This morning, on one screen: what the pastor sent, this week's plan (with the 30 minutes on the road), his brother, and the wall.
 import { useEffect, useState } from "preact/hooks";
 import { ApiError } from "../api";
-import { audioFor, audioSrc, dueText, esvLink, home, minutes, nowPlaying, TYPE_LABEL, when, type Content, type HomeData, type Lesson, type Note, type Phase, type Week } from "./model";
+import { dueText, esvLink, home, TYPE_LABEL, when, type Content, type HomeData, type Note, type Phase, type Week } from "./model";
+import { BrotherCard, ThisWeek } from "./Week";
 import type { Tab } from "./HomeBase";
 
 export function NoteCard({ note, own, reload }: { note: Note; own: boolean; reload: () => void }) {
@@ -67,12 +68,11 @@ export function NoteCard({ note, own, reload }: { note: Note; own: boolean; relo
   );
 }
 
-export function Today({ data, content, greeting, week, lesson, onRead, go, reload }: {
+export function Today({ data, content, greeting, week, onRead, go, reload }: {
   data: HomeData;
   content: Content | null;
   greeting: string;
   week: { phase: Phase; week: Week } | null;
-  lesson: Lesson | null;
   onRead: (id: string) => void;
   go: (tab: Tab) => void;
   reload: () => void;
@@ -110,30 +110,17 @@ export function Today({ data, content, greeting, week, lesson, onRead, go, reloa
         )}
       </section>
 
-      <section class="hb-card hb-drive" aria-labelledby="drive">
-        <p class="hb-kicker">Your 30 minutes on the road</p>
-        <h2 id="drive" class="hb-h2">{lesson ? lesson.title : "This week's lesson"}</h2>
-        {lesson ? (
-          <>
-            {audioFor(content, lesson.id) ? (
-              <>
-                <p class="hb-muted">Theology for week {lesson.week} on your path · {minutes(audioFor(content, lesson.id)!.seconds)}. Press play, then lock your phone and drive.</p>
-                <audio controls preload="none" src={audioSrc(lesson.id)} onPlay={() => nowPlaying(lesson.title)} aria-label={`Listen: ${lesson.title}`} />
-                <button class="hb-btn ghost" onClick={() => onRead(lesson.id)}>Read along</button>
-              </>
-            ) : (
-              <>
-                <p class="hb-muted">Theology for week {lesson.week} on your path · about {lesson.minutes} minutes. Your phone can read it to you.</p>
-                <button class="hb-btn big" onClick={() => onRead(lesson.id)}>▶ Read it to me</button>
-              </>
-            )}
-          </>
-        ) : (
-          <p class="hb-muted">{content ? "Lessons for this part of the path are on the way." : "Loading…"}</p>
-        )}
-        <button class="hb-btn ghost" onClick={() => { sessionStorage.setItem("th-study-view", "listen"); go("study"); }}>More to listen to</button>
-        <button class="hb-btn ghost" onClick={() => { sessionStorage.setItem("th-study-view", "palace"); go("study"); }}>Walk a room of the memory palace</button>
-      </section>
+      {content ? (
+        <ThisWeek data={data} content={content} onRead={onRead} go={go} reload={reload} />
+      ) : (
+        <div class="hb-skeleton" aria-busy="true" aria-label="Loading this week" />
+      )}
+      <div class="hb-row hb-more-links">
+        <button class="hb-link" onClick={() => { sessionStorage.setItem("th-study-view", "listen"); go("study"); }}>Everything to listen to</button>
+        <button class="hb-link" onClick={() => { sessionStorage.setItem("th-study-view", "palace"); go("study"); }}>Walk the memory palace</button>
+      </div>
+
+      <BrotherCard data={data} reload={reload} go={go} />
 
       {week && (
         <section class="hb-card" aria-labelledby="path-now">

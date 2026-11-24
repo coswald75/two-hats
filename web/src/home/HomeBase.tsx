@@ -3,7 +3,7 @@
 // Big type, one thumb, nothing to learn.
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { ApiError } from "../api";
-import { audioFor, greeting, home, lessonFor, weekOf, type Content, type HomeData } from "./model";
+import { audioFor, greeting, home, weekOf, type Content, type HomeData } from "./model";
 import { Today } from "./Today";
 import { Study } from "./Study";
 import { Brothers } from "./Brothers";
@@ -102,7 +102,6 @@ export function HomeBase({ path, onSignedOut, signOut }: { path: string; onSigne
             content={content}
             greeting={`${greeting()}, ${data.me.first_name}.`}
             week={week}
-            lesson={content ? lessonFor(content, data.study.current_week) ?? content.theology.find((l) => l.week >= data.study.current_week) ?? null : null}
             onRead={setReading}
             go={go}
             reload={reload}

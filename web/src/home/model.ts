@@ -52,8 +52,20 @@ export interface HomeData {
   brothers: Brother[];
   brother_of_the_day: string | null;
   wall: Post[];
+  brother: PairedBrother | null;
+  care: { week_of: string; this_week: number; weeks: number[]; entries: CareEntry[] };
   study: { current_week: number; set_by_pastor: boolean; marks: Record<string, Mark> };
 }
+
+export interface PairedBrother {
+  person_id: string;
+  first_name: string;
+  last_name: string;
+  path: string;
+  latest: { id: string; kind: "prayer" | "win"; body: string; created_at: string; prayed: number; i_prayed: boolean } | null;
+}
+
+export interface CareEntry { id: string; who: string; note: string | null; day: string }
 
 export interface Week {
   from: number;
@@ -128,6 +140,9 @@ export interface LeadMan {
   replies: { title: string; body: string; at: string }[];
   shared_answers: { week: number; body: string; at: string }[];
   pastor_prayers: { id: string; body: string; at: string }[];
+  brother_id: string | null;
+  care_this_week: number;
+  care_four_weeks: number;
   me: boolean;
 }
 
@@ -182,7 +197,9 @@ export const home = {
   publish: (item_id: string) => call<{ ok: true }>("/api/team/lead/publish", { item_id }),
   discard: (item_id: string) => call<{ ok: true }>("/api/team/lead/discard", { item_id }),
   archive: (item_id: string) => call<{ ok: true }>("/api/team/lead/archive", { item_id }),
-  profile: (person_id: string, edit: { role_title?: string | null; path_week?: number | null }) => call<{ ok: true }>("/api/team/lead/profile", { person_id, ...edit }),
+  care: (who: string, note?: string) => call<{ ok: true }>("/api/team/care", { who, note }),
+  uncare: (id: string) => call<{ ok: true }>("/api/team/care/delete", { id }),
+  profile: (person_id: string, edit: { role_title?: string | null; path_week?: number | null; brother_id?: string | null }) => call<{ ok: true }>("/api/team/lead/profile", { person_id, ...edit }),
 };
 
 export function weekOf(content: Content, n: number): { phase: Phase; week: Week } | null {
@@ -235,4 +252,80 @@ export const minutes = (seconds: number) => `${Math.max(1, Math.round(seconds / 
 export function nowPlaying(title: string) {
   if (!("mediaSession" in navigator)) return;
   navigator.mediaSession.metadata = new MediaMetadata({ title, artist: "Two Hats", album: "For the drive", artwork: [{ src: "/icon-512.png", sizes: "512x512", type: "image/png" }] });
+}
+
+// ---------- The week's rhythm: a coach, not a library ----------
+
+export interface DriveDay { key: "mon" | "wed" | "fri"; day: string; lead: string; clips: AudioMeta[]; lessonId: string | null }
+export interface Rhythm { week: number; drives: DriveDay[]; locus: { room: Room; locus: Locus } | null; question: string; brotherhood: string; shepherding: string }
+
+const at = <T,>(list: T[], n: number): T | undefined => (list.length ? list[((n % list.length) + list.length) % list.length] : undefined);
+
+/** Pull the week's exam question out of a lesson ("Here is the exam-style question for this week. ..."). */
+export function examQuestion(lesson: Lesson | null): string | null {
+  if (!lesson) return null;
+  for (let i = lesson.paragraphs.length - 1; i >= 0; i--) {
+    const m = /exam-style question for this week\.\s*(?:Practice it out loud\.\s*)?(.+)$/.exec(lesson.paragraphs[i]!);
+    if (m) return m[1]!.trim();
+  }
+  return null;
+}
+
+const BROTHERHOOD = [
+  "Pray for {b} by name on your drive, then send him one line saying you did.",
+  "Send {b} one sentence about something God is doing in him that you've noticed.",
+  "Ask {b} how his week at work is really going, and listen to the whole answer.",
+  "Post one win from your week on the wall, so the brothers can rejoice with you.",
+  "Call {b} for five minutes on the way home. Ask, \"How can I pray for you?\"",
+  "Cheer a brother on the wall for something specific you saw him do.",
+  "Trade this week's exam question with {b}: you ask, he answers, then switch.",
+  "Share a prayer request on the wall. Let your brothers carry it with you.",
+];
+
+const SHEPHERDING = [
+  "Call someone who has been missing on Sundays. No pressure, just let them know you noticed.",
+  "After the service, ask one person, \"How can I pray for you this week?\" Then pray for them.",
+  "Send a handwritten note to a widow, a shut-in, or someone who is grieving.",
+  "Buy a coworker or neighbor lunch, and mostly listen.",
+  "Check on a young mom or dad in the church. Ask what is hard right now.",
+  "Visit or call someone who is sick, in the hospital, or recovering.",
+  "Thank one of the church's quiet servants by name: nursery, setup, sound, meals.",
+  "Pray through your care list or small group by name, one person at a time.",
+];
+
+/** This week's beats for a man on path week n. Same week, same plan, so brothers can talk about it. */
+export function rhythmFor(content: Content, n: number, brotherName: string | null): Rhythm {
+  const kind = (k: AudioMeta["kind"]) => content.audio.filter((a) => a.kind === k);
+  const theology = kind("theology").slice().sort((a, b) => (a.week ?? 0) - (b.week ?? 0));
+  const lesson = lessonFor(content, n);
+  const lessonAudio = lesson ? audioFor(content, lesson.id) : null;
+  let monday: AudioMeta[];
+  let mondayLead: string;
+  if (lessonAudio) {
+    monday = [lessonAudio];
+    mondayLead = `This week's theology, week ${n} on your path.`;
+  } else if (n < (theology[0]?.week ?? 6)) {
+    monday = [n === 1 ? at(kind("episode"), 0) : at(kind("leadership"), n + 3), at(kind("devotional"), n)].filter((a): a is AudioMeta => !!a);
+    mondayLead = n === 1 ? "To start the week: the Two Hats episode, then a short devotional." : "To start the week: a word on leading, then a short devotional. Theology starts in week 6.";
+  } else {
+    monday = [at(theology, n)].filter((a): a is AudioMeta => !!a);
+    mondayLead = "Review a theology lesson. Hearing it twice is how it sticks.";
+  }
+  const drives: DriveDay[] = [
+    { key: "mon", day: "Monday", lead: mondayLead, clips: monday, lessonId: lessonAudio ? lesson!.id : monday[0]?.kind === "theology" ? monday[0].id : null },
+    { key: "wed", day: "Wednesday", lead: "Leadership for the man who works Monday and shepherds Sunday.", clips: [at(kind("leadership"), n), at(kind("devotional"), n + 2)].filter((a): a is AudioMeta => !!a), lessonId: null },
+    { key: "fri", day: "Friday", lead: "For the brotherhood: how we love one another.", clips: [at(kind("brotherhood"), n), at(kind("devotional"), n + 4)].filter((a): a is AudioMeta => !!a), lessonId: null },
+  ];
+  const loci = content.palace.rooms.flatMap((room) => room.loci.map((locus) => ({ room, locus })));
+  const step = weekOf(content, n);
+  const question = examQuestion(lesson) ?? step?.week.prompt ?? "In five sentences, explain what you studied this week to someone who has never heard it.";
+  const b = brotherName ?? "a brother";
+  return {
+    week: n,
+    drives,
+    locus: at(loci, n - 1) ?? null,
+    question,
+    brotherhood: at(BROTHERHOOD, n - 1)!.replace(/\{b\}/g, b),
+    shepherding: at(SHEPHERDING, n - 1)!,
+  };
 }

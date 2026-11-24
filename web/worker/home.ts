@@ -46,14 +46,14 @@ export function currentWeek(done: Set<number>, override: number | null | undefin
   return LAST_WEEK;
 }
 
-interface ProfileRow { person_id: string; role_title: string | null; path_week: number | null; last_seen_at: string | null }
+interface ProfileRow { person_id: string; role_title: string | null; path_week: number | null; last_seen_at: string | null; brother_id: string | null }
 interface ItemRow { id: string; type: string; title: string; body: string | null; scripture_ref: string | null; media_url: string | null; due_at: string | null; created_at: string; approved_at: string | null; status: string; source_note: string | null }
 interface EventRow { item_id: string; person_id: string; kind: string; body: string | null; at: string }
 interface PostRow { id: string; person_id: string; kind: string; body: string; about_person_id: string | null; pastor_only: boolean; hidden: boolean; created_at: string }
 interface MarkRow { person_id: string; key: string; status: string; body: string | null; shared: boolean; updated_at: string }
 
 async function profiles(db: Db, churchId: string): Promise<Map<string, ProfileRow>> {
-  const { data, error } = await db.from("team_profiles").select("person_id,role_title,path_week,last_seen_at").eq("church_id", churchId).limit(500);
+  const { data, error } = await db.from("team_profiles").select("person_id,role_title,path_week,last_seen_at,brother_id").eq("church_id", churchId).limit(500);
   fail("Profiles read", error);
   return new Map(((data ?? []) as ProfileRow[]).map((p) => [p.person_id, p]));
 }
@@ -191,6 +191,12 @@ export async function homeView(env: HomeEnv, viewer: Viewer, page: TeamMan) {
   const done = weeksDone(marks);
   const profile = profs.get(page.person_id);
   const brothers = r.men.map((m) => ({ person_id: m.person_id, first_name: m.first_name, last_name: m.last_name, role_title: profs.get(m.person_id)?.role_title ?? null, me: m.person_id === page.person_id }));
+  const posts = await wall(db, viewer, r, self);
+  const pair = r.men.find((m) => m.person_id === profile?.brother_id && m.person_id !== page.person_id);
+  const latest = pair ? posts.find((p) => p.author_id === pair.person_id && (p.kind === "prayer" || p.kind === "win") && !p.pastor_only) : undefined;
+  const today = chicagoDay();
+  const monday = weekStartOf(today);
+  const care = await careOf(db, r.church_id, page.person_id, addDays(monday, -49));
   return {
     me: {
       person_id: page.person_id,
@@ -215,7 +221,22 @@ export async function homeView(env: HomeEnv, viewer: Viewer, page: TeamMan) {
     })),
     brothers,
     brother_of_the_day: brotherOfTheDay(r.men, page.person_id),
-    wall: await wall(db, viewer, r, self),
+    wall: posts,
+    brother: pair
+      ? {
+          person_id: pair.person_id,
+          first_name: pair.first_name,
+          last_name: pair.last_name,
+          path: `/${r.church_slug}/${pair.handle}`,
+          latest: latest ? { id: latest.id, kind: latest.kind, body: latest.body, created_at: latest.created_at, prayed: latest.prayed, i_prayed: latest.i_prayed } : null,
+        }
+      : null,
+    care: {
+      week_of: monday,
+      this_week: care.filter((c) => c.day >= monday).length,
+      weeks: [0, 1, 2, 3].map((i) => care.filter((c) => c.day >= addDays(monday, -7 * i) && c.day < addDays(monday, 7 - 7 * i)).length),
+      entries: care.slice(0, 20).map((c) => ({ id: c.id, who: c.who, note: c.note, day: c.day })),
+    },
     study: {
       current_week: currentWeek(done, profile?.path_week),
       set_by_pastor: !!profile?.path_week,
@@ -310,13 +331,15 @@ export async function markStudy(env: HomeEnv, viewer: Viewer, mark: StudyMark) {
   const week = Number(id);
   const validWeek = (kind === "week" || kind === "answer") && Number.isInteger(week) && week >= 1 && week <= LAST_WEEK;
   const validLocus = kind === "locus" && LOCUS_IDS.has(id ?? "");
-  if (!validWeek && !validLocus) throw new TeamRefusal(400, "That isn't a step on the path.");
+  const beat = kind === "rhythm" ? /^(\d{1,3})-(mon|wed|fri|bro)$/.exec(id ?? "") : null;
+  const validBeat = !!beat && Number(beat[1]) >= 1 && Number(beat[1]) <= LAST_WEEK;
+  if (!validWeek && !validLocus && !validBeat) throw new TeamRefusal(400, "That isn't a step on the path.");
   if (mark.status === "clear") {
     const { error } = await db.from("study_marks").delete().eq("church_id", viewer.r.church_id).eq("person_id", self).eq("key", mark.key);
     fail("Study clear", error);
     return { ok: true };
   }
-  const fits = (kind === "week" && mark.status === "done") || (kind === "locus" && (mark.status === "known" || mark.status === "again")) || (kind === "answer" && mark.status === "answer");
+  const fits = ((kind === "week" || kind === "rhythm") && mark.status === "done") || (kind === "locus" && (mark.status === "known" || mark.status === "again")) || (kind === "answer" && mark.status === "answer");
   if (!fits) throw new TeamRefusal(400, "That mark doesn't fit that step.");
   const body = kind === "answer" ? (mark.body ?? "").trim() : null;
   if (kind === "answer" && (!body || body.length > 6000)) throw new TeamRefusal(400, "Write your answer first, under 6,000 characters.");
@@ -325,6 +348,62 @@ export async function markStudy(env: HomeEnv, viewer: Viewer, mark: StudyMark) {
     { onConflict: "church_id,person_id,key" },
   );
   fail("Study write", error);
+  return { ok: true };
+}
+
+// ---------- The week's rhythm, and the shepherding log ----------
+
+/** Today's date at the church (Central time), as YYYY-MM-DD. */
+export function chicagoDay(at = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+}
+export function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+/** The Monday that starts this day's week. */
+export function weekStartOf(day: string): string {
+  const dow = (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;
+  return addDays(day, -dow);
+}
+
+interface CareRow { id: string; person_id: string; who: string; note: string | null; day: string }
+
+async function careOf(db: Db, churchId: string, personId: string | null, since: string): Promise<CareRow[]> {
+  let q = db.from("care_log").select("id,person_id,who,note,day").eq("church_id", churchId).gte("day", since);
+  if (personId) q = q.eq("person_id", personId);
+  const { data, error } = await q.order("day", { ascending: false }).limit(2000);
+  fail("Care read", error);
+  return (data ?? []) as CareRow[];
+}
+
+// A first name or initials, nothing more: "Ruth", "J.D.", "Ruth K.".
+const CARE_WHO = /^\p{L}[\p{L}'.-]{0,19}(?: \p{L}\.?)?$/u;
+const CARE_PER_WEEK = 40;
+
+export interface CareEntry { who: string; note?: string }
+
+/** Ten seconds: who he cared for. Private to him and his pastor; the Lead tab shows counts only. */
+export async function logCare(env: HomeEnv, viewer: Viewer, entry: CareEntry) {
+  const db = serviceClient(env);
+  const self = actorId(viewer);
+  const who = entry.who.trim().replace(/\s+/g, " ");
+  if (!CARE_WHO.test(who)) throw new TeamRefusal(400, "Just a first name or initials, please.");
+  const note = (entry.note ?? "").trim();
+  if (note.length > 280) throw new TeamRefusal(400, "Keep the note short, under 280 characters.");
+  const day = chicagoDay();
+  const already = await careOf(db, viewer.r.church_id, self, weekStartOf(day));
+  if (already.length >= CARE_PER_WEEK) throw new TeamRefusal(429, "That's a full week of care. Thank you. Rest a little.");
+  const { error } = await db.from("care_log").insert({ church_id: viewer.r.church_id, person_id: self, who, note: note || null, day });
+  fail("Care write", error);
+  return { ok: true };
+}
+
+export async function removeCare(env: HomeEnv, viewer: Viewer, id: string) {
+  const { data, error } = await serviceClient(env).from("care_log").delete().eq("church_id", viewer.r.church_id).eq("person_id", actorId(viewer)).eq("id", id).select("id");
+  fail("Care delete", error);
+  if (!(data ?? []).length) throw new TeamRefusal(404, "That entry wasn't found.");
   return { ok: true };
 }
 
@@ -340,7 +419,8 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
   const db = serviceClient(env);
   const r = viewer.r;
   const self = actorId(viewer);
-  const [profs, marks] = await Promise.all([profiles(db, r.church_id), marksOf(db, r.church_id, null)]);
+  const monday = weekStartOf(chicagoDay());
+  const [profs, marks, care] = await Promise.all([profiles(db, r.church_id), marksOf(db, r.church_id, null), careOf(db, r.church_id, null, addDays(monday, -21))]);
   const { data: itemRows, error } = await db
     .from("items")
     .select("id,type,title,body,scripture_ref,media_url,due_at,created_at,approved_at,status,source_note")
@@ -397,6 +477,10 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
       last_seen_at: profs.get(m.person_id)?.last_seen_at ?? null,
       current_week: currentWeek(done, profs.get(m.person_id)?.path_week),
       weeks_done: done.size,
+      brother_id: profs.get(m.person_id)?.brother_id ?? null,
+      // Counts only on the Lead tab. The names live on his own page (he and his pastor can open it).
+      care_this_week: care.filter((c) => c.person_id === m.person_id && c.day >= monday).length,
+      care_four_weeks: care.filter((c) => c.person_id === m.person_id).length,
       palace_known: mine.filter((k) => k.key.startsWith("locus:") && k.status === "known").length,
       notes_total: theirs.length,
       notes_done: states.filter((s) => s.done).length,
@@ -526,7 +610,7 @@ export async function archiveNote(env: HomeEnv, viewer: Viewer, itemId: string) 
   return { ok: true };
 }
 
-export interface ProfileEdit { person_id: string; role_title?: string | null; path_week?: number | null }
+export interface ProfileEdit { person_id: string; role_title?: string | null; path_week?: number | null; brother_id?: string | null }
 
 export async function editProfile(env: HomeEnv, viewer: Viewer, edit: ProfileEdit) {
   const leader = requireLeading(viewer);
@@ -541,7 +625,23 @@ export async function editProfile(env: HomeEnv, viewer: Viewer, edit: ProfileEdi
     if (edit.path_week !== null && !(Number.isInteger(edit.path_week) && edit.path_week >= 1 && edit.path_week <= LAST_WEEK)) throw new TeamRefusal(400, "Pick a week from 1 to 104.");
     row.path_week = edit.path_week;
   }
-  const { error } = await serviceClient(env).from("team_profiles").upsert(row, { onConflict: "church_id,person_id" });
+  const db = serviceClient(env);
+  const b = edit.brother_id;
+  if (b !== undefined && b !== null && (b === edit.person_id || !leader.r.men.some((m) => m.person_id === b))) throw new TeamRefusal(400, "Pick one of the other men.");
+  const { error } = await db.from("team_profiles").upsert(row, { onConflict: "church_id,person_id" });
   fail("Profile write", error);
+  if (b !== undefined) {
+    // Pairs are mutual: whoever was paired with either man is let go first, then the two are paired.
+    const ids = b ? [edit.person_id, b] : [edit.person_id];
+    const { error: cleared } = await db.from("team_profiles").update({ brother_id: null }).eq("church_id", leader.r.church_id).in("brother_id", ids);
+    fail("Pair clear", cleared);
+    const now = new Date().toISOString();
+    const { error: mine } = await db.from("team_profiles").upsert({ church_id: leader.r.church_id, person_id: edit.person_id, brother_id: b, updated_at: now }, { onConflict: "church_id,person_id" });
+    fail("Pair write", mine);
+    if (b) {
+      const { error: his } = await db.from("team_profiles").upsert({ church_id: leader.r.church_id, person_id: b, brother_id: edit.person_id, updated_at: now }, { onConflict: "church_id,person_id" });
+      fail("Pair write", his);
+    }
+  }
   return { ok: true };
 }

@@ -131,8 +131,10 @@ function DraftCard({ draft, changed }: { draft: Draft; changed: () => void }) {
   );
 }
 
-function ManCard({ man, content, saved }: { man: LeadData["men"][number]; content: Content | null; saved: () => void }) {
+function ManCard({ man, men, content, saved }: { man: LeadData["men"][number]; men: LeadData["men"]; content: Content | null; saved: () => void }) {
   const [role, setRole] = useState(man.role_title ?? "");
+  const [brother, setBrother] = useState(man.brother_id ?? "");
+  const pairedWith = men.find((m) => m.person_id === man.brother_id);
   const [week, setWeek] = useState(man.path_week ? String(man.path_week) : "");
   const [editing, setEditing] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -141,7 +143,7 @@ function ManCard({ man, content, saved }: { man: LeadData["men"][number]; conten
   const save = async (e: Event) => {
     e.preventDefault();
     try {
-      await home.profile(man.person_id, { role_title: role || null, path_week: week ? Number(week) : null });
+      await home.profile(man.person_id, { role_title: role || null, path_week: week ? Number(week) : null, ...(brother !== (man.brother_id ?? "") ? { brother_id: brother || null } : {}) });
       setEditing(false);
       setStatus("Saved.");
       saved();
@@ -166,19 +168,27 @@ function ManCard({ man, content, saved }: { man: LeadData["men"][number]; conten
         <li><strong>{man.weeks_done}</strong><span>weeks done</span></li>
         <li><strong>{man.notes_done}/{man.notes_total}</strong><span>sent items done</span></li>
         <li><strong>{man.palace_known}</strong><span>palace spots</span></li>
+        <li><strong>{man.care_this_week}</strong><span>cared for this week</span></li>
       </ul>
+      <p class="hb-muted small">{pairedWith ? `Paired with ${pairedWith.first_name}.` : "Not paired with a brother yet."} {man.care_four_weeks > 0 ? `${man.care_four_weeks} people cared for in the last four weeks.` : ""}</p>
       {weekTitle && <p class="hb-muted small">Now on: {weekTitle}</p>}
       {man.pastor_prayers.map((p) => <p class="hb-reply pastor" key={p.id}><span>Prayer request, just for you · {when(p.at)}</span>{p.body}</p>)}
       {man.replies.map((r, i) => <p class="hb-reply" key={i}><span>Replied to "{r.title}" · {when(r.at)}</span>{r.body}</p>)}
       {man.shared_answers.map((a, i) => <p class="hb-reply" key={`a${i}`}><span>Practice answer, week {a.week} · {when(a.at)}</span>{a.body}</p>)}
       <div class="hb-row tight">
         <a class="hb-link" href={man.path}>Open his page</a>
-        <button class="hb-link" onClick={() => setEditing(!editing)}>{editing ? "Close" : "Role and path week"}</button>
+        <button class="hb-link" onClick={() => setEditing(!editing)}>{editing ? "Close" : "Role, week and brother"}</button>
       </div>
       {editing && (
         <form class="hb-form" onSubmit={save}>
           <label class="hb-field"><span>Church role (shown on the team's private pages)</span><input type="text" maxLength={80} placeholder="e.g. Elder, Pastoral intern, Deacon" value={role} onInput={(e) => setRole(e.currentTarget.value)} /></label>
           <label class="hb-field"><span>Put him on path week (blank lets him move himself)</span><input type="number" min={1} max={104} value={week} onInput={(e) => setWeek(e.currentTarget.value)} /></label>
+          <label class="hb-field"><span>His brother (they pray for and check on each other)</span>
+            <select value={brother} onChange={(e) => setBrother(e.currentTarget.value)}>
+              <option value="">No one yet</option>
+              {men.filter((m) => m.person_id !== man.person_id).map((m) => <option key={m.person_id} value={m.person_id}>{m.name}</option>)}
+            </select>
+          </label>
           <button class="hb-btn">Save</button>
         </form>
       )}
@@ -218,7 +228,7 @@ export function Lead({ content }: { content: Content | null }) {
       )}
       <section aria-labelledby="team-title">
         <h2 id="team-title" class="hb-h2">Your men</h2>
-        {data.men.map((m) => <ManCard key={m.person_id} man={m} content={content} saved={load} />)}
+        {data.men.map((m) => <ManCard key={`${m.person_id}:${m.brother_id ?? ""}`} man={m} men={data.men} content={content} saved={load} />)}
       </section>
       <section aria-labelledby="sent-title">
         <h2 id="sent-title" class="hb-h2">What you've sent</h2>
