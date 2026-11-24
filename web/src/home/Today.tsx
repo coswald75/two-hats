@@ -1,4 +1,4 @@
-// This morning, on one screen: what the pastor sent, the brother to pray for, and the 30 minutes in the truck.
+// This morning, on one screen: what the pastor sent, the brother to pray for, and the 30 minutes on the road.
 import { useEffect, useState } from "preact/hooks";
 import { ApiError } from "../api";
 import { audioFor, audioSrc, dueText, esvLink, home, minutes, nowPlaying, TYPE_LABEL, when, type Content, type HomeData, type Lesson, type Note, type Phase, type Week } from "./model";
@@ -111,7 +111,7 @@ export function Today({ data, content, greeting, week, lesson, onRead, go, reloa
       </section>
 
       <section class="hb-card hb-drive" aria-labelledby="drive">
-        <p class="hb-kicker">Your 30 minutes in the truck</p>
+        <p class="hb-kicker">Your 30 minutes on the road</p>
         <h2 id="drive" class="hb-h2">{lesson ? lesson.title : "This week's lesson"}</h2>
         {lesson ? (
           <>

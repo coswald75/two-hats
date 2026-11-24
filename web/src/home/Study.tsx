@@ -208,7 +208,7 @@ export function Study({ data, content, onRead, reload }: { data: HomeData; conte
     <>
       <section class="hb-hero small">
         <h1>Study to show yourself approved</h1>
-        <p class="hb-muted">The road to ordination, one week at a time. Week {data.study.current_week} of 104{data.study.set_by_pastor ? ", set by your pastor" : ""}. {doneWeeks.length} weeks done.</p>
+        <p class="hb-muted">The road to ordination, one week at a time. Week {data.study.current_week} of 104{data.study.set_by_pastor ? ", set by your pastor" : ""}. {doneWeeks.length} {doneWeeks.length === 1 ? "week" : "weeks"} done.</p>
         <div class="hb-progress"><span style={{ width: `${Math.max(2, (doneWeeks.length / 104) * 100)}%` }} /></div>
       </section>
       <div class="hb-seg" role="tablist">
