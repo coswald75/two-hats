@@ -245,7 +245,8 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
             {page.tab === "week" && !kickoff && <WeekPage board={board} go={go} />}
             {kickoff && <Kickoff onFailure={failed} go={go} />}
             {page.tab === "podcasts" && !kickoff && (samplePlanner ? <Planner onFailure={failed} go={go} /> : <PodcastPlanning onUnavailable={() => setSamplePlanner(true)} />)}
-            {!kickoff && page.tab !== "week" && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} />}
+            {/* The episode list sits under the planner only when there is no plan (the sample planner). */}
+            {!kickoff && page.tab !== "week" && (page.tab !== "podcasts" || samplePlanner) && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} />}
           </>
         )}
       </main>

@@ -338,7 +338,7 @@ export function DriveCard({ data, content, onRead, reload }: { data: HomeData; c
       <p class="hb-kicker">Your 30 minutes on the road</p>
       <div class="hb-drive-head">
         <div class="hb-drive-copy">
-          <h2 id="drive-title">{d.day}:<br />{d.lead}</h2>
+          <h2 id="drive-title" aria-label={`${d.day}: ${d.lead}`} title={`${d.day}: ${d.lead}`}><span class="hb-drive-title">{d.day}:<br />{d.lead}</span></h2>
           <p class="hb-drive-meta">{d.clips.length} {d.clips.length === 1 ? "clip" : "clips"} · {minutes(total)}</p>
         </div>
         {d.clips.length > 0 && (
@@ -384,7 +384,7 @@ export function SmallThings({ data, content, go, reload }: { data: HomeData; con
   const done = [...r.drives.map((d) => beat(d.key)), locusMark === "known", answered, beat("bro"), cared];
   const count = done.filter(Boolean).length;
   const [caring, setCaring] = useState(false);
-  const heading = count === done.length ? "A full week. Well done." : count === 0 ? `${done.length} small things this week` : `${count} of ${done.length} small things this week`;
+  const heading = count === done.length ? "A full week. Well done." : `${count} of ${done.length} small things this week`;
   return (
     <section class="hb-things" aria-labelledby="small-things">
       <h2 id="small-things" class="hb-h2">{heading}</h2>

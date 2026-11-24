@@ -268,3 +268,11 @@ button.hb-tick.on { background: none; }
 @media (min-width: 640px) { .hb-tabs { max-width: 40rem; } }
 .hb-tab { min-height: 56px; font-size: 12px; line-height: 16px; }
 .hb-tab svg { width: 24px; height: 24px; }
+
+/* Design v1 review fixes (Nov 24) */
+.hb-drive-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.hb-note.hb-card { padding: 0; }
+.hb-note .hb-note-head { padding: 16px 16px 10px 20px; }
+.hb-note .hb-note-body { padding: 0 16px 16px 20px; }
+.hb-brother-words { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.hb-carry .hb-text-link { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; flex-shrink: 0; }

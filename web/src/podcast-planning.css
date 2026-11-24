@@ -49,11 +49,9 @@
 
 .pp-ship { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 4px; }
 .pp-ship-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--th-radius-btn); background: var(--th-teal); color: var(--th-on-teal); font: 600 14px/20px Inter, system-ui, sans-serif; cursor: pointer; }
-.pp-ship-btn:hover:not(:disabled) { background: var(--th-teal-dark); }
+.pp-ship-btn:hover:not(:disabled):not(.locked) { background: var(--th-teal-dark); }
 .pp-ship-btn:focus-visible { outline: 3px solid var(--th-rust); outline-offset: 2px; }
 .pp-ship-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.pp-ship-btn.locked:disabled { background: var(--th-teal); color: var(--th-on-teal); opacity: 0.92; cursor: not-allowed; }
-.pp-ship-btn.off:disabled { background: var(--th-surface); color: var(--th-text-3); box-shadow: inset 0 0 0 1px var(--th-rule); cursor: not-allowed; }
 .pp-confirm { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 10px 12px; background: var(--th-highlight); border-radius: var(--th-radius-btn); font-size: 13px; line-height: 18px; }
 .pp-confirm p { margin: 0; }
 .pp-confirm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
@@ -71,3 +69,8 @@
   .pp-fields, .pp-days3 { grid-template-columns: 1fr; }
   .pp-voicing { flex-direction: column; align-items: flex-start; }
 }
+
+/* One locked look whenever Ship it can't run: muted outline, a lock, the reason below. */
+.pp-ship-btn.locked { background: var(--th-surface); color: var(--th-text-3); box-shadow: inset 0 0 0 1px var(--th-rule); cursor: not-allowed; }
+.pp-fields > .pp-needs { grid-column: 1 / -1; margin: 0; padding: 10px 12px; border-radius: var(--th-radius-btn); background: var(--th-highlight); color: var(--th-text); font-weight: 600; }
+.pp-needs-days { font-weight: 400; color: var(--th-text-2); }

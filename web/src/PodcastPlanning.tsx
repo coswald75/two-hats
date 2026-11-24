@@ -94,7 +94,7 @@ function DayCard({ week, day, voicing, onShipped }: { week: PodcastWeek; day: Po
         </div>
         {a && (waiting
           ? <span class="pp-pill waiting">Waiting on Aristoi audio ({a.pieces_on_site} of {a.pieces})</span>
-          : <span class="pp-pill ready">Ready to ship</span>)}
+          : <span class="pp-pill ready">{voicing ? "Ready to ship" : "Script ready"}</span>)}
       </div>
       {!a ? (
         <p class="pp-none" id={`why-${week.week_start}-${day.day}`}>Not ready yet: no Aristoi episode for this day.</p>
@@ -111,7 +111,6 @@ function DayCard({ week, day, voicing, onShipped }: { week: PodcastWeek; day: Po
           <div class="pp-meter" role="progressbar" aria-label={`${name}'s episode: premade time`} aria-valuemin={0} aria-valuemax={1800} aria-valuenow={Math.min(1800, premade)} aria-valuetext={`${a.placed_length} premade of 30:00`}>
             <span style={{ width: `${Math.min(100, (premade / 1800) * 100)}%` }} />
           </div>
-          {a.needs_new.length > 0 && <p class="pp-needs">You cover: {a.needs_new.join(", ")}</p>}
         </>
       )}
       <ShipButton week={week} day={day} voicing={voicing} onShipped={onShipped} />
@@ -133,10 +132,18 @@ function ShipButton({ week, day, voicing, onShipped }: { week: PodcastWeek; day:
   const [error, setError] = useState<string | null>(null);
   const name = DAY_NAME[day.day];
   const missing = !week.greeting.trim() || !week.farewell.trim();
-  const audioReady = !!day.aristoi && day.aristoi.pieces_on_site >= day.aristoi.pieces;
-  // Everything else is in place and only the voicing key is missing: a lock, not an error.
-  const needsVoicing = !voicing && audioReady && !missing;
-  const reason = needsVoicing ? null : !audioReady || voicing ? (day.blocked ?? (missing ? "Write this week's greeting and farewell first." : null)) : missing ? "Write this week's greeting and farewell first." : day.blocked;
+  const a = day.aristoi;
+  // One reason, the first thing in the way. No episode is said on the card itself, so nothing repeats here.
+  const reason = !a
+    ? day.blocked ?? "No Aristoi episode for this day."
+    : a.pieces_on_site < a.pieces
+      ? "Waiting on Aristoi audio. It isn't on the site yet."
+      : missing
+        ? "Write this week's greeting and farewell first."
+        : !voicing
+          ? "Needs voicing"
+          : day.blocked;
+  const locked = !!reason;
   const warn = day.warning;
   const ship = async () => {
     setBusy(true);
@@ -157,13 +164,13 @@ function ShipButton({ week, day, voicing, onShipped }: { week: PodcastWeek; day:
     <div class="pp-ship">
       {!confirming && (
         <button
-          class={needsVoicing ? "pp-ship-btn locked" : reason ? "pp-ship-btn off" : "pp-ship-btn"}
-          disabled={!!reason || needsVoicing}
-          aria-describedby={reason || needsVoicing ? why : undefined}
-          onClick={() => setConfirming(true)}
+          class={locked ? "pp-ship-btn locked" : "pp-ship-btn"}
+          aria-disabled={locked ? "true" : undefined}
+          aria-describedby={locked ? why : undefined}
+          onClick={() => { if (!locked) setConfirming(true); }}
           aria-label={label}
         >
-          {needsVoicing && <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="11" width="12" height="9" rx="2" /><path d="M9 11V8a3 3 0 0 1 6 0v3" /></svg>}
+          {locked && <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="11" width="12" height="9" rx="2" /><path d="M9 11V8a3 3 0 0 1 6 0v3" /></svg>}
           {day.shipped ? "Re-ship" : "Ship it"}
         </button>
       )}
@@ -177,10 +184,9 @@ function ShipButton({ week, day, voicing, onShipped }: { week: PodcastWeek; day:
           </div>
         </div>
       )}
-      {needsVoicing && <p class="pp-why" id={why}>Needs voicing</p>}
       {day.shipped && <p class="pp-shipped">Shipped {stamp(day.shipped.at)} · {mins(day.shipped.seconds)}</p>}
-      {!reason && !needsVoicing && warn && !confirming && <p class="pp-warn-small">{warn}</p>}
-      {reason && day.aristoi && <p class="pp-why" id={why}>{reason}</p>}
+      {!locked && warn && !confirming && <p class="pp-warn-small">{warn}</p>}
+      {locked && a && <p class="pp-why" id={why}>{reason}</p>}
       {error && <p class="error" role="alert">{error}</p>}
     </div>
   );
@@ -188,9 +194,15 @@ function ShipButton({ week, day, voicing, onShipped }: { week: PodcastWeek; day:
 
 function WeekView({ week, voicing, onChange, importers }: { week: PodcastWeek; voicing: boolean; onChange: (week: PodcastWeek) => void; importers: ConnectorView[] }) {
   const set = (field: Field) => (value: string) => onChange({ ...week, [field]: value });
+  // Empty slots across the week's drives, said once above the boxes where he'd cover them.
+  const cover = [...new Set(week.days.flatMap((d) => d.aristoi?.needs_new ?? []))];
+  const coverDays = week.days.filter((d) => d.aristoi?.needs_new.length).map((d) => DAY_NAME[d.day]);
   return (
     <section class="pp-week" aria-label={`Week of ${short(week.week_start)}`}>
       <div class="pp-fields">
+        {cover.length > 0 && (
+          <p class="pp-needs">You cover: {cover.join(", ")}<span class="pp-needs-days"> ({coverDays.join(", ")})</span></p>
+        )}
         <TextCell week={week} field="greeting" label="Your weekly greeting" placeholder="Good morning, men. ..." onSaved={set("greeting")} />
         <TextCell
           week={week}
