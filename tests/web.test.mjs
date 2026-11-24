@@ -1733,13 +1733,14 @@ test("the web Worker reaches the data only through the shared layer", () => {
 test("the web wrangler config has no route, so nothing here claims a domain", () => {
   const config = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
   assert.ok(!/"routes"/.test(config));
-  // The only plain vars are the public demo switch and the call line's public origin; secrets never go in this file.
+  // The only plain vars are the public demo switch, the call line's public origin and the team church ids
+  // (ids only, no names or contacts); secrets never go in this file.
   const vars = config.match(/"vars":\s*\{([^}]*)\}/g) ?? [];
-  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"(?:open|passcode)"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?\s*\}$/.test(block)));
+  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"(?:open|passcode)"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?(,\s*"TEAM_CHURCH_IDS":\s*"[0-9a-f-]{36}(,[0-9a-f-]{36})*")?\s*\}$/.test(block)));
 });
 
 test("onboarding copy has no em dash and does not name a prohibited network", () => {
-  for (const file of ["../web/src/Onboarding.tsx", "../web/src/onboarding/crm.ts", "../web/src/onboarding/model.ts", "../web/src/onboarding/onboarding.css", "../web/src/onboarding/DatabaseSection.tsx", "../web/src/onboarding/spreadsheet.ts", "../web/src/onboarding/planning-center.ts", "../web/src/App.tsx", "../web/src/bots/Bots.tsx", "../web/src/bots/aa-settings.ts", "../web/src/bots/permissions.ts", "../web/src/bots/provbot-inventory.ts", "../web/src/bots/bots.css"]) {
+  for (const file of ["../web/src/Onboarding.tsx", "../web/src/onboarding/crm.ts", "../web/src/onboarding/model.ts", "../web/src/onboarding/onboarding.css", "../web/src/onboarding/DatabaseSection.tsx", "../web/src/onboarding/spreadsheet.ts", "../web/src/onboarding/planning-center.ts", "../web/src/App.tsx", "../web/src/bots/Bots.tsx", "../web/src/bots/aa-settings.ts", "../web/src/bots/permissions.ts", "../web/src/bots/provbot-inventory.ts", "../web/src/bots/bots.css", "../web/src/Home.tsx", "../web/worker/team.ts"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.ok(!source.includes("\u2014"), file);
     assert.ok(!source.includes("Sovereign Grace"), file);
