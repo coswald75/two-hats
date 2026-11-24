@@ -295,7 +295,7 @@ export function parseReading(raw: string): Reading | null {
   };
 }
 
-async function anthropic(env: Env, body: Record<string, unknown>, fetchImpl: typeof fetch): Promise<{ content?: Array<Record<string, unknown>>; stop_reason?: string }> {
+export async function anthropic(env: Env, body: Record<string, unknown>, fetchImpl: typeof fetch): Promise<{ content?: Array<Record<string, unknown>>; stop_reason?: string }> {
   const key = env.ANTHROPIC_API_KEY ?? "";
   if (!key) throw new Error("anthropic_not_configured");
   const response = await fetchImpl("https://api.anthropic.com/v1/messages", {
@@ -308,7 +308,7 @@ async function anthropic(env: Env, body: Record<string, unknown>, fetchImpl: typ
   return (await response.json()) as { content?: Array<Record<string, unknown>>; stop_reason?: string };
 }
 
-function textOf(content: Array<Record<string, unknown>> | undefined): string {
+export function textOf(content: Array<Record<string, unknown>> | undefined): string {
   return (content ?? [])
     .filter((part) => part.type === "text" && typeof part.text === "string")
     .map((part) => part.text as string)

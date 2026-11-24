@@ -1064,3 +1064,22 @@ button.wide {
   width: 100%;
   box-sizing: border-box;
 }
+
+/* A team man's home page: one column, big type, nothing to hunt for. */
+.home { max-width: 40rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; font-size: 1.125rem; }
+.home-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+.home h1 { font-size: 2rem; margin: 0.25rem 0 0.5rem; }
+.home h2 { font-size: 1.35rem; margin: 0 0 0.5rem; }
+.home-chat, .home-more { margin-top: 1.5rem; padding: 1.25rem; border: 1px solid var(--line, #ddd); border-radius: 12px; background: var(--card, #fff); }
+.chat-log { display: flex; flex-direction: column; gap: 0.75rem; margin: 1rem 0; max-height: 60vh; overflow-y: auto; }
+.chat-turn { margin: 0; padding: 0.75rem 1rem; border-radius: 10px; white-space: pre-wrap; line-height: 1.5; }
+.chat-turn.mine { background: #eef2f7; align-self: flex-end; max-width: 90%; }
+.chat-turn.bot { background: #f7f5ef; align-self: flex-start; max-width: 95%; }
+.chat-who { display: block; font-size: 0.85rem; font-weight: 600; opacity: 0.7; margin-bottom: 0.2rem; }
+.chat-starters { display: flex; flex-direction: column; gap: 0.5rem; }
+.chat-starter { text-align: left; font-size: 1.05rem; padding: 0.75rem 1rem; min-height: 44px; }
+.chat-form textarea { width: 100%; font: inherit; font-size: 1.125rem; padding: 0.75rem; border-radius: 8px; border: 1px solid var(--line, #ccc); box-sizing: border-box; }
+.chat-form .primary { min-height: 48px; font-size: 1.1rem; margin-top: 0.5rem; }
+@media (max-width: 480px) { .home h1 { font-size: 1.6rem; } .home-chat, .home-more { padding: 1rem; } }
+.home-prepking textarea, .home-prepking input { width: 100%; font: inherit; font-size: 1.125rem; box-sizing: border-box; }
+.home-prepking .primary { min-height: 48px; font-size: 1.1rem; margin-top: 0.5rem; }

@@ -68,3 +68,45 @@ export async function endSession(env: IdentityEnv, request: Request) {
   if (token) await env.OAUTH_KV.delete(await keyFor(token));
   return cookie(request, "", 0);
 }
+
+// A team man's own home page: its own cookie and KV prefix, so it can never be read as a leader's
+// session and opens no leader route.
+const MEMBER_COOKIE = "th_member";
+const memberKeyFor = async (token: string) => `th:member-session:${(await keyFor(token)).slice("th:web-session:".length)}`;
+
+export interface MemberProps extends Record<string, unknown> {
+  role: "member";
+  person_id: string;
+  church_id: string;
+  email: string;
+}
+
+function memberTokenFrom(request: Request) {
+  const cookies = request.headers.get("cookie")?.split(";") ?? [];
+  const pair = cookies.map((c) => c.trim()).find((c) => c.startsWith(`${MEMBER_COOKIE}=`));
+  return pair?.slice(MEMBER_COOKIE.length + 1) || null;
+}
+
+function memberCookie(request: Request, value: string, maxAge: number) {
+  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+  return `${MEMBER_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`;
+}
+
+export async function startMemberSession(env: IdentityEnv, request: Request, props: MemberProps) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+  await env.OAUTH_KV.put(await memberKeyFor(token), JSON.stringify(props), { expirationTtl: MAX_AGE_SECONDS });
+  return memberCookie(request, token, MAX_AGE_SECONDS);
+}
+
+export async function readMemberSession(env: IdentityEnv, request: Request): Promise<MemberProps | null> {
+  const token = memberTokenFrom(request);
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return null;
+  const props = await env.OAUTH_KV.get<MemberProps>(await memberKeyFor(token), "json");
+  return props?.role === "member" ? props : null;
+}
+
+export async function endMemberSession(env: IdentityEnv, request: Request) {
+  const token = memberTokenFrom(request);
+  if (token) await env.OAUTH_KV.delete(await memberKeyFor(token));
+  return memberCookie(request, "", 0);
+}

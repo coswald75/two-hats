@@ -66,7 +66,7 @@ export async function leaderProps(env: IdentityEnv, userId: string, email: strin
   return { user_id: userId, person_id: data.person_id, church_id: data.church_id, role: "leader", email };
 }
 
-async function secretMatches(given: string, secret: string) {
+export async function secretMatches(given: string, secret: string) {
   // Comparing fixed-length digests byte by byte, without an early exit, leaks nothing useful.
   const digest = async (value: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
   const [a, b] = await Promise.all([digest(given), digest(secret)]);

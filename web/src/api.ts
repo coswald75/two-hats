@@ -13,7 +13,7 @@ export class ApiError extends Error {
 export interface Session {
   signed_in: boolean;
   email: string | null;
-  sign_in: { email_code: boolean; passcode: boolean };
+  sign_in: { email_code: boolean; passcode: boolean; team?: boolean };
 }
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
@@ -30,6 +30,27 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 
 type Changed = { board: BoardData };
 type Planned = { planner: PlannerView | null };
+
+export interface TeamMe {
+  kind: "member" | "leader";
+  first_name: string | null;
+  church_name: string;
+  path: string | null;
+}
+
+export interface TeamPage {
+  first_name: string;
+  church_name: string;
+  path: string;
+  own: boolean;
+  viewer: "member" | "leader";
+  requester: { name: string; email: string };
+}
+
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
 
 export const api = {
   session: () => call<Session>("/api/session"),
@@ -49,5 +70,11 @@ export const api = {
   saveAaBot: (change: { settings?: unknown; elder?: { person_id: string; phone?: string; email?: string } }) => call<AaBotView>("/api/bots/aa", change),
   webBot: () => call<WebBotView>("/api/bots/web"),
   saveWebBot: (resources: Record<string, { enabled: boolean; level: string }>) => call<WebBotView>("/api/bots/web", { resources }),
+  teamSignIn: (email: string, password: string) => call<{ signed_in: true; path: string }>("/api/team/sign-in", { email, password }),
+  teamSignOut: () => call("/api/team/sign-out", {}),
+  teamMe: () => call<TeamMe>("/api/team/me"),
+  teamPage: (path: string) => call<TeamPage>(`/api/team/page?path=${encodeURIComponent(path)}`),
+  prepKing: (ask: { passage: string; sunday?: string; notes?: string }) => call<{ sent: true }>("/api/team/prep-king", ask),
+  teamChat: (messages: ChatTurn[]) => call<{ reply: string }>("/api/team/chat", { messages }),
   changePlanner: (action: PlannerAction) => call<Planned>("/api/planner", action),
 };
