@@ -90,7 +90,7 @@ function DayCard({ week, day, voicing, onShipped }: { week: PodcastWeek; day: Po
       <div class="pp-day-top">
         <div>
           <p class="pp-dayname">{name}</p>
-          <p class="pp-date">{short(day.date)}{a ? ` · Week ${a.week}${a.episode}` : ""}{a?.seasonal_note ? ` · ${a.seasonal_note}` : ""}</p>
+          <p class="pp-date">{short(day.date)}{a ? ` · Week ${a.week}${a.episode}` : ""}</p>
         </div>
         {a && (waiting
           ? <span class="pp-pill waiting">Waiting on Aristoi audio ({a.pieces_on_site} of {a.pieces})</span>
@@ -119,6 +119,7 @@ function DayCard({ week, day, voicing, onShipped }: { week: PodcastWeek; day: Po
         <details class="pp-notes-more">
           <summary>Show episode notes</summary>
           <p>{a.summary}</p>
+          {a.seasonal_note && <p>{a.seasonal_note}</p>}
           {a.sources.length > 0 && <ul>{a.sources.map((x) => <li key={x}>{x}</li>)}</ul>}
         </details>
       )}

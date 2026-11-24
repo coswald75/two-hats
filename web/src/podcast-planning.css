@@ -33,7 +33,7 @@
 .pp-day-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .pp-dayname { margin: 0; color: var(--th-text-3); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .pp-date { margin: 2px 0 0; color: var(--th-text-2); font-size: 13px; line-height: 18px; }
-.pp-pill { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 10px; border-radius: 999px; font-size: 11px; line-height: 16px; font-weight: 600; text-align: right; }
+.pp-pill { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 10px; border-radius: 999px; font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
 .pp-pill.ready { background: var(--th-tint); color: var(--th-teal-dark); }
 .pp-pill.waiting { background: var(--th-amber-bg); color: var(--th-amber); }
 .pp-theme { margin: 0; font-family: var(--th-serif); font-size: 18px; line-height: 24px; font-weight: 600; }
