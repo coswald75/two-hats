@@ -42,7 +42,7 @@ import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/
 import { endManSession, endMemberSession, endSession, readManSession, readMemberSession, readSession, startManSession, startMemberSession, startSession } from "./session";
 import { AUDIO, feedFor, feedRoute, newFeed, stopFeed, streamAudio, type AudioEnv } from "./audio";
 import { actorId, archiveNote, CONTENT, discardDraft, editProfile, feedOwner, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
-import { chat, currentMember, prepKing, leaderViewer, meView, pageMan, pageView, signInTeam, teamOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
+import { chat, currentMember, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
 /** The demo church here also has episodes and the Pathway. */
 export class MockChurchStore extends BaseMockStore implements PlannerStore {
@@ -308,6 +308,7 @@ async function teamRoute(request: Request, env: Env, url: URL) {
     if (pathname === "/api/team/sign-out" && isPost) return json({ signed_in: false }, 200, await endMemberSession(env, request));
     const viewer = await teamViewer(request, env);
     if (pathname === "/api/team/me" && request.method === "GET") return json(meView(viewer));
+    if (pathname === "/api/team/paths" && request.method === "GET") return json(rosterPaths(viewer));
     if (pathname === "/api/team/page" && request.method === "GET") return json(pageView(viewer, url.searchParams.get("path") ?? ""));
     if (pathname === "/api/team/prep-king" && isPost) return json(await prepKing(env, viewer, await bodyOf(request, prepKingSchema)));
     if (pathname === "/api/team/chat" && isPost) return json(await chat(env, viewer, (await bodyOf(request, chatSchema)).messages));

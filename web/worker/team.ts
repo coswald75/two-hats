@@ -127,6 +127,12 @@ export function meView(viewer: Viewer) {
   };
 }
 
+/** Every man's page in the leader's church, so the board's team cards can link to them. Leaders only. */
+export function rosterPaths(viewer: Viewer): { paths: Record<string, string> } {
+  if (viewer.kind !== "leader") throw new TeamRefusal(403, "Only the pastor can do that.");
+  return { paths: Object.fromEntries(viewer.r.men.map((m) => [m.person_id, pathOf(viewer.r, m)])) };
+}
+
 /** A man may open only his own page; a leader, any page in his church. */
 export function pageMan(viewer: Viewer, pathname: string): TeamMan {
   const parsed = parseHomePath(pathname);

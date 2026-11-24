@@ -190,7 +190,8 @@ export async function homeView(env: HomeEnv, viewer: Viewer, page: TeamMan) {
   const events = await eventsOf(db, r.church_id, page.person_id, items.map((i) => i.id));
   const done = weeksDone(marks);
   const profile = profs.get(page.person_id);
-  const brothers = r.men.map((m) => ({ person_id: m.person_id, first_name: m.first_name, last_name: m.last_name, role_title: profs.get(m.person_id)?.role_title ?? null, me: m.person_id === page.person_id }));
+  // Only a leader gets the links: a man can open his own page and no other.
+  const brothers = r.men.map((m) => ({ person_id: m.person_id, first_name: m.first_name, last_name: m.last_name, role_title: profs.get(m.person_id)?.role_title ?? null, me: m.person_id === page.person_id, ...(viewer.kind === "leader" ? { path: `/${r.church_slug}/${m.handle}` } : {}) }));
   const posts = await wall(db, viewer, r, self);
   const pair = r.men.find((m) => m.person_id === profile?.brother_id && m.person_id !== page.person_id);
   const latest = pair ? posts.find((p) => p.author_id === pair.person_id && (p.kind === "prayer" || p.kind === "win") && !p.pastor_only) : undefined;

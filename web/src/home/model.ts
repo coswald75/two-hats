@@ -21,6 +21,8 @@ export interface Brother {
   last_name: string;
   role_title: string | null;
   me: boolean;
+  /** Only for a leader: a man can't open another man's page. */
+  path?: string;
 }
 
 export interface Post {

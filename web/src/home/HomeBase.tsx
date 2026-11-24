@@ -111,6 +111,13 @@ export function HomeBase({ path, onSignedOut, signOut }: { path: string; onSigne
         {tab === "brothers" && <Brothers data={data} reload={reload} />}
         {tab === "tools" && <Tools data={data} path={path} />}
         {tab === "lead" && data.me.can_lead && <Lead content={content} />}
+        {data.me.viewer === "member" && (
+          <p class="hb-leader-hint">
+            Leader?{" "}
+            <button class="hb-link" onClick={() => { sessionStorage.setItem("th-after-leader", `${window.location.pathname}#lead`); signOut(); }}>Sign in here</button>
+            {" "}to send notes and set up the men.
+          </p>
+        )}
       </main>
       <nav class="hb-tabs" aria-label="Sections">
         {tabs.map((t) => (

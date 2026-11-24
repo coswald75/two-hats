@@ -432,3 +432,13 @@ textarea:focus-visible {
 .stage.now {
   background: var(--th-rust);
 }
+
+/* A team card that opens the man's page: the name's link covers the card; anything else clickable sits above it. */
+.person.linked { position: relative; cursor: pointer; }
+.person.linked:hover { border-color: currentColor; }
+.person-link { color: inherit; text-decoration: none; }
+.person-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.person-link:focus-visible { outline: none; }
+.person.linked:has(.person-link:focus-visible) { outline: 3px solid #1f5f6b; outline-offset: 2px; }
+.person.linked details, .person.linked summary { position: relative; z-index: 1; }
+.person-open { margin: 8px 0 0; font-size: 0.85rem; font-weight: 600; color: #1f5f6b; }
