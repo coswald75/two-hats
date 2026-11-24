@@ -1659,6 +1659,28 @@ describe("with Supabase secrets", () => {
     assert.ok(planner.episodes.some((e) => !e.auto_publish), "the refused calls changed nothing");
   });
 
+  test("a real church still sees the empty podcast tile grid, not a sample plan", async () => {
+    const { who: lee } = await signInAs(OTHER_USER);
+    const browser = await chromium.launch();
+    const context = await browser.newContext({ baseURL: base });
+    await context.addCookies([{ name: "th_session", value: lee.cookie().split("=")[1], url: base }]);
+    const page = await context.newPage();
+    try {
+      await page.goto("/podcasts");
+      await page.getByRole("heading", { name: "This Week's Podcasts", level: 1 }).waitFor();
+      assert.equal(await page.locator(".pl-empty-table").count(), 1);
+      assert.equal(await page.locator(".pl-episode").count(), 4);
+      assert.match(await page.locator(".planner").innerText(), /No episodes yet/);
+      assert.match(await page.locator(".planner").innerText(), /isn't set up for this church yet/);
+      assert.equal(await page.getByRole("button", { name: "Publish" }).count(), 0);
+      assert.equal(await page.getByText("Sample plan.").count(), 0);
+      assert.equal(await page.getByText("Ask Claude to write one for the men.").count(), 0);
+      assert.equal(await page.locator("main").getByText("No episodes yet").count(), 2);
+    } finally {
+      await browser.close();
+    }
+  });
+
   test("a church_id in the request can't move a leader into another church", async () => {
     const { who: sam } = await signInAs(SAM_USER);
     const response = await sam.post(`/api/drafts/${OTHER_DRAFT}/edit`, { title: "Taken", church_id: OTHER_CHURCH });
