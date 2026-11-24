@@ -1906,6 +1906,7 @@ describe("with Supabase secrets", () => {
     // Nothing here reaches either real service.
     const issued = new Set();
     const tokenCalls = [];
+    const apiAgents = [];
     let cx;
     const WEEK = "2026-11-30";
     before(async () => {
@@ -1920,7 +1921,7 @@ describe("with Supabase secrets", () => {
           };
           if (req.method === "POST" && (url.pathname === "/token" || url.pathname === "/oauth/token")) {
             const form = Object.fromEntries(new URLSearchParams(raw));
-            tokenCalls.push({ path: url.pathname, ...form });
+            tokenCalls.push({ path: url.pathname, ua: req.headers["user-agent"], ...form });
             if (form.grant_type === "authorization_code" && form.code !== "good-code") return send(400, { error: "invalid_grant" });
             if (form.grant_type === "refresh_token" && !String(form.refresh_token).startsWith("refresh-")) return send(400, { error: "invalid_grant" });
             const access = `access-${randomBytes(8).toString("hex")}`;
@@ -1944,6 +1945,7 @@ describe("with Supabase secrets", () => {
             return res.end();
           }
           const bearer = (req.headers.authorization ?? "").replace("Bearer ", "");
+          apiAgents.push(req.headers["user-agent"]);
           if (!issued.has(bearer)) return send(401, { error: "bad token" });
           if (url.pathname === "/calendar/v3/calendars/primary") return send(200, { id: "sam@example.com", summary: "sam@example.com" });
           if (url.pathname === "/calendar/v3/calendars/primary/events") {
@@ -2050,6 +2052,26 @@ describe("with Supabase secrets", () => {
       // A denied sign-in comes back with an error and saves nothing new.
       const denied = await connectFlow(sam, "planning-center");
       assert.match((await sam.get(`/connectors/callback/planning-center?error=access_denied&state=${denied.searchParams.get("state")}`)).headers.get("location"), /error=denied/);
+    });
+
+    test("Planning Center calls name the app, and a refused code lands on 'didn't finish' with nothing saved", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const auth = await connectFlow(sam, "planning-center");
+      const done = await sam.get(`/connectors/callback/planning-center?code=good-code&state=${auth.searchParams.get("state")}`);
+      assert.equal(done.headers.get("location"), "/connectors?connected=planning-center");
+      const exchange = tokenCalls.filter((c) => c.path === "/oauth/token").at(-1);
+      assert.match(exchange.ua ?? "", /^Two Hats \(/, "the token call names the app");
+      assert.equal(exchange.redirect_uri, `${base}/connectors/callback/planning-center`);
+      assert.equal(exchange.client_id, "pco-test-client");
+      assert.ok(exchange.code_verifier, "PKCE verifier sent");
+      assert.ok(apiAgents.length && apiAgents.every((a) => /^Two Hats \(/.test(a ?? "")), "API reads name the app");
+      // A code the provider refuses: back to the page with the plain message, and the old row stays.
+      const before = await rows("select token_sealed from twohats.connectors where church_id = $1 and provider = 'planning-center'", [DEMO_CHURCH]);
+      const again = await connectFlow(sam, "planning-center");
+      const refused = await sam.get(`/connectors/callback/planning-center?code=stale-code&state=${again.searchParams.get("state")}`);
+      assert.equal(refused.headers.get("location"), "/connectors?error=token");
+      const after = await rows("select token_sealed from twohats.connectors where church_id = $1 and provider = 'planning-center'", [DEMO_CHURCH]);
+      assert.deepEqual(after, before);
     });
 
     test("coming back from another site: the Strict session cookie is left off, so the callback bounces once and connects", async () => {

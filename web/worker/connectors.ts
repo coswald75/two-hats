@@ -122,6 +122,7 @@ export async function connectorList(env: ConnectorEnv, props: Props) {
 
 // ---------- Connect ----------
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const stateKey = (state: string) => `th:connector-state:${state}`;
 const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 async function challengeOf(verifier: string) {
@@ -152,6 +153,23 @@ export async function startConnect(env: ConnectorEnv, props: Props, p: Provider,
   return { url: url.toString() };
 }
 
+// Planning Center asks every API call to name the app; without it a call may get 403.
+const USER_AGENT = "Two Hats (https://two-hats-web.chris-386.workers.dev)";
+const clip = (v: unknown) => (typeof v === "string" ? v.replace(/[^\x20-\x7e]/g, "").slice(0, 200) : undefined);
+
+/** What went wrong at the token step, safe to log: no secrets, codes or tokens. */
+export function tokenFailure(p: Provider, grant: string | null, response: Response, payload: { access_token?: unknown; error?: unknown; error_description?: unknown } | null) {
+  return {
+    provider: p,
+    grant,
+    status: response.status,
+    content_type: clip(response.headers.get("content-type")),
+    error: clip(payload?.error),
+    error_description: clip(payload?.error_description),
+    got_token: !!payload?.access_token,
+  };
+}
+
 async function tokenCall(env: ConnectorEnv, p: Provider, form: URLSearchParams, previousRefresh = ""): Promise<Tokens> {
   if (p === "google-calendar") {
     form.set("client_id", env.GOOGLE_CLIENT_ID!.trim());
@@ -160,15 +178,18 @@ async function tokenCall(env: ConnectorEnv, p: Provider, form: URLSearchParams, 
     form.set("client_id", env.PCO_CLIENT_ID!.trim());
     if (env.PCO_CLIENT_SECRET?.trim()) form.set("client_secret", env.PCO_CLIENT_SECRET.trim());
   }
-  const response = await fetch(urls(env, p).token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: form });
-  const payload = (await response.json().catch(() => null)) as { access_token?: string; refresh_token?: string; expires_in?: number } | null;
-  // The status only: a token response is never logged.
-  if (!response.ok || !payload?.access_token) throw new ConnectorError(502, `${NAME[p]} didn't connect (${response.status}). Try again.`);
+  const response = await fetch(urls(env, p).token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": USER_AGENT }, body: form });
+  const payload = (await response.json().catch(() => null)) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: unknown; error_description?: unknown } | null;
+  if (!response.ok || !payload?.access_token) {
+    // Only the status and the provider's OAuth error fields: never the form, the code or a token.
+    console.error("connector token failed", JSON.stringify(tokenFailure(p, form.get("grant_type"), response, payload)));
+    throw new ConnectorError(502, `${NAME[p]} didn't connect (${response.status}). Try again.`);
+  }
   return { access_token: payload.access_token, refresh_token: payload.refresh_token || previousRefresh, expires_at: Date.now() + (payload.expires_in ?? 3600) * 1000 };
 }
 
 async function apiJson(url: string, token: string, p: Provider): Promise<unknown> {
-  const response = await fetch(url, { headers: { authorization: `Bearer ${token}`, accept: "application/json" } });
+  const response = await fetch(url, { headers: { authorization: `Bearer ${token}`, accept: "application/json", "user-agent": USER_AGENT } });
   if (response.status === 401) throw new ConnectorError(409, `${NAME[p]} asked to be connected again.`);
   if (!response.ok) throw new ConnectorError(502, `${NAME[p]} didn't answer (${response.status}). Try again.`);
   return response.json();
@@ -197,16 +218,22 @@ export async function finishConnect(env: ConnectorEnv, props: Props | null, p: P
   if (!saved || saved.provider !== p || !props || props.church_id !== saved.church_id) return back("error=state");
   const code = url.searchParams.get("code");
   if (!code || url.searchParams.get("error")) return back("error=denied");
+  let stage = "token";
   try {
     const tokens = await tokenCall(env, p, new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: `${url.origin}${callbackPath(p)}`, code_verifier: saved.verifier }));
+    stage = "label";
     const label = await accountLabel(env, p, tokens.access_token);
+    stage = "seal";
+    const token_sealed = await seal(env, tokens, aadOf(saved.church_id, p));
+    stage = "save";
     const { error } = await serviceClient(env)
       .from("connectors")
-      .upsert({ church_id: saved.church_id, provider: p, account_label: label, token_sealed: await seal(env, tokens, aadOf(saved.church_id, p)), connected_at: new Date().toISOString(), connected_by: saved.person_id }, { onConflict: "church_id,provider" });
-    if (error) throw new Error(`Connector save failed (${error.code}).`);
+      .upsert({ church_id: saved.church_id, provider: p, account_label: label, token_sealed, connected_at: new Date().toISOString(), connected_by: UUID.test(saved.person_id ?? "") ? saved.person_id : null }, { onConflict: "church_id,provider" });
+    if (error) throw new Error(`Connector save failed (${error.code}: ${clip(error.message)}).`);
     return back(`connected=${p}`);
   } catch (error) {
-    console.error("connector callback failed", p, error instanceof ConnectorError ? error.status : "error");
+    // Which step failed, and the error's own words (no tokens are in them).
+    console.error("connector callback failed", JSON.stringify({ provider: p, stage, status: error instanceof ConnectorError ? error.status : null, message: clip(error instanceof Error ? error.message : String(error)) }));
     return back("error=token");
   }
 }
