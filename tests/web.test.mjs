@@ -1745,6 +1745,72 @@ describe("with Supabase secrets", () => {
       assert.ok(row.last_seen_at, "his own visit counts");
     });
 
+    test("the week's rhythm, brother pairs, and the care log: his own, minimal, and counts only on Lead", async () => {
+      const BEN = "00000000-0000-4000-8000-000000000013";
+      const { who: sam } = await signInAs(SAM_USER);
+      const dave = await signInMan("dave@example.com");
+      const mike = await signInMan("mike@example.com");
+      // Rhythm beats are study marks with a narrow shape.
+      for (const bad of [{ key: "rhythm:0-mon", status: "done" }, { key: "rhythm:6-sun", status: "done" }, { key: "rhythm:6-mon", status: "known" }, { key: "rhythm:6", status: "done" }]) {
+        assert.equal((await dave.post("/api/team/study", bad)).status, 400, JSON.stringify(bad));
+      }
+      assert.equal((await dave.post("/api/team/study", { key: "rhythm:6-mon", status: "done" })).status, 200);
+      assert.equal((await dave.post("/api/team/study", { key: "rhythm:6-bro", status: "done" })).status, 200);
+      let home = await homeOf(dave, "/grace/dturner");
+      assert.equal(home.study.marks["rhythm:6-mon"].status, "done");
+      assert.equal(home.brother, null);
+
+      // Care log: a first name or initials, a short optional note, his alone to change.
+      assert.equal((await client(base).post("/api/team/care", { who: "Ruth" })).status, 401);
+      for (const who of ["", "Ruth Ann Smith", "913-555-0101", "ruth@example.com", "x".repeat(30)]) {
+        assert.equal((await dave.post("/api/team/care", { who })).status, 400, who);
+      }
+      assert.equal((await dave.post("/api/team/care", { who: "Ruth", note: "x".repeat(281) })).status, 400);
+      assert.equal((await dave.post("/api/team/care", { who: "Ruth", note: "Hospital visit, prayed together" })).status, 200);
+      assert.equal((await dave.post("/api/team/care", { who: "J.D." })).status, 200);
+      home = await homeOf(dave, "/grace/dturner");
+      assert.equal(home.care.this_week, 2);
+      assert.equal(home.care.weeks[0], 2);
+      assert.deepEqual(home.care.entries.map((c) => c.who).sort(), ["J.D.", "Ruth"]);
+      const ruth = home.care.entries.find((c) => c.who === "Ruth");
+      assert.equal((await homeOf(mike, "/grace/malvarez")).care.entries.length, 0, "Mike sees only his own");
+      assert.equal((await mike.post("/api/team/care/delete", { id: ruth.id })).status, 404);
+      let lead = await (await sam.get("/api/team/lead")).json();
+      let row = lead.men.find((m) => m.person_id === DAVE);
+      assert.deepEqual([row.care_this_week, row.care_four_weeks], [2, 2]);
+      assert.equal(JSON.stringify(lead).includes("Ruth"), false, "Lead shows counts, not names");
+      assert.equal(JSON.stringify(lead).includes("Hospital visit"), false);
+      assert.equal((await dave.post("/api/team/care/delete", { id: ruth.id })).status, 200);
+      assert.equal((await homeOf(dave, "/grace/dturner")).care.this_week, 1);
+
+      // Pairs: only the pastor pairs, only within the team, and pairs are mutual.
+      assert.equal((await dave.post("/api/team/lead/profile", { person_id: DAVE, brother_id: MIKE })).status, 403);
+      assert.equal((await sam.post("/api/team/lead/profile", { person_id: DAVE, brother_id: DAVE })).status, 400);
+      assert.equal((await sam.post("/api/team/lead/profile", { person_id: DAVE, brother_id: "00000000-0000-4000-8000-0000000000b2" })).status, 400);
+      assert.equal((await sam.post("/api/team/lead/profile", { person_id: DAVE, brother_id: MIKE })).status, 200);
+      assert.equal((await mike.post("/api/team/wall", { kind: "prayer", body: "Pray for my dad's surgery Thursday." })).status, 200);
+      assert.equal((await mike.post("/api/team/wall", { kind: "prayer", body: "Only for the pastor.", pastor_only: true })).status, 200);
+      home = await homeOf(dave, "/grace/dturner");
+      assert.equal(home.brother.first_name, "Mike");
+      assert.equal(home.brother.path, "/grace/malvarez");
+      assert.equal(home.brother.latest.body, "Pray for my dad's surgery Thursday.", "never a pastor-only request");
+      assert.equal((await dave.post("/api/team/wall/pray", { post_id: home.brother.latest.id })).status, 200);
+      assert.equal((await homeOf(dave, "/grace/dturner")).brother.latest.i_prayed, true);
+      assert.equal((await homeOf(mike, "/grace/malvarez")).brother.first_name, "Dave", "mutual");
+      lead = await (await sam.get("/api/team/lead")).json();
+      assert.equal(lead.men.find((m) => m.person_id === DAVE).brother_id, MIKE);
+      // Re-pairing Dave lets Mike go.
+      assert.equal((await sam.post("/api/team/lead/profile", { person_id: DAVE, brother_id: BEN })).status, 200);
+      assert.equal((await homeOf(mike, "/grace/malvarez")).brother, null);
+      assert.equal((await homeOf(dave, "/grace/dturner")).brother.first_name, "Ben");
+      // Saving his role alone leaves the pair alone; clearing the brother unpairs both.
+      assert.equal((await sam.post("/api/team/lead/profile", { person_id: DAVE, role_title: "Pastoral intern" })).status, 200);
+      assert.equal((await homeOf(dave, "/grace/dturner")).brother.first_name, "Ben");
+      assert.equal((await sam.post("/api/team/lead/profile", { person_id: BEN, brother_id: null })).status, 200);
+      assert.equal((await homeOf(dave, "/grace/dturner")).brother, null);
+      assert.equal(JSON.stringify(await homeOf(dave, "/grace/dturner")).includes("@"), false);
+    });
+
     test("audio and the private feed: signed-in only, one live link per man, and nothing without a token", async () => {
       const catalog = JSON.parse(readFileSync(new URL("../web/worker/content/audio.json", import.meta.url), "utf8"));
       assert.ok(catalog.length >= 10);
@@ -1822,6 +1888,8 @@ describe("with Supabase secrets", () => {
         await page.getByRole("heading", { name: /Dave\./ }).waitFor();
         await page.getByRole("heading", { name: "From your pastor" }).waitFor();
         await page.getByText("Your 30 minutes on the road").waitFor();
+        await page.getByRole("heading", { name: /small things this week|done this week|A full week/ }).waitFor();
+        await page.getByRole("heading", { name: "Two by two" }).waitFor();
         await page.screenshot({ path: `${OUT}home-today.png`, fullPage: true });
         await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Study" }).click();
         await page.getByRole("heading", { name: "Study to show yourself approved" }).waitFor();
@@ -1841,6 +1909,7 @@ describe("with Supabase secrets", () => {
         await page.getByRole("button", { name: "← Back" }).click();
         await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Brothers" }).click();
         await page.getByRole("heading", { name: "The wall" }).waitFor();
+        await page.getByRole("heading", { name: "Who did you care for?" }).waitFor();
         await page.getByLabel("Which brother?").selectOption({ label: "Ben Okafor" });
         await page.getByLabel(/What did you see God doing/).fill("Ben led the prayer meeting with real warmth.");
         await page.getByRole("button", { name: "Post" }).click();

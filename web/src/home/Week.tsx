@@ -1,0 +1,236 @@
+// The coach: this week's five beats (drive-time listening, one Bible memory spot, one exam question,
+// one thing for a brother, one person to care for), the man's paired brother, and his care log.
+import { useState } from "preact/hooks";
+import { ApiError } from "../api";
+import type { Tab } from "./HomeBase";
+import { audioSrc, home, minutes, nowPlaying, rhythmFor, when, type Content, type HomeData } from "./model";
+
+function useSaver(reload: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      await fn();
+      if (ok) setStatus(ok);
+      reload();
+      return true;
+    } catch (failure) {
+      setStatus(failure instanceof ApiError ? failure.message : "Couldn't save that. Try again.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, status, run };
+}
+
+function Check({ done, label, onToggle, disabled }: { done: boolean; label: string; onToggle?: () => void; disabled?: boolean }) {
+  if (!onToggle) return <span class={done ? "hb-tick on" : "hb-tick"} aria-label={done ? "Done" : "Not yet"}>{done ? "✓" : ""}</span>;
+  return (
+    <button type="button" class={done ? "hb-tick on" : "hb-tick"} aria-pressed={done} aria-label={label} disabled={disabled} onClick={onToggle}>
+      {done ? "✓" : ""}
+    </button>
+  );
+}
+
+export function CareForm({ reload, compact }: { reload: () => void; compact?: boolean }) {
+  const [who, setWho] = useState("");
+  const [note, setNote] = useState("");
+  const { busy, status, run } = useSaver(reload);
+  const save = async (e: Event) => {
+    e.preventDefault();
+    const name = who.trim();
+    if (await run(() => home.care(name, note.trim() || undefined), `Logged. Thank you for caring for ${name}.`)) {
+      setWho("");
+      setNote("");
+    }
+  };
+  return (
+    <form class="hb-form hb-care-form" onSubmit={save}>
+      <label class="hb-field"><span>Who did you care for? First name or initials</span><input type="text" maxLength={24} autoComplete="off" autoCapitalize="words" placeholder="e.g. Ruth, or J.D." value={who} onInput={(e) => setWho(e.currentTarget.value)} /></label>
+      {!compact && <label class="hb-field"><span>A note for you and your pastor (optional)</span><input type="text" maxLength={280} placeholder="e.g. Hospital visit, prayed together" value={note} onInput={(e) => setNote(e.currentTarget.value)} /></label>}
+      <button class="hb-btn" disabled={busy || !who.trim()}>{busy ? "Saving…" : "Log it"}</button>
+      {status && <p class="hb-status" role="status">{status}</p>}
+    </form>
+  );
+}
+
+export function ThisWeek({ data, content, onRead, go, reload }: { data: HomeData; content: Content; onRead: (id: string) => void; go: (tab: Tab) => void; reload: () => void }) {
+  const own = data.me.own;
+  const n = data.study.current_week;
+  const r = rhythmFor(content, n, data.brother?.first_name ?? null);
+  const marks = data.study.marks;
+  const { busy, status, run } = useSaver(reload);
+  const [reveal, setReveal] = useState(false);
+  const beat = (k: string) => marks[`rhythm:${n}-${k}`]?.status === "done";
+  const toggle = (k: string) => run(() => home.mark(`rhythm:${n}-${k}`, beat(k) ? "clear" : "done"));
+  const locusMark = r.locus ? marks[`locus:${r.locus.locus.id}`]?.status : undefined;
+  const answered = !!marks[`answer:${n}`]?.body;
+  const cared = data.care.this_week > 0;
+  const done = [...r.drives.map((d) => beat(d.key)), locusMark === "known", answered, beat("bro"), cared];
+  const count = done.filter(Boolean).length;
+  const [caring, setCaring] = useState(false);
+
+  return (
+    <section class="hb-card hb-week-plan" aria-labelledby="this-week">
+      <p class="hb-kicker">This week · path week {n}</p>
+      <h2 id="this-week" class="hb-h2">{count === done.length ? "A full week. Well done." : count === 0 ? `${done.length} small things this week` : `${count} of ${done.length} done this week`}</h2>
+      <div class="hb-progress" role="progressbar" aria-label="This week" aria-valuemin={0} aria-valuemax={done.length} aria-valuenow={count}><span style={{ width: `${Math.max(3, (count / done.length) * 100)}%` }} /></div>
+
+      <h3 class="hb-h3">Your 30 minutes on the road</h3>
+      <ol class="hb-beats">
+        {r.drives.map((d) => (
+          <li key={d.key} class="hb-beat">
+            <Check done={beat(d.key)} label={`${d.day}: listened`} onToggle={own ? () => toggle(d.key) : undefined} disabled={busy} />
+            <div class="hb-beat-body">
+              <p class="hb-beat-title">{d.day}</p>
+              <p class="hb-muted small">{d.lead}</p>
+              {d.clips.map((a) => (
+                <div class="hb-clip" key={a.id}>
+                  <p class="small"><strong>{a.title}</strong> · {minutes(a.seconds)}</p>
+                  <audio controls preload="none" src={audioSrc(a.id)} onPlay={() => nowPlaying(a.title)} onEnded={() => own && !beat(d.key) && a === d.clips[d.clips.length - 1] && toggle(d.key)} aria-label={`Listen: ${a.title}`} />
+                </div>
+              ))}
+              {d.lessonId && <button class="hb-link small" onClick={() => onRead(d.lessonId!)}>Read along</button>}
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <h3 class="hb-h3">In the Word and in the church</h3>
+      <ol class="hb-beats">
+        {r.locus && (
+          <li class="hb-beat">
+            <Check done={locusMark === "known"} label="Memory spot known" />
+            <div class="hb-beat-body">
+              <p class="hb-beat-title">Memory palace: {r.locus.locus.spot}</p>
+              <p>{r.locus.locus.prompt}</p>
+              {reveal ? (
+                <>
+                  <p class="hb-answer"><strong>{r.locus.locus.answer}</strong> <span class="hb-muted small">{r.locus.locus.ref}</span></p>
+                  <p class="hb-muted small">Picture it: {r.locus.locus.image}.</p>
+                  {own && (
+                    <div class="hb-row">
+                      <button class="hb-btn" disabled={busy} onClick={() => run(() => home.mark(`locus:${r.locus!.locus.id}`, "known"), "Got it. It's in the palace now.")}>Got it</button>
+                      <button class="hb-btn ghost" disabled={busy} onClick={() => run(() => home.mark(`locus:${r.locus!.locus.id}`, "again"), "We'll come back to it.")}>Again</button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <button class="hb-btn ghost" onClick={() => setReveal(true)}>Show me</button>
+              )}
+            </div>
+          </li>
+        )}
+        <li class="hb-beat">
+          <Check done={answered} label="Exam question answered" />
+          <div class="hb-beat-body">
+            <p class="hb-beat-title">Practice the exam question</p>
+            <p><em>{r.question}</em></p>
+            <p class="hb-muted small">Say it out loud in the car first. Then write five sentences.</p>
+            <button class="hb-btn ghost" onClick={() => go("study")}>{answered ? "See my answer" : "Write my answer"}</button>
+          </div>
+        </li>
+        <li class="hb-beat">
+          <Check done={beat("bro")} label="Brotherhood: done" onToggle={own ? () => toggle("bro") : undefined} disabled={busy} />
+          <div class="hb-beat-body">
+            <p class="hb-beat-title">For a brother</p>
+            <p>{r.brotherhood}</p>
+          </div>
+        </li>
+        <li class="hb-beat">
+          <Check done={cared} label="Shepherding: logged" />
+          <div class="hb-beat-body">
+            <p class="hb-beat-title">Shepherd someone</p>
+            <p>{r.shepherding}</p>
+            {cared && <p class="hb-muted small">You've cared for {data.care.this_week} {data.care.this_week === 1 ? "person" : "people"} this week.</p>}
+            {own && (caring ? <CareForm reload={() => { setCaring(false); reload(); }} /> : <button class="hb-btn ghost" onClick={() => setCaring(true)}>{cared ? "Log another" : "I did this"}</button>)}
+          </div>
+        </li>
+      </ol>
+      {status && <p class="hb-status" role="status">{status}</p>}
+    </section>
+  );
+}
+
+export function BrotherCard({ data, reload, go }: { data: HomeData; reload: () => void; go?: (tab: Tab) => void }) {
+  const own = data.me.own;
+  const b = data.brother;
+  const { busy, status, run } = useSaver(reload);
+  const [cheering, setCheering] = useState(false);
+  const [cheer, setCheer] = useState("");
+  if (!b) {
+    return (
+      <section class="hb-card hb-pair" aria-labelledby="your-brother">
+        <p class="hb-kicker">Your brother</p>
+        <h2 id="your-brother" class="hb-h2">Two by two</h2>
+        <p class="hb-muted">Jesus sent them out two by two. Your pastor will pair you with a brother to pray for and check on each week.</p>
+      </section>
+    );
+  }
+  const latest = b.latest;
+  return (
+    <section class="hb-card hb-pair" aria-labelledby="your-brother">
+      <p class="hb-kicker">Your brother this season</p>
+      <h2 id="your-brother" class="hb-h2">{b.first_name} {b.last_name}</h2>
+      {latest ? (
+        <p class="hb-reply"><span>{latest.kind === "prayer" ? "His latest prayer request" : "His latest win"} · {when(latest.created_at)}</span>{latest.body}</p>
+      ) : (
+        <p class="hb-muted">No requests from {b.first_name} yet. Ask him how you can pray.</p>
+      )}
+      {own && (
+        <div class="hb-row">
+          {latest?.kind === "prayer" && (
+            <button class={latest.i_prayed ? "hb-btn ghost" : "hb-btn"} disabled={busy} aria-pressed={latest.i_prayed} onClick={() => run(() => home.pray(latest.id, !latest.i_prayed), latest.i_prayed ? undefined : `${b.first_name} will see that you're praying.`)}>
+              {latest.i_prayed ? "✓ I'm praying" : "I'm praying"}
+            </button>
+          )}
+          {!cheering && <button class={latest?.kind === "prayer" ? "hb-btn ghost" : "hb-btn"} onClick={() => { setCheer(`Cheering you on this week, ${b.first_name}.`); setCheering(true); }}>Cheer {b.first_name}</button>}
+          {go && <button class="hb-link small" onClick={() => go("brothers")}>The wall</button>}
+        </div>
+      )}
+      {own && cheering && (
+        <form class="hb-form" onSubmit={async (e) => { e.preventDefault(); if (await run(() => home.post("cheer", cheer.trim(), b.person_id, false), `Sent. ${b.first_name} will see it on the wall.`)) setCheering(false); }}>
+          <label class="hb-field"><span>Your cheer (the brothers will see it)</span><textarea rows={2} maxLength={1000} value={cheer} onInput={(e) => setCheer(e.currentTarget.value)} /></label>
+          <div class="hb-row">
+            <button class="hb-btn" disabled={busy || !cheer.trim()}>Send cheer</button>
+            <button type="button" class="hb-btn ghost" onClick={() => setCheering(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {status && <p class="hb-status" role="status">{status}</p>}
+    </section>
+  );
+}
+
+export function CareLog({ data, reload }: { data: HomeData; reload: () => void }) {
+  const own = data.me.own;
+  const { busy, status, run } = useSaver(reload);
+  return (
+    <section class="hb-card" aria-labelledby="care-log">
+      <p class="hb-kicker">Shepherding log · private to you and your pastor</p>
+      <h2 id="care-log" class="hb-h2">Who did you care for?</h2>
+      <p class="hb-muted small">Ten seconds. A first name or initials is plenty. Only you and your pastor can see this. It isn't a score; it's a way to remember the people God put in front of you.</p>
+      <ul class="hb-care-weeks" aria-label="The last four weeks">
+        {data.care.weeks.map((c, i) => <li key={i}><strong>{c}</strong><span>{i === 0 ? "this week" : i === 1 ? "last week" : `${i} weeks ago`}</span></li>)}
+      </ul>
+      {own && <CareForm reload={reload} />}
+      {data.care.entries.length > 0 && (
+        <details class="hb-done-list">
+          <summary>Recent ({data.care.entries.length})</summary>
+          <ul class="hb-care-list">
+            {data.care.entries.map((c) => (
+              <li key={c.id}>
+                <span><strong>{c.who}</strong>{c.note ? ` · ${c.note}` : ""} <span class="hb-muted small">{when(`${c.day}T18:00:00Z`)}</span></span>
+                {own && <button class="hb-link small" disabled={busy} onClick={() => run(() => home.uncare(c.id))} aria-label={`Remove ${c.who}`}>Remove</button>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {status && <p class="hb-status" role="status">{status}</p>}
+    </section>
+  );
+}

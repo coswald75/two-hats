@@ -2,6 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { ApiError } from "../api";
 import { home, when, type HomeData, type Post } from "./model";
+import { BrotherCard, CareLog } from "./Week";
 
 const KINDS: { kind: Post["kind"]; label: string; hint: string }[] = [
   { kind: "cheer", label: "Cheer a brother", hint: "What did you see God doing in him? Be specific." },
@@ -66,6 +67,8 @@ export function Brothers({ data, reload }: { data: HomeData; reload: () => void 
         <p class="hb-muted">"Let us consider how to stir up one another to love and good works." Hebrews 10:24</p>
       </section>
 
+      <BrotherCard data={data} reload={reload} />
+
       <section class="hb-team" aria-label="The team">
         {data.brothers.map((b) => (
           <div class="hb-person" key={b.person_id}>
@@ -121,6 +124,8 @@ export function Brothers({ data, reload }: { data: HomeData; reload: () => void 
           </article>
         ))}
       </section>
+
+      <CareLog data={data} reload={reload} />
     </>
   );
 }
