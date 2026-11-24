@@ -48,8 +48,13 @@ function usePage() {
   return [pageFor(pathname), go, pathname === KICKOFF_PATH, pathname] as const;
 }
 
-function weekTitle(board: BoardData) {
-  return new Date(`${board.week_of}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+/** "November 23 to 29", or "November 30 to December 6" across a month. week_of is the Monday. */
+function weekTitle(board: Pick<BoardData, "week_of">) {
+  const day = (offset: number) => new Date(Date.parse(`${board.week_of}T12:00:00Z`) + offset * 86_400_000);
+  const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-US", { ...o, timeZone: "UTC" });
+  const [start, end] = [day(0), day(6)];
+  const sameMonth = start.getUTCMonth() === end.getUTCMonth();
+  return `${fmt(start, { month: "long", day: "numeric" })} to ${fmt(end, sameMonth ? { day: "numeric" } : { month: "long", day: "numeric" })}`;
 }
 
 function Skeleton() {

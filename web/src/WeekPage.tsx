@@ -53,7 +53,7 @@ export function WeekPage({ board, go }: { board: BoardData; go: (path: string) =
                   <li class="wk-item" key={item.id}>
                     <p class="wk-kicker">{TYPE_LABEL[item.type]}{item.approved_by ? ` · Approved by ${item.approved_by}` : ""}</p>
                     <h3>{item.title}</h3>
-                    <p class="wk-meta">{[item.audience_label, item.due_at ? `Due ${dueDay(item.due_at, tz)}` : null].filter(Boolean).join(" · ")}</p>
+                    <p class="wk-meta">{[item.audience_label, item.due_at ? `Due ${dueDay(item.due_at, tz)}` : item.approved_at ? `Sent ${dueDay(item.approved_at, tz)}` : null].filter(Boolean).join(" · ")}</p>
                     {item.progress.length > 0 && (
                       <div class="wk-men">
                         <ul aria-label="Who has done it">
