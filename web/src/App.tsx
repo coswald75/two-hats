@@ -10,7 +10,7 @@ import { Kickoff, KICKOFF_PATH } from "./Kickoff";
 import { Onboarding } from "./Onboarding";
 import { isOnboardingPath, onboardingTitle } from "./onboarding/model";
 import { Bots, botsTitle, isBotsPath } from "./bots/Bots";
-import { CallLine } from "./CallLine";
+import { WeekPage } from "./WeekPage";
 import { Planner } from "./Planner";
 import { PodcastPlanning } from "./PodcastPlanning";
 import { CONNECTORS_PATH, Connectors } from "./Connectors";
@@ -50,18 +50,6 @@ function usePage() {
 
 function weekTitle(board: BoardData) {
   return new Date(`${board.week_of}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
-}
-
-function Stats({ board }: { board: BoardData }) {
-  const { items, done, assigned, drafts } = board.stats;
-  const stat = (value: string | number, label: string) => <div class="stat"><span class="stat-value">{value}</span><span class="stat-label">{label}</span></div>;
-  return (
-    <div class="stats">
-      {stat(items, items === 1 ? "item this week" : "items this week")}
-      {stat(`${done}/${assigned}`, "done")}
-      {stat(drafts, drafts === 1 ? "draft waiting" : "drafts waiting")}
-    </div>
-  );
 }
 
 function Skeleton() {
@@ -184,7 +172,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
               {p.tab === "drafts" && board && board.drafts.length > 0 && <span class="count" aria-label={`${board.drafts.length} waiting`}>{board.drafts.length}</span>}
             </a>
           ))}
-          <a class="tab-link" href="/library">
+          <a class="tab-link tab-group" href="/library">
             <span>Library</span>
           </a>
           <a
@@ -230,7 +218,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
           <button class="text-link" onClick={signOut}>Sign out</button>
         </div>
       </aside>
-      <main class={!onboarding && page.tab === "podcasts" ? "page wide" : "page"}>
+      <main class={!onboarding && page.tab === "podcasts" ? "page wide" : !onboarding && page.tab === "week" ? "page week" : "page"}>
         {bots && <Bots pathname={pathname} go={go} board={board} />}
         {connectors && <Connectors />}
         {onboarding && !bots && !connectors && <Onboarding pathname={pathname} go={go} />}
@@ -254,11 +242,10 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
         {!onboarding && !board && !loadError && <Skeleton />}
         {!onboarding && board && actions && (
           <>
-            {page.tab === "week" && <Stats board={board} />}
-            {page.tab === "week" && !kickoff && <CallLine />}
+            {page.tab === "week" && !kickoff && <WeekPage board={board} go={go} />}
             {kickoff && <Kickoff onFailure={failed} go={go} />}
             {page.tab === "podcasts" && !kickoff && (samplePlanner ? <Planner onFailure={failed} go={go} /> : <PodcastPlanning onUnavailable={() => setSamplePlanner(true)} />)}
-            {!kickoff && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} />}
+            {!kickoff && page.tab !== "week" && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} />}
           </>
         )}
       </main>

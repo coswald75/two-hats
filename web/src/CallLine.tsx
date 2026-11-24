@@ -11,6 +11,7 @@ export function CallLine() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     api.callAnnouncement().then((data) => {
@@ -29,6 +30,7 @@ export function CallLine() {
       setCurrent(data);
       setText(data.body ?? "");
       setMessage(data.body ? "Saved. Callers hear this from the next call." : "Cleared. Callers hear the ProvBot schedule.");
+      setEditing(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "That didn't save.");
     } finally {
@@ -40,7 +42,21 @@ export function CallLine() {
     return (
       <section class="call-line" aria-labelledby="call-line-title">
         <h2 id="call-line-title">Call line announcement</h2>
+        <p class="call-line-now">Nothing set for this week.</p>
         <p class="hint">The phone line isn't connected to this board yet.</p>
+      </section>
+    );
+  }
+
+  if (!editing) {
+    return (
+      <section class="call-line" aria-labelledby="call-line-title">
+        <h2 id="call-line-title">Call line announcement</h2>
+        {error && <p class="error" role="alert">{error}</p>}
+        <p class="call-line-now">{current?.body ? current.body : "Nothing set for this week."}</p>
+        {current && !current.body && current.source === "provbot" && <p class="hint">Callers hear the ProvBot schedule.</p>}
+        {message && <p class="hint" role="status">{message}</p>}
+        <button class="quiet" disabled={!current} onClick={() => { setMessage(null); setEditing(true); }}>Edit</button>
       </section>
     );
   }
@@ -66,6 +82,7 @@ export function CallLine() {
       <div class="actions">
         <button class="primary" disabled={busy || !current || text.trim() === (current.body ?? "")} onClick={() => save(text)}>Save</button>
         {current?.body && <button class="quiet" disabled={busy} onClick={() => save(null)}>Use ProvBot schedule</button>}
+        <button class="quiet" disabled={busy} onClick={() => { setText(current?.body ?? ""); setEditing(false); }}>Cancel</button>
       </div>
       {message && <p class="hint" role="status">{message}</p>}
       {current && <p class="hint">{current.preview}</p>}

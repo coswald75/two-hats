@@ -184,3 +184,87 @@ button.hb-tick { cursor: pointer; border-color: var(--th-teal); }
 .hb-person.linked .hb-link { position: relative; z-index: 1; }
 .hb-leader-hint { text-align: center; font-size: 0.85rem; color: var(--th-text-3); margin-top: 0.5rem; }
 .hb-leader-hint button { font-size: inherit; }
+
+/* ---------- Today, design v1 ---------- */
+.hb-top { padding: calc(env(safe-area-inset-top) + 12px) 16px 12px; gap: 12px; }
+.hb-top .hb-wordmark { font-size: 17px; line-height: 20px; }
+.hb-church { font-size: 12px; line-height: 16px; font-weight: 500; }
+.hb-main { max-width: 390px; gap: 24px; padding: 16px 16px calc(56px + env(safe-area-inset-bottom) + 24px); }
+@media (min-width: 640px) { .hb-main { max-width: 40rem; } }
+.hb-main > .hb-hero h1 { font-size: 28px; line-height: 34px; font-weight: 500; margin: 0; }
+.hb-main > .hb-hero .hb-role { margin-top: 4px; font-size: 14px; line-height: 20px; }
+.hb-main > .hb-hero .hb-verse { margin-top: 12px; font-size: 17px; line-height: 24px; font-weight: 500; }
+.hb-verse cite { display: block; margin-top: 4px; font: 500 14px/20px Inter, system-ui, sans-serif; font-style: normal; color: var(--th-text-3); }
+.hb-section { display: flex; flex-direction: column; gap: 12px; }
+.hb-section > .hb-h2, .hb-things > .hb-h2 { margin: 0; font-size: 20px; line-height: 26px; }
+.hb-section .hb-card + .hb-card { margin-top: 0; }
+.hb-kicker { font-size: 12px; line-height: 16px; letter-spacing: 0.06em; }
+.hb-btn { border-radius: var(--th-radius-btn); }
+
+/* Today's drive */
+.hb-drive { background: linear-gradient(160deg, #14546f 0%, #0f4258 100%); color: #fff; border-radius: var(--th-radius-card); padding: 20px 16px 16px; }
+.hb-drive .hb-kicker { color: #f6ecd0; margin: 0; }
+.hb-drive-head { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.hb-drive-copy { flex: 1 1 auto; min-width: 0; }
+.hb-drive h2 { margin: 0; font: 600 20px/26px var(--th-serif); color: #fff; }
+.hb-drive-meta { margin-top: 4px; font-size: 14px; line-height: 20px; color: rgba(255, 255, 255, 0.86); }
+.hb-play { flex: 0 0 auto; width: 64px; height: 64px; border-radius: 999px; border: 0; background: #fff; color: var(--th-teal-dark); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); cursor: pointer; }
+.hb-play svg { width: 28px; height: 28px; fill: currentColor; margin-left: 3px; }
+.hb-play:focus-visible { outline: 3px solid #f6ecd0; outline-offset: 3px; }
+.hb-sr-audio { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.hb-drive-progress { height: 4px; margin-top: 16px; border-radius: 99px; background: rgba(255, 255, 255, 0.28); overflow: hidden; }
+.hb-drive-progress span { display: block; height: 100%; background: #f6ecd0; border-radius: 99px; }
+.hb-drive-read { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; padding: 0; background: none; border: 0; color: #f6ecd0; font: 600 14px/20px Inter, system-ui, sans-serif; cursor: pointer; }
+.hb-days { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.hb-day { min-height: 48px; border-radius: var(--th-radius-btn); border: 1px solid rgba(255, 255, 255, 0.24); background: rgba(255, 255, 255, 0.1); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; font-family: Inter, system-ui, sans-serif; }
+.hb-day strong { font-size: 13px; line-height: 16px; font-weight: 700; }
+.hb-day span { font-size: 11px; line-height: 14px; }
+.hb-day.on { background: #fff; color: var(--th-teal-dark); border-color: #fff; }
+
+/* From your pastor */
+.hb-note { border-radius: var(--th-radius-card); border-left: 4px solid var(--th-rust); padding: 12px 16px 16px; }
+.hb-note .hb-note-title { font: 600 17px/24px var(--th-serif); }
+.hb-note .hb-scripture { font-size: 14px; line-height: 20px; font-weight: 600; }
+.hb-note-body p { font-size: 15px; line-height: 22px; color: var(--th-text-2); }
+.hb-more-notes { margin-top: 0; box-shadow: none; min-height: 48px; font-size: 14px; line-height: 20px; }
+
+/* Seven small things */
+.hb-things { display: flex; flex-direction: column; gap: 8px; }
+.hb-bar { height: 6px; border-radius: 99px; background: var(--th-rule); overflow: hidden; }
+.hb-bar span { display: block; height: 100%; background: var(--th-rust); border-radius: 99px; }
+.hb-helper { font-size: 14px; line-height: 20px; color: var(--th-text-3); }
+.hb-list { list-style: none; margin: 4px 0 0; padding: 0; background: var(--th-surface); border: 1px solid var(--th-rule); border-radius: var(--th-radius-card); }
+.hb-list li { display: grid; grid-template-columns: 48px 1fr auto; align-items: center; min-height: 56px; padding-right: 8px; }
+.hb-list li + li { border-top: 1px solid var(--th-rule); }
+.hb-list .hb-tick { justify-self: center; margin: 0; }
+.hb-list-label { font-size: 15px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hb-list-act { min-height: 48px; padding: 0 8px; background: none; border: 0; color: var(--th-teal); font: 600 14px/20px Inter, system-ui, sans-serif; cursor: pointer; }
+.hb-list-btn { margin: 0; min-height: 40px; padding: 8px 12px; font-size: 14px; }
+.hb-tick { width: 28px; height: 28px; border: 2px solid #5d6670; }
+button.hb-tick { border-color: #5d6670; width: 48px; height: 48px; border: 0; background: none; position: relative; }
+button.hb-tick::before { content: ""; position: absolute; inset: 10px; border-radius: 999px; border: 2px solid #5d6670; background: var(--th-surface); }
+button.hb-tick.on::before { background: var(--th-teal); border-color: var(--th-teal); }
+.hb-tick svg { position: relative; width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.hb-tick.on { background: var(--th-teal); border-color: var(--th-teal); }
+button.hb-tick.on { background: none; }
+
+/* Your brother */
+.hb-brother { background: var(--th-highlight); border: 1px solid #eadcb4; border-radius: var(--th-radius-card); padding: 16px; }
+.hb-brother .hb-kicker { color: var(--th-teal); }
+.hb-brother .hb-h2 { margin: 4px 0 0; font-size: 20px; line-height: 26px; }
+.hb-brother-words { margin-top: 6px; font: 500 17px/24px var(--th-serif); color: var(--th-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hb-section > .hb-pair { border-radius: var(--th-radius-card); }
+.hb-carry { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.hb-carry p { font-size: 14px; line-height: 20px; color: var(--th-text-2); }
+.hb-text-link { min-height: 48px; padding: 0 4px; background: none; border: 0; color: var(--th-teal); font: 600 14px/20px Inter, system-ui, sans-serif; cursor: pointer; }
+
+/* Quick tools */
+.hb-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.hb-tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 64px; padding: 8px 4px; border-radius: var(--th-radius-btn); background: none; border: 0; color: var(--th-teal-dark); font: 600 12px/16px Inter, system-ui, sans-serif; text-decoration: none; text-align: center; cursor: pointer; }
+.hb-tool svg { width: 22px; height: 22px; fill: none; stroke: var(--th-teal); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Tab bar */
+.hb-tabs { max-width: 390px; margin: 0 auto; min-height: 56px; padding: 0 0 env(safe-area-inset-bottom); }
+@media (min-width: 640px) { .hb-tabs { max-width: 40rem; } }
+.hb-tab { min-height: 56px; font-size: 12px; line-height: 16px; }
+.hb-tab svg { width: 24px; height: 24px; }

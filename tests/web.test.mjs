@@ -1735,7 +1735,7 @@ describe("with Supabase secrets", () => {
       assert.equal((await dave.post("/api/team/feed/stop", {})).status, 200);
     });
 
-    test("the page: six columns, saves on leaving a box, Ship it confirms with the warning, and stacks on a phone", async () => {
+    test("the page: week tabs and three day cards, saves on leaving a box, Ship it confirms with the warning, and stacks on a phone", async () => {
       const { who: sam } = await signInAs(SAM_USER);
       const [name, value] = sam.cookie().split("=");
       const browser = await chromium.launch();
@@ -1746,26 +1746,32 @@ describe("with Supabase secrets", () => {
         await page.goto("/podcasts");
         await page.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
         // Page to the week of Nov 30 from whatever week it is now.
+        // Walk the week tabs (and the chevrons, if Nov 30 isn't among them) to the week of Nov 30.
         for (let i = 0; i < 20 && !(await page.getByRole("region", { name: "Week of Nov 30" }).count()); i++) {
-          const now = await page.locator(".pp-row").first().getAttribute("aria-label");
-          await page.getByRole("button", { name: Date.parse(`${now.replace("Week of ", "")}, 2026`) > Date.parse("Nov 30, 2026") ? "‹ Earlier weeks" : "Later weeks ›" }).click();
+          const tab = page.getByRole("navigation", { name: "Weeks" }).getByRole("button", { name: "Week of Nov 30" });
+          if (await tab.count()) await tab.click();
+          else {
+            const now = await page.locator(".pp-tab").first().textContent();
+            await page.getByRole("button", { name: Date.parse(`${now.replace("Week of ", "")}, 2026`) > Date.parse("Nov 30, 2026") ? "Earlier weeks" : "Later weeks" }).click();
+          }
           await page.waitForTimeout(300);
         }
         const week = page.getByRole("region", { name: "Week of Nov 30" });
         await week.waitFor();
-        assert.equal(await page.locator(".pp-row").count(), 5);
-        for (const h of ["Your weekly greeting", "Premade Aristoi content", "Dates, prayer requests, etc.", "Your weekly farewell", "Ship it"]) await page.locator(".pp-headers").getByText(h, { exact: true }).waitFor();
+        assert.equal(await page.locator(".pp-week").count(), 1, "one week at a time");
+        assert.equal(await week.locator(".pp-day").count(), 3, "a card per drive");
+        for (const h of ["Your weekly greeting", "Premade Aristoi content", "Dates and prayer requests", "Your weekly farewell", "Ship it"]) await week.getByText(h, { exact: true }).first().waitFor();
         await week.getByText("God keeps every promise He makes").first().waitFor();
-        await week.getByText(/left for your greeting, calendar and farewell/).first().waitFor();
+        await week.getByText(/Your part:.*of 30:00/).first().waitFor();
         await week.getByText("You cover: devotional leadership, theology").waitFor();
-        await week.getByText(/to import the week's events/).waitFor();
+        await week.getByText(/Pulls from Google Calendar or Planning Center/).waitFor();
         const greeting = week.getByLabel("Your weekly greeting");
         await greeting.fill("Good morning, men. A new week.");
         await week.getByLabel("Your weekly farewell").click();
         await week.getByText("Saved").first().waitFor();
         await page.reload();
         await page.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
-        assert.equal(await page.getByRole("button", { name: /Ship it|Re-ship/ }).count() >= 15, true);
+        assert.equal(await page.getByRole("button", { name: /Ship it|Re-ship/ }).count() >= 3, true);
         await page.screenshot({ path: `${OUT}podcast-planning.png`, fullPage: true });
 
         const phone = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
@@ -1773,8 +1779,8 @@ describe("with Supabase secrets", () => {
         const pp = await phone.newPage();
         await pp.goto("/podcasts");
         await pp.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
-        assert.equal(await pp.locator(".pp-headers").isVisible(), false, "rows stack on a phone");
-        await pp.locator(".pp-row").first().getByText("Your weekly greeting").waitFor();
+        await pp.locator(".pp-week").getByText("Your weekly greeting").waitFor();
+        assert.equal(await pp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "cards stack on a phone, no sideways scroll");
         await pp.screenshot({ path: `${OUT}phone-podcast-planning.png`, fullPage: true });
       } finally {
         await browser.close();
@@ -2054,13 +2060,18 @@ describe("with Supabase secrets", () => {
         // Podcast Planning: the box gets Import buttons; typed words are kept unless he says replace.
         await page.goto("/podcasts");
         await page.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
+        // Walk the week tabs (and the chevrons, if Nov 30 isn't among them) to the week of Nov 30.
         for (let i = 0; i < 20 && !(await page.getByRole("region", { name: "Week of Nov 30" }).count()); i++) {
-          const now = await page.locator(".pp-row").first().getAttribute("aria-label");
-          await page.getByRole("button", { name: Date.parse(`${now.replace("Week of ", "")}, 2026`) > Date.parse("Nov 30, 2026") ? "‹ Earlier weeks" : "Later weeks ›" }).click();
+          const tab = page.getByRole("navigation", { name: "Weeks" }).getByRole("button", { name: "Week of Nov 30" });
+          if (await tab.count()) await tab.click();
+          else {
+            const now = await page.locator(".pp-tab").first().textContent();
+            await page.getByRole("button", { name: Date.parse(`${now.replace("Week of ", "")}, 2026`) > Date.parse("Nov 30, 2026") ? "Earlier weeks" : "Later weeks" }).click();
+          }
           await page.waitForTimeout(300);
         }
         const week = page.getByRole("region", { name: "Week of Nov 30" });
-        const box = week.getByLabel("Dates, prayer requests, etc.");
+        const box = week.getByLabel("Dates and prayer requests");
         await box.fill("Pray for the Smiths.");
         await week.getByRole("button", { name: "Import from Google Calendar" }).click();
         await week.getByText(/Found 2 events in Google Calendar/).waitFor();
@@ -2476,7 +2487,7 @@ describe("with Supabase secrets", () => {
         await page.getByRole("link", { name: /Call the church line/ }).waitFor();
         await page.screenshot({ path: `${OUT}home-tools.png`, fullPage: true });
         assert.equal(await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Lead" }).count(), 0, "no Lead tab for a man");
-        await page.getByRole("button", { name: "Sign in here" }).waitFor();
+        assert.equal(await page.getByRole("button", { name: "Sign in here" }).count(), 0, "no leader hint on a signed-in man's own page");
         assert.equal(await page.getByRole("link", { name: /Open .*'s page/ }).count(), 0, "a man's roster tiles aren't links");
         assert.deepEqual(errors.filter((e) => !/401|403/.test(e)), []);
 
