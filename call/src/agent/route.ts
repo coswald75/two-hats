@@ -26,7 +26,7 @@ export function greetingCopy(firstName: string | null, known = Boolean(firstName
   const menu = line?.pressOne === false ? "" : ` ${MENU_COPY}`;
   if (line?.greeting === "name_only") return `${hello} What can I help with?${menu}`;
   if (line?.greeting === "plain") return `Welcome to Two Hats. What can I help with?${menu}`;
-  return `${hello} Want to hear what's coming up, look up a number or address, or get a report emailed?${menu || " Just ask."}`;
+  return `${hello} Want to hear what's coming up, look up a number or address, practice your exam question, or get a report emailed?${menu || " Just ask."}`;
 }
 
 /** A known man whose calls are switched off is treated like any other caller. */

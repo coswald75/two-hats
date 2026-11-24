@@ -265,7 +265,7 @@ const at = <T,>(list: T[], n: number): T | undefined => (list.length ? list[((n 
 export function examQuestion(lesson: Lesson | null): string | null {
   if (!lesson) return null;
   for (let i = lesson.paragraphs.length - 1; i >= 0; i--) {
-    const m = /exam-style question for this week\.\s*(?:Practice it out loud\.\s*)?(.+)$/.exec(lesson.paragraphs[i]!);
+    const m = /exam-style question[^.]*\.\s*(?:Practice it out loud\.\s*)?(.+)$/.exec(lesson.paragraphs[i]!);
     if (m) return m[1]!.trim();
   }
   return null;

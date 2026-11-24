@@ -30,6 +30,10 @@ The spoken lines and the email are plain sentences. An em dash in the model text
 
 The assistant is for Providence's pastors. It says it is an AI assistant, not a counselor. Danger goes to 911 and 988. Suspicion of abuse of a minor gets a mandatory-reporting line and a push back to the elders. Quoted Scripture is supposed to be the ESV, and a reference is used when the wording is not certain. The spoken form of bivocational is "Bye-vocational". The words "Sovereign Grace" are not spoken. Worker logs stay event names only. When the socket has been idle, the object writes one row to `twohats.call_logs` (channel `call_it_in`, status `draft`, no transcript) and then deletes its copy of the conversation.
 
+### Exam practice (voice only)
+
+A man on the team list can say "practice my exam question." `exam_question` reads his path week (the pastor's setting, else his first week not marked done) and returns that week's theology question with the five-move outline from the lesson. The model asks the question, listens, gives two or three sentences of feedback, and calls `save_exam_attempt`, which upserts `twohats.study_marks` key `oral:<week>` (private, `shared` false) for his own church and person only. The questions are generated from the web curriculum by `node call/scripts/exam-questions.mjs`; a test fails if they drift. These two tools are not in the text or Web Bot tool lists.
+
 ### Tools
 
 The tools sit behind `PastoralData` in `src/agent/data.ts`. `SupabasePastoralData` is the live source. `SamplePastoralData` is the fake Grace Fellowship church. The fallback uses the sample only when Supabase is not configured, or when the table or RPC is missing. An empty result from a live directory is a real empty result.

@@ -533,3 +533,97 @@ describe("church CRM lookups", () => {
     assert.doesNotMatch(reply, /I don't have notes/);
   });
 });
+
+describe("oral exam practice on the phone line", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { EXAM_QUESTIONS } = await import("../call/src/agent/exam-questions.ts");
+  const { examQuestions } = await import("../call/scripts/exam-questions.mjs");
+  const { questionForWeek, currentWeek } = await import("../call/src/agent/exam.ts");
+  const { AGENT_TOOL_SCHEMAS, VOICE_TOOL_SCHEMAS } = await import("../call/src/agent/tools.ts");
+  const CHURCH = "11111111-2222-4333-8444-555555555555";
+  const man = { ...unknownCaller(), known: true, churchId: CHURCH, personId: "22222222-3333-4444-8555-666666666666", name: "Test Brother", firstName: "Test" };
+  const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_AGENT_KEY: "test-key" };
+
+  function fakeRest({ pathWeek = null, done = [] } = {}) {
+    const calls = [];
+    const fetchImpl = async (url, init = {}) => {
+      const u = new URL(String(url));
+      calls.push({ path: u.pathname, search: u.search, method: init.method ?? "GET", headers: init.headers, body: init.body ? JSON.parse(init.body) : null });
+      if (u.pathname.endsWith("/team_profiles")) return Response.json(pathWeek ? [{ path_week: pathWeek }] : []);
+      if (u.pathname.endsWith("/study_marks") && (init.method ?? "GET") === "GET") return Response.json(done.map((w) => ({ key: `week:${w}` })));
+      return new Response(null, { status: 201 });
+    };
+    return { calls, fetchImpl };
+  }
+
+  test("the questions are the app's own, regenerated from the curriculum", () => {
+    const curriculum = JSON.parse(readFileSync(new URL("../web/worker/content/curriculum.json", import.meta.url), "utf8"));
+    assert.deepEqual(EXAM_QUESTIONS, examQuestions(curriculum));
+    assert.ok(EXAM_QUESTIONS.length >= 8);
+    for (const q of EXAM_QUESTIONS) {
+      assert.ok(q.question.endsWith("?") || q.question.endsWith("."), q.question);
+      assert.match(q.outline, /^First,/);
+      assert.doesNotMatch(q.outline + q.question, /\u2014|Sovereign Grace/);
+    }
+  });
+
+  test("his week picks the question: this week's, the first ahead, or the last for review", () => {
+    assert.equal(questionForWeek(1).week, EXAM_QUESTIONS[0].week);
+    assert.equal(questionForWeek(6).week, 6);
+    assert.equal(questionForWeek(13).week, 12, "a review week reuses the last question");
+    assert.equal(questionForWeek(60).week, EXAM_QUESTIONS.at(-1).week);
+    assert.equal(currentWeek(new Set([1, 2]), null), 3);
+    assert.equal(currentWeek(new Set([1, 2]), 9), 9);
+  });
+
+  test("phone only: in the voice tools, never in the text or Web Bot tools", async () => {
+    assert.ok(VOICE_TOOL_SCHEMAS.some((t) => t.name === "exam_question"));
+    assert.ok(VOICE_TOOL_SCHEMAS.some((t) => t.name === "save_exam_attempt"));
+    assert.equal(AGENT_TOOL_SCHEMAS.some((t) => t.name.includes("exam")), false);
+    const { fetchImpl, calls } = fakeRest();
+    assert.equal(await runTool("exam_question", {}, { env, caller: man, pinOk: true, data: sampleData(), fetchImpl, channel: "sms" }), "That tool is not available.");
+    assert.equal(calls.length, 0);
+  });
+
+  test("an unknown caller or a caller with no person gets a kind no", async () => {
+    const { fetchImpl, calls } = fakeRest();
+    const stranger = await runTool("exam_question", {}, { env, caller: unknownCaller(), pinOk: false, data: sampleData(), fetchImpl });
+    assert.match(stranger, /team list/);
+    const noPerson = await runTool("exam_question", {}, { env, caller: { ...man, personId: null }, pinOk: true, data: sampleData(), fetchImpl });
+    assert.match(noPerson, /for the men on the team page/);
+    assert.equal(calls.length, 0);
+  });
+
+  test("it asks his week's question, holds the outline back, and saves his spoken answer privately", async () => {
+    const { fetchImpl, calls } = fakeRest({ pathWeek: 7 });
+    const asked = await runTool("exam_question", {}, { env, caller: man, pinOk: true, data: sampleData(), fetchImpl });
+    const q7 = EXAM_QUESTIONS.find((q) => q.week === 7);
+    assert.ok(asked.includes(q7.question));
+    assert.ok(asked.includes(q7.outline));
+    assert.match(asked, /Do not read it aloud/);
+    assert.match(asked, /Never pray/);
+    assert.match(asked, /save_exam_attempt with week 7/);
+    assert.ok(calls.every((c) => c.search.includes(`church_id=eq.${CHURCH}`) && c.search.includes(`person_id=eq.${man.personId}`)), "only his own rows");
+
+    assert.match(await runTool("save_exam_attempt", { week: 7, answer: "Too short" }, { env, caller: man, pinOk: true, data: sampleData(), fetchImpl }), /too short/);
+    assert.match(await runTool("save_exam_attempt", { week: 99, answer: "x".repeat(40) }, { env, caller: man, pinOk: true, data: sampleData(), fetchImpl }), /isn't one of the exam questions/);
+    const before = calls.length;
+    const answer = "Scripture can't contradict itself because it is God's word and God does not lie. Hard texts are real, and we read Scripture with Scripture.";
+    const saved = await runTool("save_exam_attempt", { week: 7, answer }, { env, caller: man, pinOk: true, data: sampleData(), fetchImpl });
+    assert.match(saved, /Saved to his practice answers/);
+    assert.equal(calls.length, before + 1);
+    const post = calls.at(-1);
+    assert.equal(post.method, "POST");
+    assert.match(post.search, /on_conflict=church_id,person_id,key/);
+    assert.match(post.headers.prefer, /merge-duplicates/);
+    assert.deepEqual([post.body.church_id, post.body.person_id, post.body.key, post.body.status, post.body.shared], [CHURCH, man.personId, "oral:7", "answer", false]);
+    assert.ok(post.body.body.includes(answer));
+    assert.ok(post.body.body.includes(q7.question));
+  });
+
+  test("the voice prompt teaches the practice, briefly, with no prayer and no em dash", () => {
+    const prompt = agentSystemPrompt(man, true, "voice");
+    assert.match(prompt, /exam_question/);
+    assert.doesNotMatch(prompt, /\u2014/);
+  });
+});

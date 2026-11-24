@@ -67,7 +67,7 @@ export function ThisWeek({ data, content, onRead, go, reload }: { data: HomeData
   const beat = (k: string) => marks[`rhythm:${n}-${k}`]?.status === "done";
   const toggle = (k: string) => run(() => home.mark(`rhythm:${n}-${k}`, beat(k) ? "clear" : "done"));
   const locusMark = r.locus ? marks[`locus:${r.locus.locus.id}`]?.status : undefined;
-  const answered = !!marks[`answer:${n}`]?.body;
+  const answered = !!marks[`answer:${n}`]?.body || !!marks[`oral:${n}`]?.body;
   const cared = data.care.this_week > 0;
   const done = [...r.drives.map((d) => beat(d.key)), locusMark === "known", answered, beat("bro"), cared];
   const count = done.filter(Boolean).length;
@@ -129,7 +129,7 @@ export function ThisWeek({ data, content, onRead, go, reload }: { data: HomeData
           <div class="hb-beat-body">
             <p class="hb-beat-title">Practice the exam question</p>
             <p><em>{r.question}</em></p>
-            <p class="hb-muted small">Say it out loud in the car first. Then write five sentences.</p>
+            <p class="hb-muted small">Say it out loud in the car first. Then write five sentences.{data.church.call_line ? " Or call the line and say \"practice my exam question\"; it will ask you and save your answer here." : ""}</p>
             <button class="hb-btn ghost" onClick={() => go("study")}>{answered ? "See my answer" : "Write my answer"}</button>
           </div>
         </li>

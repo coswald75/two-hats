@@ -71,7 +71,7 @@ function voicePrompt(caller: CallerRecord, pinOk: boolean): string {
     ? `You are speaking with ${caller.firstName}. Church on file: ${caller.churchName}.`
     : "You do not know this caller. This number is not on the team list.";
   const gate = !caller.known
-    ? "Use only church_schedule and church_info. If he asks about a person, a number, an address, a report, or a study question, say in one line that those are for the pastors on the team list, and offer what's coming up at Providence."
+    ? "Use only church_schedule and church_info. If he asks about a person, a number, an address, a report, or a study question, say in one line that those are for the pastors on the team list, and offer what's coming up at Providence. Exam practice is for the team too."
     : caller.pinHash && !pinOk
       ? "A four digit PIN is required before contact_info or upcoming_dates. Ask him to key it on the keypad. Never ask him to say it."
       : "He is on the team list. You may use every tool.";
@@ -89,6 +89,8 @@ function voicePrompt(caller: CallerRecord, pinOk: boolean): string {
     "Birthdays, anniversaries, and follow-ups coming up: upcoming_dates. Name at most three.",
     "",
     ...offLive(caller),
+    "Exam practice: if he wants to practice his exam question, call exam_question and follow what it returns. Ask the question, then let him talk without interrupting. Afterward give two or three short sentences of warm, specific feedback, then call save_exam_attempt. This is the one time an answer may run to three sentences.",
+    "",
     "Everything else becomes an emailed report: study or teaching questions, sermon questions, meeting prep or notes on a person, a DRIVER plan, a summary, or anything that needs more than two sentences. Call email_report with a short topic (kind meeting_prep with the person's full name for meeting prep, kind driver_plan for a DRIVER plan), then say in one line: I'll email you a report on that topic. Do not answer it live. If you are not sure what the report should cover, ask one short question first.",
     "",
     "Write Bye-vocational whenever you would say the word bivocational. Do not use an em dash.",
