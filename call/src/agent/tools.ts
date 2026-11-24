@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { expandVerses } from "../esv.ts";
 import { createCallerMailer, createMailer, sendCallerNote, sendPlan, type Mailer } from "../mail.ts";
 import { createChurchInfo, speakDay, type ChurchInfo } from "./church.ts";
+import { examQuestionTool, saveExamAttemptTool } from "./exam.ts";
 import { logEvent } from "./log.ts";
 import { parseReportRequest, reportRecipient, writeAndSendReport } from "./report.ts";
 import { spokenText } from "./speak.ts";
@@ -98,9 +99,28 @@ export const AGENT_TOOL_SCHEMAS: ToolSchema[] = [
   },
 ];
 
-/** The live phone line keeps to quick lookups. Everything bigger becomes an emailed report. */
-export const VOICE_TOOL_NAMES: ToolName[] = ["church_schedule", "church_info", "contact_info", "upcoming_dates", "email_report"];
-export const VOICE_TOOL_SCHEMAS: ToolSchema[] = AGENT_TOOL_SCHEMAS.filter((tool) => VOICE_TOOL_NAMES.includes(tool.name));
+/** Oral exam practice: phone only, so it is not in the text or Web Bot tool lists. */
+export const EXAM_TOOL_SCHEMAS: ToolSchema[] = [
+  {
+    name: "exam_question",
+    description: "When he wants to practice his exam question (ordination theology). Returns his current question and the outline to listen for.",
+    input_schema: { type: "object", properties: {} },
+  },
+  {
+    name: "save_exam_attempt",
+    description: "After he answers his exam question out loud and you have given feedback, save his answer to his practice answers in the app.",
+    input_schema: {
+      type: "object",
+      properties: { week: { type: "integer", description: "The path week exam_question gave." }, answer: { type: "string", description: "His answer in his own words, cleaned up but not improved." } },
+      required: ["week", "answer"],
+    },
+  },
+];
+const EXAM_TOOLS: ToolName[] = ["exam_question", "save_exam_attempt"];
+
+/** The live phone line keeps to quick lookups, plus exam practice. Everything bigger becomes an emailed report. */
+export const VOICE_TOOL_NAMES: ToolName[] = ["church_schedule", "church_info", "contact_info", "upcoming_dates", "email_report", ...EXAM_TOOLS];
+export const VOICE_TOOL_SCHEMAS: ToolSchema[] = [...AGENT_TOOL_SCHEMAS.filter((tool) => VOICE_TOOL_NAMES.includes(tool.name)), ...EXAM_TOOL_SCHEMAS];
 
 export interface ToolContext {
   env: Env;
@@ -159,6 +179,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
   logEvent("agent_tool", { tool: name });
   const gated = gateTool(name, ctx.caller, ctx.pinOk);
   if (gated) return gated;
+  if (EXAM_TOOLS.includes(name) && ctx.channel === "sms") return "That tool is not available.";
   const live = ctx.caller.line?.live;
   const notLive = "That is not answered live on this line. Offer in one line to email him a report on it instead.";
   if (live && ctx.channel !== "sms") {
@@ -182,6 +203,8 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
     if (name === "meeting_prep") return await lookup(String(input.name ?? ""), ctx, true);
     if (name === "team_prayer_needs") return await prayer(ctx);
     if (name === "email_report") return await emailReport(input, ctx, fetchImpl);
+    if (name === "exam_question") return await examQuestionTool({ env: ctx.env, caller: ctx.caller, fetchImpl });
+    if (name === "save_exam_attempt") return await saveExamAttemptTool(input, { env: ctx.env, caller: ctx.caller, fetchImpl });
     if (name === "driver_plan") {
       // A real church's caller gets his plan at his own address, written after the call moves on.
       if (ctx.caller.email && reportRecipient(ctx.env, ctx.caller) === ctx.caller.email) {

@@ -17,6 +17,8 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
   const own = data.me.own;
   const done = data.study.marks[`week:${n}`]?.status === "done";
   const saved = data.study.marks[`answer:${n}`];
+  const spoken = data.study.marks[`oral:${n}`]?.body ?? null;
+  const spokenAnswer = spoken ? spoken.split(/\n\n/).slice(1).join("\n\n") || spoken : null;
   const [answer, setAnswer] = useState(saved?.body ?? "");
   const [shared, setShared] = useState(saved?.shared ?? true);
   const [busy, setBusy] = useState(false);
@@ -69,6 +71,13 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
             </form>
           ) : (
             saved?.body && <p class="hb-reply"><span>His answer{saved.shared ? "" : " (private)"}</span>{saved.shared ? saved.body : "He kept this one to himself."}</p>
+          )}
+          {own && spoken && (
+            <div class="hb-reply">
+              <span>{spoken.split(".")[0]}. Only you can see this.</span>
+              {spokenAnswer}
+              <button type="button" class="hb-link small" onClick={() => setAnswer(spokenAnswer ?? "")}>Use it as my written answer</button>
+            </div>
           )}
         </>
       )}

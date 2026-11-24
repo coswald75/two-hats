@@ -78,7 +78,9 @@ export type ToolName =
   | "team_prayer_needs"
   | "driver_plan"
   | "email_report"
-  | "send_summary";
+  | "send_summary"
+  | "exam_question"
+  | "save_exam_attempt";
 
 export type ToolAccess = "public" | "member" | "pin";
 
@@ -97,6 +99,9 @@ export const TOOL_ACCESS: Record<ToolName, ToolAccess> = {
   driver_plan: "member",
   email_report: "member",
   send_summary: "pin",
+  // His own study data only, keyed on his caller row. Voice only (see runTool).
+  exam_question: "member",
+  save_exam_attempt: "member",
 };
 
 export function isToolName(name: string): name is ToolName {

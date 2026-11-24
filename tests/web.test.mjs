@@ -1811,6 +1811,18 @@ describe("with Supabase secrets", () => {
       assert.equal(JSON.stringify(await homeOf(dave, "/grace/dturner")).includes("@"), false);
     });
 
+    test("a spoken answer from the call line shows on his own page only, and the browser can't forge one", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const dave = await signInMan("dave@example.com");
+      assert.equal((await dave.post("/api/team/study", { key: "oral:7", status: "answer", body: "forged" })).status, 400);
+      await fake.db.exec(`insert into twohats.study_marks (church_id, person_id, key, status, body, shared) values ('${DEMO_CHURCH}', '${DAVE}', 'oral:7', 'answer', 'Spoken on the call line, Nov 24. Question: Can Scripture ever contradict itself?\n\nNo, because God does not lie.', false)`);
+      const home = await homeOf(dave, "/grace/dturner");
+      assert.match(home.study.marks["oral:7"].body, /God does not lie/);
+      assert.equal(home.study.marks["oral:7"].shared, false);
+      const lead = await (await sam.get("/api/team/lead")).json();
+      assert.equal(JSON.stringify(lead).includes("God does not lie"), false, "private until he shares a written answer");
+    });
+
     test("audio and the private feed: signed-in only, one live link per man, and nothing without a token", async () => {
       const catalog = JSON.parse(readFileSync(new URL("../web/worker/content/audio.json", import.meta.url), "utf8"));
       assert.ok(catalog.length >= 10);
