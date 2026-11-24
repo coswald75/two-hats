@@ -1779,7 +1779,7 @@ describe("with Supabase secrets", () => {
         await page.getByRole("button", { name: "Sign in", exact: true }).click();
         await page.getByRole("heading", { name: /Dave\./ }).waitFor();
         await page.getByRole("heading", { name: "From your pastor" }).waitFor();
-        await page.getByText("Your 30 minutes in the truck").waitFor();
+        await page.getByText("Your 30 minutes on the road").waitFor();
         await page.screenshot({ path: `${OUT}home-today.png`, fullPage: true });
         await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Study" }).click();
         await page.getByRole("heading", { name: "Study to show yourself approved" }).waitFor();
