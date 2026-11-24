@@ -13,6 +13,7 @@ import { Bots, botsTitle, isBotsPath } from "./bots/Bots";
 import { CallLine } from "./CallLine";
 import { Planner } from "./Planner";
 import { PodcastPlanning } from "./PodcastPlanning";
+import { CONNECTORS_PATH, Connectors } from "./Connectors";
 import { SignIn } from "./SignIn";
 
 const POLL_MS = 15_000;
@@ -76,8 +77,9 @@ function Skeleton() {
 function Board({ session, onSignedOut, homePath }: { session: Session; onSignedOut: () => void; homePath: string | null }) {
   const [page, go, kickoff, pathname] = usePage();
   const bots = isBotsPath(pathname);
+  const connectors = pathname === CONNECTORS_PATH;
   // Onboarding and Bots bring their own page heads.
-  const onboarding = isOnboardingPath(pathname) || bots;
+  const onboarding = isOnboardingPath(pathname) || bots || connectors;
   const [board, setBoard] = useState<BoardData | null>(null);
   // Podcast Planning needs the team pages; where they aren't set up, the sample planner stays.
   const [samplePlanner, setSamplePlanner] = useState(false);
@@ -122,9 +124,9 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
   }, [load]);
 
   useEffect(() => {
-    document.title = `${bots ? botsTitle(pathname) : onboarding ? onboardingTitle(pathname) : kickoff ? "Weekly Kickoff" : page.label} · Two Hats`;
+    document.title = `${connectors ? "Connectors" : bots ? botsTitle(pathname) : onboarding ? onboardingTitle(pathname) : kickoff ? "Weekly Kickoff" : page.label} · Two Hats`;
     setActionError(null);
-  }, [page, kickoff, onboarding, bots, pathname]);
+  }, [page, kickoff, onboarding, bots, connectors, pathname]);
 
   const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData }>) => {
     setBusy(item.id);
@@ -186,6 +188,18 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
             <span>Library</span>
           </a>
           <a
+            class={connectors ? "tab-link active" : "tab-link"}
+            href={CONNECTORS_PATH}
+            aria-current={connectors ? "page" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              go(CONNECTORS_PATH);
+            }}
+          >
+            {icon(<><path d="M9 7V3M15 7V3" /><rect x="6" y="7" width="12" height="6" rx="2" /><path d="M12 13v3a4 4 0 0 1-4 4H6" /></>)}
+            <span>Connectors</span>
+          </a>
+          <a
             class={bots ? "tab-link active" : "tab-link"}
             href="/bots"
             aria-current={bots ? "page" : undefined}
@@ -198,9 +212,9 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
             <span>Bots</span>
           </a>
           <a
-            class={onboarding && !bots ? "tab-link active" : "tab-link"}
+            class={onboarding && !bots && !connectors ? "tab-link active" : "tab-link"}
             href="/onboarding"
-            aria-current={onboarding && !bots ? "page" : undefined}
+            aria-current={onboarding && !bots && !connectors ? "page" : undefined}
             onClick={(event) => {
               event.preventDefault();
               go("/onboarding");
@@ -218,7 +232,8 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
       </aside>
       <main class={!onboarding && page.tab === "podcasts" ? "page wide" : "page"}>
         {bots && <Bots pathname={pathname} go={go} board={board} />}
-        {onboarding && !bots && <Onboarding pathname={pathname} go={go} />}
+        {connectors && <Connectors />}
+        {onboarding && !bots && !connectors && <Onboarding pathname={pathname} go={go} />}
         {/* The planner brings its own heading once the board is there. */}
         {!onboarding && (page.tab !== "podcasts" || !board) && (
           <header class="page-head">

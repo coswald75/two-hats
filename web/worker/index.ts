@@ -40,6 +40,7 @@ import { z } from "zod";
 import type { CrmPerson as PcoPerson } from "../src/onboarding/crm";
 import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/onboarding/planning-center";
 import { endManSession, endMemberSession, endSession, readManSession, readMemberSession, readSession, startManSession, startMemberSession, startSession } from "./session";
+import { ConnectorError, connectorList, disconnect, finishConnect, isProvider, startConnect, weekEvents, type ConnectorEnv } from "./connectors";
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
 import { AUDIO, feedFor, feedRoute, newFeed, stopFeed, streamAudio, type AudioEnv } from "./audio";
 import { actorId, archiveNote, CONTENT, discardDraft, editProfile, feedOwner, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
@@ -120,7 +121,7 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
   }
 }
 
-interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv, HomeEnv, AudioEnv, PodcastEnv {
+interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv, HomeEnv, AudioEnv, PodcastEnv, ConnectorEnv {
   MOCK_STORE: DurableObjectNamespace<MockChurchStore>;
   ASSETS: Fetcher;
   /** Public OAuth client id. Absent until Planning Center is set up, and the intake then stays on sample data. */
@@ -371,6 +372,8 @@ async function route(request: Request, env: Env) {
   if (pathname.startsWith("/api/team/")) return teamRoute(request, env, url);
 
   const props = await requireLeader(request, env);
+  const connector = pathname.match(/^\/api\/connectors(?:\/([a-z-]+)\/(connect|disconnect|events))?$/);
+  if (connector) return connectorRoute(request, env, url, props, connector[1], connector[2]);
   const actions = operations(storeFor(env, props.church_id), props);
 
   if (pathname === "/api/onboarding/config" && request.method === "GET") return json({ pco_client_id: pcoClientId(env) });
@@ -433,6 +436,34 @@ async function route(request: Request, env: Env) {
   }
 
   return json({ error: "Not found." }, 404);
+}
+
+async function connectorRoute(request: Request, env: Env, url: URL, props: Props, provider?: string, action?: string) {
+  try {
+    if (!provider && request.method === "GET") return json(await connectorList(env, props));
+    if (!provider || !isProvider(provider)) return json({ error: "Not found." }, 404);
+    if (action === "connect" && request.method === "POST") return json(await startConnect(env, props, provider, url.origin));
+    if (action === "disconnect" && request.method === "POST") return json(await disconnect(env, props, provider));
+    if (action === "events" && request.method === "GET") return json(await weekEvents(env, props, provider, url.searchParams.get("week_start") ?? ""));
+    return json({ error: "Not found." }, 404);
+  } catch (error) {
+    if (error instanceof ConnectorError) throw new Refusal(error.status, error.message);
+    throw error;
+  }
+}
+
+/** Google or Planning Center sends the leader back here after he says yes. */
+async function connectorCallback(request: Request, env: Env, url: URL): Promise<Response> {
+  const provider = url.pathname.slice("/connectors/callback/".length);
+  if (!isProvider(provider) || request.method !== "GET") return new Response("Not found", { status: 404 });
+  let props: Props | null = null;
+  try {
+    props = await requireLeader(request, env);
+  } catch {
+    props = null;
+  }
+  const to = await finishConnect(env, props, provider, url);
+  return new Response(null, { status: 302, headers: { location: to, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
 }
 
 function pcoClientId(env: Env): string | null {
@@ -630,6 +661,14 @@ export default {
     // No audio is hosted here (it streams from the library preview), so a missing file is a real 404,
     // not the app shell.
     if (new URL(request.url).pathname.startsWith("/library/audio/")) return new Response("Not found", { status: 404 });
+    if (new URL(request.url).pathname.startsWith("/connectors/callback/")) {
+      try {
+        return await connectorCallback(request, env, new URL(request.url));
+      } catch (error) {
+        console.error("connector callback failed", error instanceof Error ? error.message.slice(0, 80) : "unknown");
+        return new Response(null, { status: 302, headers: { location: "/connectors?error=token" } });
+      }
+    }
     // A man's private podcast feed: the token in the path is the only key, and it's checked on every request.
     if (new URL(request.url).pathname.startsWith("/feed/")) {
       try {

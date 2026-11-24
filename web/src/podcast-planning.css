@@ -65,3 +65,6 @@ ul.pp-sources { list-style: none; padding: 0; margin: 4px 0 0; display: grid; ga
 @media (max-width: 1100px) {
   .pp-aristoi, .pp-ships { grid-row: auto !important; }
 }
+.pp-import { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-import-btn { font-size: 0.82rem; padding: 6px 10px; min-height: 36px; }
+.pp-hint a { color: var(--th-teal); }

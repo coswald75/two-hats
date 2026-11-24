@@ -1,0 +1,21 @@
+.cx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 14px; }
+.cx-card { background: var(--th-surface); border: 1px solid var(--th-rule); border-radius: var(--th-radius); padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; }
+.cx-card.connected { border-color: var(--th-teal); }
+.cx-card.soon { opacity: 0.85; }
+.cx-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.cx-top h2, .cx-top h3 { margin: 0; font-size: 1.1rem; }
+.cx-chip { font-size: 0.78rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--th-tint); color: var(--th-teal); white-space: nowrap; }
+.cx-chip.connected { background: var(--th-teal); color: var(--th-on-teal); }
+.cx-chip.needs_setup { background: var(--th-highlight); color: var(--th-rust); }
+.cx-chip.soon { background: #eee9de; color: var(--th-text-3); }
+.cx-about, .cx-meta { margin: 0; color: var(--th-text-2); font-size: 0.92rem; }
+.cx-setup { background: var(--th-highlight); border-radius: 6px; padding: 10px 12px; font-size: 0.85rem; }
+.cx-setup p { margin: 0 0 6px; }
+.cx-setup p:last-child { margin: 0; }
+.cx-setup code { font-size: 0.8rem; overflow-wrap: anywhere; }
+.cx-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.cx-actions button { min-height: 44px; }
+.cx-confirm { display: flex; flex-direction: column; gap: 6px; }
+.cx-confirm p { margin: 0; font-size: 0.88rem; }
+.cx-banner.ok { background: var(--th-tint); color: var(--th-teal); padding: 10px 12px; border-radius: 6px; font-weight: 600; }
+.cx-h2 { margin: 28px 0 12px; font-size: 1.1rem; }
