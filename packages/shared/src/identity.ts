@@ -16,6 +16,10 @@ export interface IdentityEnv extends SupabaseEnv {
   MAN_EMAIL?: string;
   /** The men's app sign-in, a long random passcode. It only ever reaches the fake demo church. */
   MAN_PASSCODE?: string;
+  /** A made-up church for screenshots and the demo video. Its own leader, passcode and team password. */
+  DEMO_CHURCH_ID?: string;
+  DEMO_LEADER_EMAIL?: string;
+  DEMO_LEADER_PASSCODE?: string;
 }
 
 /** Who is signed in. Every action reads church_id from here, never from input. */
@@ -33,6 +37,10 @@ const PASSCODE_USER_ID = "mock-leader";
 /** A passcode sign-in to a real church, re-checked against the leader's membership on every call. */
 const PASSCODE_LEADER_ID = "passcode-leader";
 
+/** The demo church's passcode leader: signs in only to DEMO_CHURCH_ID, re-checked on every call. */
+const DEMO_PASSCODE_LEADER_ID = "demo-passcode-leader";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type AuthMode = "supabase" | "passcode" | "unconfigured";
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
@@ -46,6 +54,25 @@ export function authMode(env: IdentityEnv): AuthMode {
 }
 
 export const isLeaderEmail = (env: IdentityEnv, email: string) => !!env.LEADER_EMAIL && normalizeEmail(email) === normalizeEmail(env.LEADER_EMAIL);
+
+/** The demo church's id, when it's a real id. */
+export const demoChurchId = (env: IdentityEnv) => (UUID.test(env.DEMO_CHURCH_ID?.trim() ?? "") ? env.DEMO_CHURCH_ID!.trim() : null);
+
+/** Off unless Supabase, the demo church, its leader email and a long passcode are all set. */
+export const demoLeaderOpen = (env: IdentityEnv) =>
+  supabaseConfigured(env) && !!demoChurchId(env) && !!env.DEMO_LEADER_EMAIL?.trim() && (env.DEMO_LEADER_PASSCODE?.length ?? 0) >= MIN_PASSCODE_LENGTH;
+
+/** Never the real leader's address, so neither passcode can stand in for the other. */
+export const isDemoLeaderEmail = (env: IdentityEnv, email: string) =>
+  demoLeaderOpen(env) && !isLeaderEmail(env, email) && normalizeEmail(email) === normalizeEmail(env.DEMO_LEADER_EMAIL!);
+
+export const demoPasscodeMatches = (env: IdentityEnv, passcode: string) => secretMatches(passcode, env.DEMO_LEADER_PASSCODE!);
+
+/** The demo leader, only if his address leads the demo church and nothing else. */
+export async function demoLeaderProps(env: IdentityEnv, email: string): Promise<Props | null> {
+  const found = await leaderByEmail(env, email);
+  return found && found.church_id === demoChurchId(env) ? { ...found, user_id: DEMO_PASSCODE_LEADER_ID } : null;
+}
 
 export async function sendEmailCode(env: IdentityEnv, email: string) {
   const { error } = await serviceClient(env).auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
@@ -128,6 +155,11 @@ export async function passcodeLeaderProps(env: IdentityEnv, email: string): Prom
 
 /** Re-checked on every tool call, so removing a leader cuts access without waiting for token expiry. */
 export async function stillLeader(env: IdentityEnv, props: Props) {
+  if (props.user_id === DEMO_PASSCODE_LEADER_ID) {
+    if (!isDemoLeaderEmail(env, props.email) || props.church_id !== demoChurchId(env)) return false;
+    const current = await leaderByEmail(env, props.email);
+    return current?.church_id === props.church_id && current.person_id === props.person_id;
+  }
   if (!isLeaderEmail(env, props.email)) return false;
   // Deleting the passcode secret also ends the sessions it started.
   if (props.user_id === PASSCODE_USER_ID) return hasPasscode(env) && props.church_id === DEMO_CHURCH_ID;

@@ -3,7 +3,7 @@
 // link in a podcast app (Apple Podcasts, Overcast, CarPlay). Nothing here is public.
 import catalog from "./content/audio.json";
 import { shippedAudio, shippedFeed } from "./podcast";
-import { roster, TeamRefusal, teamChurches, teamOpen, type TeamEnv } from "./team";
+import { memberChurches, roster, TeamRefusal, type TeamEnv } from "./team";
 
 export interface AudioEnv extends TeamEnv {
   AUDIO_KV?: KVNamespace;
@@ -117,9 +117,9 @@ export async function stopFeed(env: AudioEnv, personId: string) {
 
 /** The man behind a feed link, if the link is live and he's still on his church's team. */
 async function feedOwner(env: AudioEnv, token: string): Promise<{ church_id: string; church_name: string; first_name: string } | null> {
-  if (!/^[0-9a-f]{48}$/.test(token) || !teamOpen(env)) return null;
+  if (!/^[0-9a-f]{48}$/.test(token) || !memberChurches(env).length) return null;
   const props = await env.OAUTH_KV.get<FeedProps>(feedKey(token), "json");
-  if (!props || !teamChurches(env).includes(props.church_id)) return null;
+  if (!props || !memberChurches(env).includes(props.church_id)) return null;
   const r = await roster(env, props.church_id);
   const man = r.men.find((m) => m.person_id === props.person_id);
   return man ? { church_id: props.church_id, church_name: r.church_name, first_name: man.first_name } : null;
