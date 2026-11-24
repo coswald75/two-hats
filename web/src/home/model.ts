@@ -144,9 +144,22 @@ export interface Sent {
   replies: number;
 }
 
+export interface Draft {
+  id: string;
+  type: Note["type"];
+  title: string;
+  body: string | null;
+  scripture_ref: string | null;
+  media_url: string | null;
+  due_at: string | null;
+  saved_at: string;
+  audience: string;
+}
+
 export interface LeadData {
   men: LeadMan[];
   sent: Sent[];
+  drafts: Draft[];
 }
 
 export type SendType = "assignment" | "devotional" | "announcement" | "todo";
@@ -165,7 +178,9 @@ export const home = {
   feed: () => call<{ url: string | null }>("/api/team/feed"),
   newFeed: () => call<{ url: string }>("/api/team/feed", {}),
   stopFeed: () => call<{ url: null }>("/api/team/feed/stop", {}),
-  send: (note: { type: SendType; title: string; body?: string; scripture_ref?: string; media_url?: string; due_on?: string; to: string }) => call<{ id: string }>("/api/team/lead/send", note),
+  send: (note: { type: SendType; title: string; body?: string; scripture_ref?: string; media_url?: string; due_on?: string; to: string; draft?: boolean }) => call<{ id: string; draft: boolean }>("/api/team/lead/send", note),
+  publish: (item_id: string) => call<{ ok: true }>("/api/team/lead/publish", { item_id }),
+  discard: (item_id: string) => call<{ ok: true }>("/api/team/lead/discard", { item_id }),
   archive: (item_id: string) => call<{ ok: true }>("/api/team/lead/archive", { item_id }),
   profile: (person_id: string, edit: { role_title?: string | null; path_week?: number | null }) => call<{ ok: true }>("/api/team/lead/profile", { person_id, ...edit }),
 };

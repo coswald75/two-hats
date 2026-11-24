@@ -1642,6 +1642,48 @@ describe("with Supabase secrets", () => {
       assert.equal((await homeOf(mike, "/grace/malvarez")).notes.some((n) => n.id === visit.id), false);
     });
 
+    test("team notes reach only that team, other churches never leak in, and drafts wait for the pastor", async () => {
+      const BEN = "00000000-0000-4000-8000-000000000013";
+      await fake.db.exec(`
+        insert into twohats.items (id, church_id, type, title, status, created_by, approved_by, approved_at)
+          values ('00000000-0000-4000-8000-0000000000b5', '${OTHER_CHURCH}', 'todo', 'Other church note for everyone', 'published', '${OTHER_LEADER}', '${OTHER_LEADER}', now());
+        insert into twohats.item_targets (item_id, all_members) values ('00000000-0000-4000-8000-0000000000b5', true);
+      `);
+      const { who: sam } = await signInAs(SAM_USER);
+      const dave = await signInMan("dave@example.com");
+      const mike = await signInMan("mike@example.com");
+      const daveNotes = (await homeOf(dave, "/grace/dturner")).notes.map((n) => n.title);
+      const mikeNotes = (await homeOf(mike, "/grace/malvarez")).notes.map((n) => n.title);
+      assert.ok(daveNotes.includes("Confirm your Saturday setup shift"), "Dave is on the setup crew");
+      assert.equal(mikeNotes.includes("Confirm your Saturday setup shift"), false, "Mike isn't");
+      assert.equal([...daveNotes, ...mikeNotes].includes("Other church note for everyone"), false);
+      let lead = await (await sam.get("/api/team/lead")).json();
+      const setup = lead.sent.find((x) => x.title === "Confirm your Saturday setup shift");
+      assert.equal(setup.audience, "Setup crew");
+      assert.equal(setup.of, lead.men.filter((m) => [DAVE, BEN].includes(m.person_id)).length);
+      assert.equal(JSON.stringify(lead).includes("Other church"), false);
+      // A draft: saved, previewable on Lead, invisible to the men until he sends it.
+      const saved = await (await sam.post("/api/team/lead/send", { type: "announcement", title: "Draft for Sunday", body: "See you early.", to: "all", draft: true })).json();
+      assert.equal(saved.draft, true);
+      const extra = await (await sam.post("/api/team/lead/send", { type: "todo", title: "Second thoughts", to: MIKE, draft: true })).json();
+      assert.equal((await homeOf(dave, "/grace/dturner")).notes.some((n) => n.title === "Draft for Sunday"), false);
+      lead = await (await sam.get("/api/team/lead")).json();
+      assert.deepEqual(lead.drafts.map((d) => [d.title, d.audience]), [["Second thoughts", "Mike"], ["Draft for Sunday", "Everyone"]]);
+      assert.equal(lead.sent.some((x) => x.title === "Draft for Sunday"), false);
+      assert.equal((await dave.post("/api/team/lead/publish", { item_id: saved.id })).status, 403);
+      assert.equal((await sam.post("/api/team/lead/publish", { item_id: "00000000-0000-4000-8000-0000000000b4" })).status, 404, "another church's draft");
+      assert.equal((await sam.post("/api/team/lead/publish", { item_id: SEEDED_DRAFT })).status, 404, "board drafts stay on the board");
+      assert.equal((await sam.post("/api/team/lead/publish", { item_id: saved.id })).status, 200);
+      assert.equal((await sam.post("/api/team/lead/publish", { item_id: saved.id })).status, 404, "only once");
+      assert.ok((await homeOf(dave, "/grace/dturner")).notes.some((n) => n.title === "Draft for Sunday"));
+      assert.equal((await sam.post("/api/team/lead/discard", { item_id: extra.id })).status, 200);
+      assert.equal((await sam.post("/api/team/lead/discard", { item_id: saved.id })).status, 404, "a sent note isn't a draft");
+      lead = await (await sam.get("/api/team/lead")).json();
+      assert.deepEqual(lead.drafts, []);
+      assert.ok(lead.sent.some((x) => x.title === "Draft for Sunday" && x.audience === "Everyone"));
+      assert.equal((await homeOf(mike, "/grace/malvarez")).notes.some((n) => n.title === "Second thoughts"), false);
+    });
+
     test("the wall: cheers by name, pastor-only prayer stays private, and only the author or pastor takes a post down", async () => {
       const { who: sam } = await signInAs(SAM_USER);
       const dave = await signInMan("dave@example.com");
@@ -1819,8 +1861,14 @@ describe("with Supabase secrets", () => {
         const lp = await leader.newPage();
         await lp.goto("/grace/swhitfield#lead");
         await lp.getByRole("heading", { name: "Send to your men" }).waitFor();
+        await lp.getByRole("button", { name: "Encourage a brother" }).click();
+        await lp.getByRole("button", { name: "Preview" }).click();
+        await lp.getByLabel("Preview").getByText("Encourage one of your brothers by name").waitFor();
+        await lp.getByRole("button", { name: "Save as draft" }).click();
+        await lp.getByText("Saved as a draft for everyone.").waitFor();
+        await lp.getByRole("heading", { name: "Drafts" }).waitFor();
         await lp.getByRole("button", { name: "Visit a family" }).click();
-        await lp.getByRole("button", { name: "Send", exact: true }).click();
+        await lp.getByRole("button", { name: "Send now to everyone" }).click();
         await lp.getByText("Sent to everyone.").waitFor();
         await lp.getByRole("heading", { name: "What you've sent" }).waitFor();
         await lp.screenshot({ path: `${OUT}home-lead.png`, fullPage: true });

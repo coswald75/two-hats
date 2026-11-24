@@ -4,7 +4,7 @@ import { ApiError } from "../api";
 import { audioFor, audioSrc, dueText, esvLink, home, minutes, nowPlaying, TYPE_LABEL, when, type Content, type HomeData, type Lesson, type Note, type Phase, type Week } from "./model";
 import type { Tab } from "./HomeBase";
 
-function NoteCard({ note, own, reload }: { note: Note; own: boolean; reload: () => void }) {
+export function NoteCard({ note, own, reload }: { note: Note; own: boolean; reload: () => void }) {
   const [open, setOpen] = useState(!note.done);
   const [replying, setReplying] = useState(false);
   const [reply, setReply] = useState("");
