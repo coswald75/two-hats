@@ -1,7 +1,7 @@
 // The tools a man reaches for: ask the Web Bot, request a Prep King brief, call the line, and put Two Hats on his home screen.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError, type ChatTurn } from "../api";
-import type { HomeData } from "./model";
+import { home, type HomeData } from "./model";
 
 const STARTERS = ["What time is Sunday service?", "What's coming up at church this week?", "What's the church office phone number?"];
 
@@ -62,6 +62,40 @@ function Chat({ firstName, own }: { firstName: string; own: boolean }) {
         </label>
         <button class="hb-btn" disabled={busy || !draft.trim()}>{busy ? "Asking…" : "Ask"}</button>
       </form>
+    </section>
+  );
+}
+
+/** His own private podcast feed, for Apple Podcasts and CarPlay. One tap to add; a new link stops the old one. */
+function Feed() {
+  const [url, setUrl] = useState<string | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    home.feed().then((f) => setUrl(f.url)).catch(() => setUrl(null));
+  }, []);
+  const make = async () => {
+    setBusy(true);
+    try {
+      setUrl((await home.newFeed()).url);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const apple = url ? url.replace(/^https:\/\//, "podcasts://") : null;
+  return (
+    <section class="hb-card" aria-labelledby="feed-title">
+      <h2 id="feed-title" class="hb-h2">Listen in your podcast app</h2>
+      <p class="hb-muted">Your own private feed of every lesson and talk. It plays through CarPlay and keeps your place.</p>
+      {url === undefined ? null : url ? (
+        <>
+          <a class="hb-btn big" href={apple!}>Add to Apple Podcasts</a>
+          <button class="hb-btn ghost" onClick={async () => { await navigator.clipboard?.writeText(url).catch(() => {}); setCopied(true); }}>{copied ? "Copied" : "Copy the link for another app"}</button>
+          <p class="hb-muted small">This link is just for you. Please don't share it. If it ever gets out, <button class="hb-link small" disabled={busy} onClick={make}>make a new one</button> and the old one stops working.</p>
+        </>
+      ) : (
+        <button class="hb-btn big" disabled={busy} onClick={make}>{busy ? "Making your feed…" : "Make my private feed"}</button>
+      )}
     </section>
   );
 }
@@ -133,6 +167,7 @@ export function Tools({ data, path }: { data: HomeData; path: string }) {
           <span class="hb-muted">{pretty}. Ask about the church, people and events, out loud. Save it in your phone as "Two Hats".</span>
         </a>
       )}
+      {data.me.own && <Feed />}
       <Chat firstName={data.me.first_name} own={data.me.own} />
       <PrepKing requester={requester} />
       <section class="hb-card" aria-labelledby="install">

@@ -14,11 +14,13 @@ export const REDIRECT = "http://localhost:9999/callback";
 
 const servers = [];
 
-export async function startWorker(port, vars, dir = "mcp-server") {
+export async function startWorker(port, vars, dir = "mcp-server", { seed } = {}) {
   // A leftover server would answer in place of the one started here, with the wrong secrets.
   const stale = await fetch(`http://localhost:${port}/`).then(() => true, () => false);
   if (stale) throw new Error(`Port ${port} is already in use. Stop whatever is on it, then run the tests again.`);
   const persist = mkdtempSync(join(tmpdir(), "two-hats-test-"));
+  // Optional: fill local storage before the Worker starts (it is gone with the temp folder).
+  if (seed) await seed(persist);
   // --local-upstream: otherwise the custom domain in wrangler.jsonc replaces the request's host, and
   // tokens issued for localhost fail the audience check.
   const args = ["wrangler", "dev", "--port", String(port), "--local-upstream", `localhost:${port}`, "--persist-to", persist, "--inspector-port", String(port + 100), "--show-interactive-dev-session=false"];

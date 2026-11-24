@@ -40,7 +40,8 @@ import { z } from "zod";
 import type { CrmPerson as PcoPerson } from "../src/onboarding/crm";
 import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/onboarding/planning-center";
 import { endManSession, endMemberSession, endSession, readManSession, readMemberSession, readSession, startManSession, startMemberSession, startSession } from "./session";
-import { archiveNote, CONTENT, editProfile, hidePost, homeView, leadView, markStudy, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
+import { AUDIO, feedFor, feedRoute, newFeed, stopFeed, streamAudio, type AudioEnv } from "./audio";
+import { actorId, archiveNote, CONTENT, editProfile, feedOwner, hidePost, homeView, leadView, markStudy, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { chat, currentMember, prepKing, leaderViewer, meView, pageMan, pageView, signInTeam, teamOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
 /** The demo church here also has episodes and the Pathway. */
@@ -118,7 +119,7 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
   }
 }
 
-interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv, HomeEnv {
+interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv, HomeEnv, AudioEnv {
   MOCK_STORE: DurableObjectNamespace<MockChurchStore>;
   ASSETS: Fetcher;
   /** Public OAuth client id. Absent until Planning Center is set up, and the intake then stays on sample data. */
@@ -309,7 +310,7 @@ async function teamRoute(request: Request, env: Env, url: URL) {
     if (pathname === "/api/team/prep-king" && isPost) return json(await prepKing(env, viewer, await bodyOf(request, prepKingSchema)));
     if (pathname === "/api/team/chat" && isPost) return json(await chat(env, viewer, (await bodyOf(request, chatSchema)).messages));
     const get = request.method === "GET";
-    if (pathname === "/api/team/content" && get) return json(CONTENT, 200, undefined, "private, max-age=600");
+    if (pathname === "/api/team/content" && get) return json({ ...CONTENT, audio: AUDIO.map(({ id, kind, title, week, seconds }) => ({ id, kind, title, week, seconds })) }, 200, undefined, "private, max-age=600");
     if (pathname === "/api/team/home" && get) return json(await homeView(env, viewer, pageMan(viewer, url.searchParams.get("path") ?? "")));
     if (pathname === "/api/team/note" && isPost) return json(await noteAction(env, viewer, await bodyOf(request, noteSchema)));
     if (pathname === "/api/team/wall" && isPost) return json(await postToWall(env, viewer, await bodyOf(request, wallSchema)));
@@ -322,6 +323,14 @@ async function teamRoute(request: Request, env: Env, url: URL) {
     if (pathname === "/api/team/lead" && get) return json(await leadView(env, viewer));
     if (pathname === "/api/team/lead/send" && isPost) return json(await sendNote(env, viewer, await bodyOf(request, sendSchema)));
     if (pathname === "/api/team/lead/archive" && isPost) return json(await archiveNote(env, viewer, (await bodyOf(request, itemIdSchema)).item_id));
+    const audio = pathname.match(/^\/api\/team\/audio\/([a-z0-9-]{1,60})$/);
+    if (audio && (get || request.method === "HEAD")) return streamAudio(env, request, audio[1]!);
+    if (pathname === "/api/team/feed" && get) return json({ url: await feedFor(env, url.origin, actorId(viewer)) });
+    if (pathname === "/api/team/feed" && isPost) return json({ url: await newFeed(env, url.origin, feedOwner(viewer)) });
+    if (pathname === "/api/team/feed/stop" && isPost) {
+      await stopFeed(env, actorId(viewer));
+      return json({ url: null });
+    }
     if (pathname === "/api/team/lead/profile" && isPost) return json(await editProfile(env, viewer, await bodyOf(request, profileSchema)));
     return json({ error: "Not found." }, 404);
   } catch (error) {
@@ -605,6 +614,15 @@ export default {
     // No audio is hosted here (it streams from the library preview), so a missing file is a real 404,
     // not the app shell.
     if (new URL(request.url).pathname.startsWith("/library/audio/")) return new Response("Not found", { status: 404 });
+    // A man's private podcast feed: the token in the path is the only key, and it's checked on every request.
+    if (new URL(request.url).pathname.startsWith("/feed/")) {
+      try {
+        return await feedRoute(env, request, new URL(request.url));
+      } catch (error) {
+        console.error("feed failed", error instanceof Error ? error.message.slice(0, 80) : "unknown");
+        return new Response("Try again in a minute.", { status: 503 });
+      }
+    }
     const isMan = new URL(request.url).pathname.startsWith("/api/man/");
     if (isMan && request.method === "OPTIONS") return new Response(null, { status: 204, headers: MAN_CORS });
     let response: Response;

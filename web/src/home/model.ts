@@ -97,7 +97,16 @@ export interface Lesson {
   paragraphs: string[];
 }
 
+export interface AudioMeta {
+  id: string;
+  kind: "theology" | "episode" | "leadership" | "devotional" | "brotherhood";
+  title: string;
+  week?: number;
+  seconds: number;
+}
+
 export interface Content {
+  audio: AudioMeta[];
   path: Phase[];
   palace: { house: string; review_days: number[]; rooms: Room[] };
   theology: Lesson[];
@@ -153,6 +162,9 @@ export const home = {
   hide: (post_id: string) => call<{ ok: true }>("/api/team/wall/hide", { post_id }),
   mark: (key: string, status: Mark["status"] | "clear", body?: string, shared?: boolean) => call<{ ok: true }>("/api/team/study", { key, status, body, shared }),
   lead: () => call<LeadData>("/api/team/lead"),
+  feed: () => call<{ url: string | null }>("/api/team/feed"),
+  newFeed: () => call<{ url: string }>("/api/team/feed", {}),
+  stopFeed: () => call<{ url: null }>("/api/team/feed/stop", {}),
   send: (note: { type: SendType; title: string; body?: string; scripture_ref?: string; media_url?: string; due_on?: string; to: string }) => call<{ id: string }>("/api/team/lead/send", note),
   archive: (item_id: string) => call<{ ok: true }>("/api/team/lead/archive", { item_id }),
   profile: (person_id: string, edit: { role_title?: string | null; path_week?: number | null }) => call<{ ok: true }>("/api/team/lead/profile", { person_id, ...edit }),
@@ -198,4 +210,14 @@ export const dueText = (iso: string | null) => (iso ? `Due ${new Date(iso).toLoc
 export function greeting() {
   const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hour12: false, timeZone: "America/Chicago" }));
   return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
+
+export const audioFor = (content: Content | null, lessonId: string | null | undefined) => (content && lessonId ? content.audio.find((a) => a.id === lessonId) ?? null : null);
+export const audioSrc = (id: string) => `/api/team/audio/${id}`;
+export const minutes = (seconds: number) => `${Math.max(1, Math.round(seconds / 60))} min`;
+
+/** Lock-screen and car controls show what's playing. */
+export function nowPlaying(title: string) {
+  if (!("mediaSession" in navigator)) return;
+  navigator.mediaSession.metadata = new MediaMetadata({ title, artist: "Two Hats", album: "For the drive", artwork: [{ src: "/icon-512.png", sizes: "512x512", type: "image/png" }] });
 }

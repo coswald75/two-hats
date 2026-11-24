@@ -3,7 +3,7 @@
 // Big type, one thumb, nothing to learn.
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { ApiError } from "../api";
-import { greeting, home, lessonFor, weekOf, type Content, type HomeData } from "./model";
+import { audioFor, greeting, home, lessonFor, weekOf, type Content, type HomeData } from "./model";
 import { Today } from "./Today";
 import { Study } from "./Study";
 import { Brothers } from "./Brothers";
@@ -121,7 +121,7 @@ export function HomeBase({ path, onSignedOut, signOut }: { path: string; onSigne
           </button>
         ))}
       </nav>
-      {lesson && <Reader lesson={lesson} onClose={() => setReading(null)} />}
+      {lesson && <Reader lesson={lesson} audio={audioFor(content, lesson.id)} onClose={() => setReading(null)} />}
     </div>
   );
 }

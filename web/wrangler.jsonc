@@ -12,14 +12,15 @@
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/library/audio/*"]
+    "run_worker_first": ["/api/*", "/library/audio/*", "/feed/*"]
   },
   "durable_objects": {
     "bindings": [{ "name": "MOCK_STORE", "class_name": "MockChurchStore" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MockChurchStore"] }],
   // No id: wrangler dev uses local storage, and `wrangler deploy` provisions the namespace.
-  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  // AUDIO_KV holds the team's private audio in 1 MiB chunks (scripts/upload-audio.mjs).
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }, { "binding": "AUDIO_KV", "id": "b8a972ba99694cf2ab275bdad5ca62d6" }],
   "env": {
     // `wrangler deploy --env dev`: a separate Worker on workers.dev, with its own Durable Object and KV.
     // It has no Supabase secrets, so it only ever serves the fake demo church. Give it its own

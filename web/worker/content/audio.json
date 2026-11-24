@@ -1,0 +1,282 @@
+[
+ {
+  "id": "w01",
+  "kind": "theology",
+  "title": "What Is Scripture?",
+  "week": 6,
+  "seconds": 777,
+  "size": 12436416,
+  "chunks": 12,
+  "v": "be0e406066"
+ },
+ {
+  "id": "w02",
+  "kind": "theology",
+  "title": "Inerrant, Sufficient, and Clear",
+  "week": 7,
+  "seconds": 770,
+  "size": 12315208,
+  "chunks": 12,
+  "v": "710ddb3e78"
+ },
+ {
+  "id": "w03",
+  "kind": "theology",
+  "title": "Canon and God's Speech Today",
+  "week": 8,
+  "seconds": 701,
+  "size": 11219318,
+  "chunks": 11,
+  "v": "93aea1016c"
+ },
+ {
+  "id": "w04",
+  "kind": "theology",
+  "title": "Teaching from Scripture",
+  "week": 9,
+  "seconds": 753,
+  "size": 12053148,
+  "chunks": 12,
+  "v": "ae0fca77aa"
+ },
+ {
+  "id": "w05",
+  "kind": "theology",
+  "title": "Incommunicable Attributes",
+  "week": 10,
+  "seconds": 609,
+  "size": 9739327,
+  "chunks": 10,
+  "v": "d22253c6e2"
+ },
+ {
+  "id": "w06",
+  "kind": "theology",
+  "title": "Communicable Attributes",
+  "week": 11,
+  "seconds": 547,
+  "size": 8749181,
+  "chunks": 9,
+  "v": "951a535cce"
+ },
+ {
+  "id": "w07",
+  "kind": "theology",
+  "title": "The Holy Trinity",
+  "week": 12,
+  "seconds": 585,
+  "size": 9353968,
+  "chunks": 9,
+  "v": "ca639e6d8e"
+ },
+ {
+  "id": "w08",
+  "kind": "theology",
+  "title": "The Triune God Review",
+  "week": 13,
+  "seconds": 545,
+  "size": 8722432,
+  "chunks": 9,
+  "v": "5f9dc1da0d"
+ },
+ {
+  "id": "w09",
+  "kind": "theology",
+  "title": "Providence",
+  "week": 14,
+  "seconds": 506,
+  "size": 8095493,
+  "chunks": 8,
+  "v": "54b0834ea6"
+ },
+ {
+  "id": "w10",
+  "kind": "theology",
+  "title": "Election",
+  "week": 15,
+  "seconds": 650,
+  "size": 10393850,
+  "chunks": 10,
+  "v": "25cdbe2205"
+ },
+ {
+  "id": "ep01",
+  "kind": "episode",
+  "title": "Episode 1: A Steward Who Longs for the King",
+  "seconds": 642,
+  "size": 15419151,
+  "chunks": 15,
+  "v": "dfd4c2124b"
+ },
+ {
+  "id": "lea-a-race-to-honor-the-other",
+  "kind": "leadership",
+  "title": "A race to honor the other",
+  "seconds": 152,
+  "size": 2446347,
+  "chunks": 3,
+  "v": "242b6e82e2"
+ },
+ {
+  "id": "lea-a-steward-who-longs-for-the-king",
+  "kind": "leadership",
+  "title": "A steward who longs for the King",
+  "seconds": 138,
+  "size": 2230262,
+  "chunks": 3,
+  "v": "28ff3b76e5"
+ },
+ {
+  "id": "lea-authority-on-loan",
+  "kind": "leadership",
+  "title": "Authority on loan",
+  "seconds": 141,
+  "size": 2275402,
+  "chunks": 3,
+  "v": "611dfd8a49"
+ },
+ {
+  "id": "lea-disagreeing-with-affection",
+  "kind": "leadership",
+  "title": "Disagreeing with affection",
+  "seconds": 148,
+  "size": 2380310,
+  "chunks": 3,
+  "v": "83247207f5"
+ },
+ {
+  "id": "lea-five-times-more-blessed",
+  "kind": "leadership",
+  "title": "Five times more blessed",
+  "seconds": 145,
+  "size": 2341022,
+  "chunks": 3,
+  "v": "6ae7851747"
+ },
+ {
+  "id": "lea-now-i-could-get-used-to-this",
+  "kind": "leadership",
+  "title": "Now I could get used to this",
+  "seconds": 146,
+  "size": 2356486,
+  "chunks": 3,
+  "v": "aa866760cb"
+ },
+ {
+  "id": "lea-twenty-thirty-forty-compliments",
+  "kind": "leadership",
+  "title": "Twenty, thirty, forty compliments",
+  "seconds": 140,
+  "size": 2257848,
+  "chunks": 3,
+  "v": "ec70e16e18"
+ },
+ {
+  "id": "dev-1-cor-4-1-2-found-faithful-prayer",
+  "kind": "devotional",
+  "title": "1 Cor 4:1-2: Found faithful",
+  "seconds": 160,
+  "size": 2581766,
+  "chunks": 3,
+  "v": "9729f03d40"
+ },
+ {
+  "id": "dev-1-pet-4-7-9-something-happens-in-prayer-prayer",
+  "kind": "devotional",
+  "title": "1 Pet 4:7-9: Something happens in prayer",
+  "seconds": 155,
+  "size": 2504444,
+  "chunks": 3,
+  "v": "395f9c9a8d"
+ },
+ {
+  "id": "dev-eph-5-19-21-not-much-on-submitting-prayer",
+  "kind": "devotional",
+  "title": "Eph 5:19-21: Not much on submitting",
+  "seconds": 160,
+  "size": 2573407,
+  "chunks": 3,
+  "v": "a529cfc80a"
+ },
+ {
+  "id": "dev-gal-6-7-8-walking-with-you-pulling-weeds-prayer",
+  "kind": "devotional",
+  "title": "Gal 6:7-8: Walking with you pulling weeds",
+  "seconds": 167,
+  "size": 2694615,
+  "chunks": 3,
+  "v": "c2afdb90d2"
+ },
+ {
+  "id": "dev-isa-66-1-2-my-greatest-enemy-my-greatest-friend-prayer",
+  "kind": "devotional",
+  "title": "Isa 66:1-2: My greatest enemy, my greatest friend",
+  "seconds": 157,
+  "size": 2537044,
+  "chunks": 3,
+  "v": "4d53abf0c8"
+ },
+ {
+  "id": "dev-john-13-31-35-as-i-have-loved-you-prayer",
+  "kind": "devotional",
+  "title": "John 13:31-35: As I have loved you",
+  "seconds": 161,
+  "size": 2587618,
+  "chunks": 3,
+  "v": "447b30a334"
+ },
+ {
+  "id": "bro-a-change-of-clothes",
+  "kind": "brotherhood",
+  "title": "A change of clothes",
+  "seconds": 175,
+  "size": 2815823,
+  "chunks": 3,
+  "v": "9e40b49713"
+ },
+ {
+  "id": "bro-don-t-let-him-be-gaslit",
+  "kind": "brotherhood",
+  "title": "Don't let him be gaslit",
+  "seconds": 158,
+  "size": 2540806,
+  "chunks": 3,
+  "v": "9f979b1e69"
+ },
+ {
+  "id": "bro-greatest-sinner-greatest-savior",
+  "kind": "brotherhood",
+  "title": "Greatest sinner, greatest Savior",
+  "seconds": 160,
+  "size": 2572571,
+  "chunks": 3,
+  "v": "9fe0e58da4"
+ },
+ {
+  "id": "bro-leave-your-gift-and-go",
+  "kind": "brotherhood",
+  "title": "Leave your gift and go",
+  "seconds": 155,
+  "size": 2504444,
+  "chunks": 3,
+  "v": "48d3c4cfdf"
+ },
+ {
+  "id": "bro-love-keeps-no-ledger",
+  "kind": "brotherhood",
+  "title": "Love keeps no ledger",
+  "seconds": 163,
+  "size": 2627742,
+  "chunks": 3,
+  "v": "8d30706260"
+ },
+ {
+  "id": "bro-no-payback",
+  "kind": "brotherhood",
+  "title": "No payback",
+  "seconds": 173,
+  "size": 2779879,
+  "chunks": 3,
+  "v": "2a8926816e"
+ }
+]

@@ -19,6 +19,11 @@ const fail = (what: string, error: { code?: string } | null) => {
 };
 
 /** The person a viewer acts as. A leader not on the call line still acts as himself. */
+/** Who a private feed belongs to: the man himself, in his own church. */
+export function feedOwner(viewer: Viewer): { church_id: string; person_id: string } {
+  return { church_id: viewer.r.church_id, person_id: actorId(viewer) };
+}
+
 export function actorId(viewer: Viewer): string {
   if (viewer.kind === "member") return viewer.man.person_id;
   return viewer.man?.person_id ?? viewer.props.person_id;

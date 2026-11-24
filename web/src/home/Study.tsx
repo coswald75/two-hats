@@ -1,7 +1,7 @@
 // The ordination path, one week at a time, and the memory palace for Bible knowledge.
 import { useMemo, useState } from "preact/hooks";
 import { ApiError } from "../api";
-import { esvLink, home, isScripture, lessonFor, weekOf, type Content, type HomeData, type Room, type Week } from "./model";
+import { audioSrc, esvLink, home, isScripture, lessonFor, minutes, nowPlaying, weekOf, type Content, type HomeData, type Room, type Week } from "./model";
 
 function Readings({ text }: { text: string }) {
   return (
@@ -158,8 +158,46 @@ function Palace({ content, data, reload }: { content: Content; data: HomeData; r
   );
 }
 
+const GROUPS: { kind: string; title: string; blurb: string }[] = [
+  { kind: "theology", title: "Theology for the path", blurb: "Our Statement of Faith, read and explained, with the Scripture in full. One per week on the path." },
+  { kind: "episode", title: "Episodes", blurb: "Full Two Hats episodes for the team." },
+  { kind: "leadership", title: "Leading as an elder", blurb: "Short talks, about three minutes each." },
+  { kind: "devotional", title: "Devotional", blurb: "A passage, a word, and room to pray yourself." },
+  { kind: "brotherhood", title: "Brotherhood", blurb: "On the welds between brothers." },
+];
+
+function Listen({ content }: { content: Content }) {
+  return (
+    <section>
+      <p class="hb-muted">Press play, lock your phone and drive. For CarPlay, add your private feed to Apple Podcasts from the Tools tab.</p>
+      {GROUPS.map((g) => {
+        const items = content.audio.filter((a) => a.kind === g.kind);
+        if (!items.length) return null;
+        return (
+          <div key={g.kind}>
+            <h2 class="hb-h2 hb-group">{g.title}</h2>
+            <p class="hb-muted small">{g.blurb}</p>
+            {items.map((a) => (
+              <article class="hb-card hb-track" key={a.id}>
+                <p class="hb-kicker">{a.week ? `Week ${a.week} · ` : ""}{minutes(a.seconds)}</p>
+                <p class="hb-note-title">{a.title}</p>
+                <audio controls preload="none" src={audioSrc(a.id)} onPlay={() => nowPlaying(a.title)} aria-label={`Listen: ${a.title}`} />
+              </article>
+            ))}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 export function Study({ data, content, onRead, reload }: { data: HomeData; content: Content | null; onRead: (id: string) => void; reload: () => void }) {
-  const [view, setView] = useState<"week" | "path" | "palace" | "lessons">("week");
+  type View = "week" | "path" | "palace" | "lessons" | "listen";
+  const [view, setView] = useState<View>(() => {
+    const asked = sessionStorage.getItem("th-study-view");
+    sessionStorage.removeItem("th-study-view");
+    return (["palace", "listen", "lessons", "path"] as string[]).includes(asked ?? "") ? (asked as View) : "week";
+  });
   const [picked, setPicked] = useState<number | null>(null);
   const current = picked ?? data.study.current_week;
   const at = useMemo(() => (content ? weekOf(content, current) : null), [content, current]);
@@ -174,7 +212,7 @@ export function Study({ data, content, onRead, reload }: { data: HomeData; conte
         <div class="hb-progress"><span style={{ width: `${Math.max(2, (doneWeeks.length / 104) * 100)}%` }} /></div>
       </section>
       <div class="hb-seg" role="tablist">
-        {([["week", "This week"], ["palace", "Memory palace"], ["lessons", "Lessons"], ["path", "Whole path"]] as const).map(([v, label]) => (
+        {([["week", "This week"], ["listen", "Listen"], ["palace", "Memory palace"], ["lessons", "Read"], ["path", "Whole path"]] as const).map(([v, label]) => (
           <button key={v} role="tab" aria-selected={view === v} class={view === v ? "on" : ""} onClick={() => setView(v)}>{label}</button>
         ))}
       </div>
@@ -185,6 +223,7 @@ export function Study({ data, content, onRead, reload }: { data: HomeData; conte
           <WeekCard key={current} n={current} week={at.week} data={data} content={content} onRead={onRead} reload={reload} />
         </>
       )}
+      {view === "listen" && <Listen content={content} />}
       {view === "palace" && <Palace content={content} data={data} reload={reload} />}
       {view === "lessons" && (
         <section>

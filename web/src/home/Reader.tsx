@@ -1,7 +1,7 @@
 // A lesson, full screen, in big serif type. "Read it to me" uses the phone's own voice, one paragraph at
 // a time, so a man can listen on the drive until the recorded version is ready.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Lesson } from "./model";
+import { audioSrc, nowPlaying, type AudioMeta, type Lesson } from "./model";
 
 const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
 
@@ -10,7 +10,7 @@ function pickVoice(): SpeechSynthesisVoice | undefined {
   return voices.find((v) => /Aaron|Daniel|Alex|Evan|Nathan|Tom/i.test(v.name) && v.lang === "en-US") ?? voices.find((v) => v.lang === "en-US") ?? voices[0];
 }
 
-export function Reader({ lesson, onClose }: { lesson: Lesson; onClose: () => void }) {
+export function Reader({ lesson, audio, onClose }: { lesson: Lesson; audio: AudioMeta | null; onClose: () => void }) {
   const [at, setAt] = useState<number | null>(null);
   const [paused, setPaused] = useState(false);
   const [rate, setRate] = useState(1);
@@ -76,7 +76,13 @@ export function Reader({ lesson, onClose }: { lesson: Lesson; onClose: () => voi
         ))}
         <p class="hb-muted small">Scripture quotations are from the ESV® Bible, copyright © 2001 by Crossway. Used by permission.</p>
       </div>
-      {canSpeak && (
+      {audio && (
+        <footer class="hb-player">
+          <audio controls autoPlay={false} preload="none" src={audioSrc(audio.id)} onPlay={() => nowPlaying(lesson.title)} aria-label={`Listen: ${lesson.title}`} />
+          <p class="hb-muted small">Recorded audio. It keeps playing with the screen locked.</p>
+        </footer>
+      )}
+      {!audio && canSpeak && (
         <footer class="hb-player">
           {at === null ? (
             <button class="hb-btn big" onClick={() => speakFrom(0)}>▶ Read it to me</button>
