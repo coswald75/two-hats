@@ -128,12 +128,17 @@ export function meView(viewer: Viewer) {
 }
 
 /** A man may open only his own page; a leader, any page in his church. */
-export function pageView(viewer: Viewer, pathname: string) {
+export function pageMan(viewer: Viewer, pathname: string): TeamMan {
   const parsed = parseHomePath(pathname);
   if (!parsed) throw new TeamRefusal(404, "That page wasn't found.");
   if (viewer.kind === "member" && pathname.replace(/\/$/, "") !== pathOf(viewer.r, viewer.man)) throw new TeamRefusal(403, "That page belongs to someone else.");
   const man = parsed.church === viewer.r.church_slug ? viewer.r.men.find((m) => m.handle === parsed.handle) : undefined;
   if (!man) throw new TeamRefusal(404, "That page wasn't found.");
+  return man;
+}
+
+export function pageView(viewer: Viewer, pathname: string) {
+  const man = pageMan(viewer, pathname);
   return {
     first_name: man.first_name,
     church_name: viewer.r.church_name,

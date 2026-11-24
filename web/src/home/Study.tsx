@@ -1,0 +1,225 @@
+// The ordination path, one week at a time, and the memory palace for Bible knowledge.
+import { useMemo, useState } from "preact/hooks";
+import { ApiError } from "../api";
+import { esvLink, home, isScripture, lessonFor, weekOf, type Content, type HomeData, type Room, type Week } from "./model";
+
+function Readings({ text }: { text: string }) {
+  return (
+    <ul class="hb-readings">
+      {text.split(/;\s*/).filter(Boolean).map((r, i) => (
+        <li key={i}>{isScripture(r) ? <a href={esvLink(r)} target="_blank" rel="noopener">{r}</a> : r}</li>
+      ))}
+    </ul>
+  );
+}
+
+function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week: Week; data: HomeData; content: Content; onRead: (id: string) => void; reload: () => void }) {
+  const own = data.me.own;
+  const done = data.study.marks[`week:${n}`]?.status === "done";
+  const saved = data.study.marks[`answer:${n}`];
+  const [answer, setAnswer] = useState(saved?.body ?? "");
+  const [shared, setShared] = useState(saved?.shared ?? true);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const lesson = lessonFor(content, n);
+
+  const save = async (fn: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      await fn();
+      setNote(ok);
+      reload();
+    } catch (failure) {
+      setNote(failure instanceof ApiError ? failure.message : "Couldn't save that. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section class="hb-card hb-week">
+      <p class="hb-kicker">Week {week.from === week.to ? n : `${week.from} to ${week.to}`}{done ? " · done ✓" : ""}</p>
+      <h2 class="hb-h2">{week.title}</h2>
+      {week.objective && <p>{week.objective}</p>}
+      {lesson && (
+        <button class="hb-btn big" onClick={() => onRead(lesson.id)}>▶ This week's lesson: {lesson.title} ({lesson.minutes} min)</button>
+      )}
+      {week.readings && (
+        <>
+          <h3 class="hb-h3">Read</h3>
+          <Readings text={week.readings} />
+        </>
+      )}
+      {week.touch && (
+        <>
+          <h3 class="hb-h3">Also this week</h3>
+          <p class="hb-muted">{week.touch}</p>
+        </>
+      )}
+      {week.prompt && (
+        <>
+          <h3 class="hb-h3">Practice the exam question</h3>
+          <p class="hb-prompt">{week.prompt}</p>
+          {own ? (
+            <form class="hb-form" onSubmit={(e) => { e.preventDefault(); save(() => home.mark(`answer:${n}`, "answer", answer, shared), shared ? "Saved, and shared with your pastor." : "Saved for you only."); }}>
+              <label class="hb-field"><span>Your answer, in your own words (5 to 7 sentences)</span><textarea rows={6} maxLength={6000} value={answer} onInput={(e) => setAnswer(e.currentTarget.value)} /></label>
+              <label class="hb-check"><input type="checkbox" checked={shared} onChange={(e) => setShared(e.currentTarget.checked)} /> Let my pastor read it</label>
+              <button class="hb-btn" disabled={busy || !answer.trim()}>Save my answer</button>
+            </form>
+          ) : (
+            saved?.body && <p class="hb-reply"><span>His answer{saved.shared ? "" : " (private)"}</span>{saved.shared ? saved.body : "He kept this one to himself."}</p>
+          )}
+        </>
+      )}
+      {note && <p class="hb-status" role="status">{note}</p>}
+      {own && (
+        <div class="hb-row">
+          {done ? (
+            <button class="hb-btn ghost" disabled={busy} onClick={() => save(() => home.mark(`week:${n}`, "clear"), "Marked not done.")}>Mark not done</button>
+          ) : (
+            <button class="hb-btn" disabled={busy} onClick={() => save(() => home.mark(`week:${n}`, "done"), "Well done. On to the next.")}>I finished this week</button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Palace({ content, data, reload }: { content: Content; data: HomeData; reload: () => void }) {
+  const [roomId, setRoomId] = useState<string | null>(null);
+  const [i, setI] = useState(0);
+  const [shown, setShown] = useState(false);
+  const own = data.me.own;
+  const known = (id: string) => data.study.marks[`locus:${id}`]?.status === "known";
+  const room = content.palace.rooms.find((r) => r.id === roomId) as Room | undefined;
+
+  if (room) {
+    const locus = room.loci[i];
+    const mark = async (status: "known" | "again") => {
+      if (own && locus) await home.mark(`locus:${locus.id}`, status).catch(() => {});
+      setShown(false);
+      if (i + 1 < room.loci.length) setI(i + 1);
+      else {
+        setRoomId(null);
+        setI(0);
+        reload();
+      }
+    };
+    return (
+      <section class="hb-card hb-palace">
+        <button class="hb-link" onClick={() => { setRoomId(null); setI(0); setShown(false); reload(); }}>← All rooms</button>
+        <p class="hb-kicker">Room {room.id}: {room.name} · spot {i + 1} of {room.loci.length}</p>
+        <h2 class="hb-h2">{room.section}</h2>
+        {i === 0 && !shown && <p class="hb-muted">{room.description}</p>}
+        {locus && (
+          <div class="hb-flash">
+            <p class="hb-spot">{locus.spot.replace(/^[^:]+:\s*/, "")}</p>
+            <p class="hb-prompt">{locus.prompt}</p>
+            {shown ? (
+              <>
+                <p class="hb-answer">{locus.answer}</p>
+                {locus.image && <p class="hb-image">Picture it: {locus.image}.</p>}
+                {locus.ref && <p><a href={esvLink(locus.ref.split(";")[0]!)} target="_blank" rel="noopener">{locus.ref}</a></p>}
+                <div class="hb-row">
+                  <button class="hb-btn" onClick={() => mark("known")}>I knew it</button>
+                  <button class="hb-btn ghost" onClick={() => mark("again")}>Walk it again</button>
+                </div>
+              </>
+            ) : (
+              <button class="hb-btn big" onClick={() => setShown(true)}>Show me</button>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const total = content.palace.rooms.reduce((n, r) => n + r.loci.length, 0);
+  const knownAll = content.palace.rooms.reduce((n, r) => n + r.loci.filter((l) => known(l.id)).length, 0);
+  return (
+    <section aria-labelledby="palace-title">
+      <h2 id="palace-title" class="hb-h2">The memory palace</h2>
+      <p class="hb-muted">One house, ten rooms, walked in the same order every time. Each spot holds one Bible fact for the Bible knowledge exam. {knownAll} of {total} spots are yours.</p>
+      <div class="hb-rooms">
+        {content.palace.rooms.map((r) => {
+          const k = r.loci.filter((l) => known(l.id)).length;
+          return (
+            <button class="hb-room" key={r.id} onClick={() => { setRoomId(r.id); setI(0); setShown(false); }}>
+              <span class="hb-room-id">{r.id}</span>
+              <span class="hb-room-name">{r.name}</span>
+              <span class="hb-room-sec">{r.section}</span>
+              <span class="hb-room-count">{k}/{r.loci.length}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function Study({ data, content, onRead, reload }: { data: HomeData; content: Content | null; onRead: (id: string) => void; reload: () => void }) {
+  const [view, setView] = useState<"week" | "path" | "palace" | "lessons">("week");
+  const [picked, setPicked] = useState<number | null>(null);
+  const current = picked ?? data.study.current_week;
+  const at = useMemo(() => (content ? weekOf(content, current) : null), [content, current]);
+  const doneWeeks = Object.entries(data.study.marks).filter(([k, m]) => k.startsWith("week:") && m.status === "done").map(([k]) => Number(k.slice(5)));
+
+  if (!content) return <div class="hb-skeleton" aria-busy="true" />;
+  return (
+    <>
+      <section class="hb-hero small">
+        <h1>Study to show yourself approved</h1>
+        <p class="hb-muted">The road to ordination, one week at a time. Week {data.study.current_week} of 104{data.study.set_by_pastor ? ", set by your pastor" : ""}. {doneWeeks.length} weeks done.</p>
+        <div class="hb-progress"><span style={{ width: `${Math.max(2, (doneWeeks.length / 104) * 100)}%` }} /></div>
+      </section>
+      <div class="hb-seg" role="tablist">
+        {([["week", "This week"], ["palace", "Memory palace"], ["lessons", "Lessons"], ["path", "Whole path"]] as const).map(([v, label]) => (
+          <button key={v} role="tab" aria-selected={view === v} class={view === v ? "on" : ""} onClick={() => setView(v)}>{label}</button>
+        ))}
+      </div>
+      {view === "week" && at && (
+        <>
+          {picked !== null && picked !== data.study.current_week && <button class="hb-link" onClick={() => setPicked(null)}>← Back to my week ({data.study.current_week})</button>}
+          <p class="hb-kicker">{at.phase.title}</p>
+          <WeekCard key={current} n={current} week={at.week} data={data} content={content} onRead={onRead} reload={reload} />
+        </>
+      )}
+      {view === "palace" && <Palace content={content} data={data} reload={reload} />}
+      {view === "lessons" && (
+        <section>
+          <p class="hb-muted">Theology lessons built on our Statement of Faith, with the Scripture read in full. Each one matches a week on the path.</p>
+          {content.theology.map((l) => (
+            <button class="hb-card hb-lesson" key={l.id} onClick={() => onRead(l.id)}>
+              <span class="hb-kicker">Week {l.week} · {l.minutes} min{data.study.marks[`week:${l.week}`]?.status === "done" ? " · done ✓" : ""}</span>
+              <span class="hb-note-title">{l.title}</span>
+            </button>
+          ))}
+        </section>
+      )}
+      {view === "path" && (
+        <section>
+          {content.path.map((phase) => (
+            <details class="hb-phase" key={phase.id} open={phase.weeks.some((w) => current >= w.from && current <= w.to)}>
+              <summary><strong>{phase.title}</strong><span>{phase.blurb}</span></summary>
+              <ol class="hb-weeks">
+                {phase.weeks.map((w) => {
+                  const done = doneWeeks.includes(w.from);
+                  const here = data.study.current_week >= w.from && data.study.current_week <= w.to;
+                  return (
+                    <li key={w.from}>
+                      <button class={here ? "here" : done ? "done" : ""} onClick={() => { setPicked(w.from); setView("week"); window.scrollTo({ top: 0 }); }}>
+                        <span class="hb-wk">{done ? "✓" : w.from === w.to ? w.from : `${w.from}-${w.to}`}</span>
+                        <span>{w.title}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </details>
+          ))}
+        </section>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,185 @@
+// The pastor's side: send anything to one man or all of them in a few taps, see how each man is doing,
+// and read what they sent back. Sending here publishes at once: the pastor writing it is the approval.
+import { useCallback, useEffect, useState } from "preact/hooks";
+import { ApiError } from "../api";
+import { home, when, type Content, type LeadData, type SendType } from "./model";
+
+const TYPES: { type: SendType; label: string }[] = [
+  { type: "assignment", label: "Ministry assignment" },
+  { type: "devotional", label: "Read and reflect" },
+  { type: "announcement", label: "A word from me" },
+  { type: "todo", label: "To do" },
+];
+
+// Starting points, so sending something good takes ten seconds. Every one is editable before it goes.
+const IDEAS: { label: string; type: SendType; title: string; body: string; scripture?: string }[] = [
+  { label: "Visit a family", type: "assignment", title: "Visit one family this week", body: "Pick one family from your care list. Ask how they are really doing, ask how you can pray, and pray with them before you leave. Reply here with one thing you learned." },
+  { label: "Call someone who's missing", type: "assignment", title: "Call someone we haven't seen lately", body: "Think of someone who has been missing on Sundays. Give them a call this week, not to scold, just to say you noticed and you care. Reply with how it went." },
+  { label: "Encourage a brother", type: "assignment", title: "Encourage one of your brothers by name", body: "Go to the Brothers tab and cheer one of the men. Be specific about the grace of God you see in him." },
+  { label: "Read and reflect", type: "devotional", title: "Read and reflect", body: "Read the passage slowly twice. Then reply with one sentence: what does this show you about the Chief Shepherd?", scripture: "1 Peter 5:1-4" },
+  { label: "Prep for Sunday", type: "todo", title: "Get ready for Sunday", body: "Read the sermon text ahead of time and come ready to pray with people after the service." },
+  { label: "Thank you", type: "announcement", title: "Thank you", body: "I want you to know I see what you are carrying, at work, at home and in the church. Thank you. It is not in vain." },
+];
+
+function Composer({ men, sent }: { men: LeadData["men"]; sent: () => void }) {
+  const [type, setType] = useState<SendType>("assignment");
+  const [to, setTo] = useState("all");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [scripture, setScripture] = useState("");
+  const [link, setLink] = useState("");
+  const [due, setDue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+
+  const send = async (e: Event) => {
+    e.preventDefault();
+    setBusy(true);
+    setStatus(null);
+    try {
+      await home.send({ type, to, title, body: body || undefined, scripture_ref: scripture || undefined, media_url: link || undefined, due_on: due || undefined });
+      setTitle("");
+      setBody("");
+      setScripture("");
+      setLink("");
+      setDue("");
+      setStatus(to === "all" ? "Sent to everyone. It's at the top of their Today page." : `Sent to ${men.find((m) => m.person_id === to)?.first_name ?? "him"}.`);
+      sent();
+    } catch (failure) {
+      setStatus(failure instanceof ApiError ? failure.message : "Couldn't send that. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form class="hb-card hb-form" onSubmit={send} aria-labelledby="send-title">
+      <h2 id="send-title" class="hb-h2">Send to your men</h2>
+      <p class="hb-muted small">It lands at the top of their Today page right away. Nothing is emailed or texted.</p>
+      <div class="hb-ideas" aria-label="Start from an idea">
+        {IDEAS.map((idea) => (
+          <button type="button" class="hb-chip" key={idea.label} onClick={() => { setType(idea.type); setTitle(idea.title); setBody(idea.body); setScripture(idea.scripture ?? ""); }}>{idea.label}</button>
+        ))}
+      </div>
+      <label class="hb-field"><span>To</span>
+        <select value={to} onChange={(e) => setTo(e.currentTarget.value)}>
+          <option value="all">Everyone</option>
+          {men.filter((m) => !m.me).map((m) => <option key={m.person_id} value={m.person_id}>{m.name}</option>)}
+        </select>
+      </label>
+      <label class="hb-field"><span>Kind</span>
+        <select value={type} onChange={(e) => setType(e.currentTarget.value as SendType)}>
+          {TYPES.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
+        </select>
+      </label>
+      <label class="hb-field"><span>Title</span><input type="text" required maxLength={140} value={title} onInput={(e) => setTitle(e.currentTarget.value)} /></label>
+      <label class="hb-field"><span>Message</span><textarea rows={5} maxLength={8000} value={body} onInput={(e) => setBody(e.currentTarget.value)} /></label>
+      <details class="hb-more">
+        <summary>Add a passage, link or due date</summary>
+        <label class="hb-field"><span>Scripture (optional)</span><input type="text" maxLength={200} placeholder="e.g. Acts 20:28-32" value={scripture} onInput={(e) => setScripture(e.currentTarget.value)} /></label>
+        <label class="hb-field"><span>Link (optional, https://)</span><input type="url" maxLength={500} value={link} onInput={(e) => setLink(e.currentTarget.value)} /></label>
+        <label class="hb-field"><span>Due (optional)</span><input type="date" value={due} onInput={(e) => setDue(e.currentTarget.value)} /></label>
+      </details>
+      <button class="hb-btn big" disabled={busy || !title.trim()}>{busy ? "Sending…" : "Send"}</button>
+      {status && <p class="hb-status" role="status">{status}</p>}
+    </form>
+  );
+}
+
+function ManCard({ man, content, saved }: { man: LeadData["men"][number]; content: Content | null; saved: () => void }) {
+  const [role, setRole] = useState(man.role_title ?? "");
+  const [week, setWeek] = useState(man.path_week ? String(man.path_week) : "");
+  const [editing, setEditing] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const weekTitle = content?.path.flatMap((p) => p.weeks).find((w) => man.current_week >= w.from && man.current_week <= w.to)?.title;
+
+  const save = async (e: Event) => {
+    e.preventDefault();
+    try {
+      await home.profile(man.person_id, { role_title: role || null, path_week: week ? Number(week) : null });
+      setEditing(false);
+      setStatus("Saved.");
+      saved();
+    } catch (failure) {
+      setStatus(failure instanceof ApiError ? failure.message : "Couldn't save that.");
+    }
+  };
+
+  const quiet = !man.last_seen_at || Date.now() - new Date(man.last_seen_at).getTime() > 7 * 86_400_000;
+  return (
+    <article class="hb-card hb-man">
+      <div class="hb-man-head">
+        <span class="hb-avatar" aria-hidden="true">{man.name.split(" ").map((p) => p[0]).join("").slice(0, 2)}</span>
+        <div>
+          <p class="hb-note-title">{man.name}{man.me ? " (you)" : ""}</p>
+          <p class="hb-muted small">{man.role_title ?? "No role set"} · {man.last_seen_at ? `last on ${when(man.last_seen_at)}` : "hasn't opened his page yet"}</p>
+        </div>
+      </div>
+      {quiet && !man.me && <p class="hb-flag">Quiet for a while. A call from you might mean a lot.</p>}
+      <ul class="hb-stats">
+        <li><strong>{man.current_week}</strong><span>path week</span></li>
+        <li><strong>{man.weeks_done}</strong><span>weeks done</span></li>
+        <li><strong>{man.notes_done}/{man.notes_total}</strong><span>sent items done</span></li>
+        <li><strong>{man.palace_known}</strong><span>palace spots</span></li>
+      </ul>
+      {weekTitle && <p class="hb-muted small">Now on: {weekTitle}</p>}
+      {man.pastor_prayers.map((p) => <p class="hb-reply pastor" key={p.id}><span>Prayer request, just for you · {when(p.at)}</span>{p.body}</p>)}
+      {man.replies.map((r, i) => <p class="hb-reply" key={i}><span>Replied to "{r.title}" · {when(r.at)}</span>{r.body}</p>)}
+      {man.shared_answers.map((a, i) => <p class="hb-reply" key={`a${i}`}><span>Practice answer, week {a.week} · {when(a.at)}</span>{a.body}</p>)}
+      <div class="hb-row tight">
+        <a class="hb-link" href={man.path}>Open his page</a>
+        <button class="hb-link" onClick={() => setEditing(!editing)}>{editing ? "Close" : "Role and path week"}</button>
+      </div>
+      {editing && (
+        <form class="hb-form" onSubmit={save}>
+          <label class="hb-field"><span>Church role (shown on the team's private pages)</span><input type="text" maxLength={80} placeholder="e.g. Elder, Pastoral intern, Deacon" value={role} onInput={(e) => setRole(e.currentTarget.value)} /></label>
+          <label class="hb-field"><span>Put him on path week (blank lets him move himself)</span><input type="number" min={1} max={104} value={week} onInput={(e) => setWeek(e.currentTarget.value)} /></label>
+          <button class="hb-btn">Save</button>
+        </form>
+      )}
+      {status && <p class="hb-status" role="status">{status}</p>}
+    </article>
+  );
+}
+
+export function Lead({ content }: { content: Content | null }) {
+  const [data, setData] = useState<LeadData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    home.lead().then(setData).catch((failure) => setError(failure instanceof ApiError ? failure.message : "Couldn't load the team."));
+  }, []);
+  useEffect(load, [load]);
+
+  if (error) return <p class="hb-error" role="alert">{error}</p>;
+  if (!data) return <div class="hb-skeleton" aria-busy="true" />;
+  const archive = async (id: string) => {
+    if (!confirm("Take this off their pages?")) return;
+    await home.archive(id).catch(() => {});
+    load();
+  };
+  return (
+    <>
+      <section class="hb-hero small">
+        <h1>Lead</h1>
+        <p class="hb-muted">"Shepherd the flock of God that is among you." 1 Peter 5:2. Send, see and respond. Only you see this tab.</p>
+      </section>
+      <Composer men={data.men} sent={load} />
+      <section aria-labelledby="team-title">
+        <h2 id="team-title" class="hb-h2">Your men</h2>
+        {data.men.map((m) => <ManCard key={m.person_id} man={m} content={content} saved={load} />)}
+      </section>
+      <section aria-labelledby="sent-title">
+        <h2 id="sent-title" class="hb-h2">What you've sent</h2>
+        {data.sent.length === 0 && <p class="hb-empty">Nothing yet. Start with one of the ideas above.</p>}
+        {data.sent.map((s) => (
+          <article class="hb-card hb-sent" key={s.id}>
+            <p class="hb-kicker">{s.audience} · {when(s.sent_at)}</p>
+            <p class="hb-note-title">{s.title}</p>
+            <p class="hb-muted small">Seen by {s.seen} of {s.of} · done by {s.done} · {s.replies} {s.replies === 1 ? "reply" : "replies"}</p>
+            <button class="hb-link small" onClick={() => archive(s.id)}>Take it down</button>
+          </article>
+        ))}
+      </section>
+    </>
+  );
+}
