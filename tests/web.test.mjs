@@ -1569,6 +1569,21 @@ describe("with Supabase secrets", () => {
     assert.equal((await who.get(`/api/team/page?path=${encodeURIComponent("/other/lother")}`)).status, 404);
   });
 
+  test("only a leader gets the men's page links, for his Team cards and roster tiles", async () => {
+    assert.equal((await client(base).get("/api/team/paths")).status, 401);
+    const dave = client(base);
+    assert.equal((await dave.post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
+    assert.equal((await dave.get("/api/team/paths")).status, 403);
+    const daveHome = await (await dave.get(`/api/team/home?path=${encodeURIComponent("/grace/dturner")}`)).json();
+    assert.equal(daveHome.brothers.some((b) => "path" in b), false, "a man gets no links to other pages");
+    const { who } = await signInAs(SAM_USER);
+    const { paths } = await (await who.get("/api/team/paths")).json();
+    assert.ok(Object.values(paths).some((p) => /^\/grace\/dturner\d*$/.test(p)));
+    assert.ok(Object.values(paths).every((p) => p.startsWith("/grace/")));
+    const samView = await (await who.get(`/api/team/home?path=${encodeURIComponent("/grace/dturner")}`)).json();
+    assert.ok(samView.brothers.some((b) => b.path === "/grace/malvarez"));
+  });
+
   describe("the home base", () => {
     const MIKE = "00000000-0000-4000-8000-000000000012";
     const signInMan = async (email) => {
@@ -1932,6 +1947,8 @@ describe("with Supabase secrets", () => {
         await page.getByRole("link", { name: /Call the church line/ }).waitFor();
         await page.screenshot({ path: `${OUT}home-tools.png`, fullPage: true });
         assert.equal(await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Lead" }).count(), 0, "no Lead tab for a man");
+        await page.getByRole("button", { name: "Sign in here" }).waitFor();
+        assert.equal(await page.getByRole("link", { name: /Open .*'s page/ }).count(), 0, "a man's roster tiles aren't links");
         assert.deepEqual(errors.filter((e) => !/401|403/.test(e)), []);
 
         // The pastor's Lead tab.
@@ -1953,6 +1970,17 @@ describe("with Supabase secrets", () => {
         await lp.getByText("Sent to everyone.").waitFor();
         await lp.getByRole("heading", { name: "What you've sent" }).waitFor();
         await lp.screenshot({ path: `${OUT}home-lead.png`, fullPage: true });
+        // His roster tiles open each man's page; the board's Team cards do too.
+        await lp.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Brothers" }).click();
+        await lp.getByRole("link", { name: "Open Dave Turner's page" }).first().click();
+        await lp.waitForURL(/\/grace\/dturner/);
+        await lp.getByRole("heading", { name: /Dave/ }).first().waitFor();
+        assert.equal(await lp.getByRole("button", { name: "Sign in here" }).count(), 0, "no leader hint for a leader");
+        await lp.goto("/team");
+        await lp.getByRole("link", { name: "Open Dave Turner's page" }).first().waitFor();
+        await lp.screenshot({ path: `${OUT}board-team-links.png`, fullPage: true });
+        await lp.getByRole("link", { name: "Open Dave Turner's page" }).first().click();
+        await lp.waitForURL(/\/grace\/dturner/);
         await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Today" }).click();
         await page.reload();
         await page.getByText("Visit one family this week").first().waitFor();

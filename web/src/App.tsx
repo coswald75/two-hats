@@ -78,6 +78,11 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
   // Onboarding and Bots bring their own page heads.
   const onboarding = isOnboardingPath(pathname) || bots;
   const [board, setBoard] = useState<BoardData | null>(null);
+  // Each man's home page, so the Team cards open it. Empty when the team pages aren't set up.
+  const [homeLinks, setHomeLinks] = useState<Record<string, string>>({});
+  useEffect(() => {
+    api.teamPaths().then((r) => setHomeLinks(r.paths)).catch(() => setHomeLinks({}));
+  }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -235,7 +240,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
             {page.tab === "week" && !kickoff && <CallLine />}
             {kickoff && <Kickoff onFailure={failed} go={go} />}
             {page.tab === "podcasts" && !kickoff && <Planner onFailure={failed} go={go} />}
-            {!kickoff && <TabView tab={page.tab} board={board} actions={actions} />}
+            {!kickoff && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} />}
           </>
         )}
       </main>
@@ -284,6 +289,15 @@ export function App() {
     return <Home path={me.path} onSignedOut={() => { moveTo("/"); check(); }} />;
   }
   const home = parseHomePath(path);
+  // "Leader? Sign in here" on a man's page: after the leader signs in, take him back to that page's Lead tab.
+  const after = session.signed_in ? sessionStorage.getItem("th-after-leader") : null;
+  if (after) {
+    sessionStorage.removeItem("th-after-leader");
+    if (parseHomePath(after.split("#")[0]!)) {
+      window.location.replace(after);
+      return <main class="signin" aria-busy="true" />;
+    }
+  }
   if (session.signed_in) return home ? <Home path={path} onSignedOut={check} /> : <Board session={session} onSignedOut={check} homePath={me?.path ?? null} />;
   if (home || teamForm) {
     return (

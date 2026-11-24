@@ -240,24 +240,26 @@ function ToolsAccessed({ uses }: { uses: ToolAccess[] }) {
   );
 }
 
-function TeamCard({ person }: { person: TeamMemberView }) {
+function TeamCard({ person, href }: { person: TeamMemberView; href?: string }) {
   return (
-    <li class="person">
+    <li class={href ? "person linked" : "person"}>
       <Avatar person={person} />
       <div>
-        <h3>{person.name}</h3>
+        {/* The name's link stretches over the whole card, so the card is one big tap target. */}
+        <h3>{href ? <a class="person-link" href={href} aria-label={`Open ${person.name}'s page`}>{person.name}</a> : person.name}</h3>
         <p class="details">{person.teams.join(", ") || "No team"}</p>
         <p class="details">{person.open_items} open · {person.done_this_week} done this week</p>
         <ToolsAccessed uses={person.tools_accessed ?? []} />
         {person.signal && <span class="chip">{person.signal}</span>}
+        {href && <p class="person-open" aria-hidden="true">Open his page ›</p>}
       </div>
     </li>
   );
 }
 
-export function TeamView({ board }: { board: BoardData }) {
+export function TeamView({ board, homeLinks }: { board: BoardData; homeLinks?: Record<string, string> }) {
   if (board.team.length === 0) return <p class="empty">No men on the team yet.</p>;
-  return <ul class="people">{board.team.map((p) => <TeamCard person={p} key={p.person_id} />)}</ul>;
+  return <ul class="people">{board.team.map((p) => <TeamCard person={p} href={homeLinks?.[p.person_id]} key={p.person_id} />)}</ul>;
 }
 
 export function DraftsView({ board, actions }: { board: BoardData; actions: DraftActions }) {
@@ -407,8 +409,8 @@ export function cardTabs(board: BoardData): [Tab, string][] {
   ];
 }
 
-export function TabView({ tab, board, actions }: { tab: Tab; board: BoardData; actions: DraftActions }) {
-  if (tab === "team") return <TeamView board={board} />;
+export function TabView({ tab, board, actions, homeLinks }: { tab: Tab; board: BoardData; actions: DraftActions; homeLinks?: Record<string, string> }) {
+  if (tab === "team") return <TeamView board={board} homeLinks={homeLinks} />;
   if (tab === "drafts") return <DraftsView board={board} actions={actions} />;
   if (tab === "podcasts") return <PodcastsView board={board} />;
   if (tab === "pathway") return <PathwayView board={board} />;

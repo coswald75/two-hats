@@ -71,9 +71,13 @@ export function Brothers({ data, reload }: { data: HomeData; reload: () => void 
 
       <section class="hb-team" aria-label="The team">
         {data.brothers.map((b) => (
-          <div class="hb-person" key={b.person_id}>
+          <div class={b.path && !b.me ? "hb-person linked" : "hb-person"} key={b.person_id}>
             <span class="hb-avatar" aria-hidden="true">{b.first_name[0]}{b.last_name[0] ?? ""}</span>
-            <span class="hb-person-name">{b.first_name} {b.last_name}{b.me ? " (you)" : ""}</span>
+            {b.path && !b.me ? (
+              <a class="hb-person-name hb-person-link" href={b.path} aria-label={`Open ${b.first_name} ${b.last_name}'s page`}>{b.first_name} {b.last_name}</a>
+            ) : (
+              <span class="hb-person-name">{b.first_name} {b.last_name}{b.me ? " (you)" : ""}</span>
+            )}
             {b.role_title && <span class="hb-person-role">{b.role_title}</span>}
             {own && !b.me && <button class="hb-link" onClick={() => { setKind("cheer"); setAbout(b.person_id); document.getElementById("wall-body")?.focus(); }}>Cheer</button>}
           </div>
