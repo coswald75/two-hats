@@ -58,32 +58,46 @@ async function profiles(db: Db, churchId: string): Promise<Map<string, ProfileRo
   return new Map(((data ?? []) as ProfileRow[]).map((p) => [p.person_id, p]));
 }
 
-/** Published items aimed at this man: by name, at everyone, or at a team he's on. */
-async function itemsFor(db: Db, churchId: string, personId: string): Promise<ItemRow[]> {
-  const [mine, everyone, teams] = await Promise.all([
-    db.from("item_targets").select("item_id").eq("person_id", personId).limit(500),
-    db.from("item_targets").select("item_id").eq("all_members", true).limit(1000),
-    db.from("team_members").select("team_id").eq("person_id", personId).limit(100),
-  ]);
-  fail("Targets read", mine.error ?? everyone.error ?? teams.error);
-  const ids = new Set<string>([...(mine.data ?? []), ...(everyone.data ?? [])].map((t: { item_id: string }) => t.item_id));
-  const teamIds = ((teams.data ?? []) as { team_id: string }[]).map((t) => t.team_id);
-  if (teamIds.length) {
-    const { data, error } = await db.from("item_targets").select("item_id").in("team_id", teamIds).limit(500);
-    fail("Team targets read", error);
-    for (const t of (data ?? []) as { item_id: string }[]) ids.add(t.item_id);
+interface TargetRow { item_id: string; person_id: string | null; all_members: boolean; team_id: string | null }
+
+/** Who each team in these targets reaches, so a team note goes to that team and no one else. */
+async function teamReach(db: Db, targets: TargetRow[]): Promise<Map<string, Set<string>>> {
+  const teamIds = [...new Set(targets.map((t) => t.team_id).filter((t): t is string => !!t))];
+  const reach = new Map<string, Set<string>>();
+  if (!teamIds.length) return reach;
+  const { data, error } = await db.from("team_members").select("team_id,person_id").in("team_id", teamIds).limit(5000);
+  fail("Team members read", error);
+  for (const row of (data ?? []) as { team_id: string; person_id: string }[]) {
+    if (!reach.has(row.team_id)) reach.set(row.team_id, new Set());
+    reach.get(row.team_id)!.add(row.person_id);
   }
-  if (!ids.size) return [];
+  return reach;
+}
+
+const reaches = (targets: TargetRow[], reach: Map<string, Set<string>>, itemId: string, personId: string) =>
+  targets.some((t) => t.item_id === itemId && (t.all_members || t.person_id === personId || (!!t.team_id && !!reach.get(t.team_id)?.has(personId))));
+
+async function targetsOf(db: Db, ids: string[]): Promise<TargetRow[]> {
+  if (!ids.length) return [];
+  const { data, error } = await db.from("item_targets").select("item_id,person_id,all_members,team_id").in("item_id", ids).limit(5000);
+  fail("Targets read", error);
+  return (data ?? []) as TargetRow[];
+}
+
+/** Published items aimed at this man: by name, at everyone, or at a team he's on. Read from his church only. */
+async function itemsFor(db: Db, churchId: string, personId: string): Promise<ItemRow[]> {
   const { data, error } = await db
     .from("items")
     .select("id,type,title,body,scripture_ref,media_url,due_at,created_at,approved_at,status,source_note")
     .eq("church_id", churchId)
     .eq("status", "published")
-    .in("id", [...ids].slice(0, 300))
     .order("created_at", { ascending: false })
-    .limit(60);
+    .limit(200);
   fail("Items read", error);
-  return (data ?? []) as ItemRow[];
+  const items = (data ?? []) as ItemRow[];
+  const targets = await targetsOf(db, items.map((i) => i.id));
+  const reach = await teamReach(db, targets);
+  return items.filter((i) => reaches(targets, reach, i.id, personId)).slice(0, 60);
 }
 
 async function eventsOf(db: Db, churchId: string, personId: string | null, itemIds: string[]): Promise<EventRow[]> {
@@ -338,12 +352,25 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
   const items = (itemRows ?? []) as ItemRow[];
   const ids = items.map((i) => i.id);
   const events = await eventsOf(db, r.church_id, null, ids);
-  let targets: { item_id: string; person_id: string | null; all_members: boolean; team_id: string | null }[] = [];
-  if (ids.length) {
-    const { data, error: failed } = await db.from("item_targets").select("item_id,person_id,all_members,team_id").in("item_id", ids).limit(2000);
-    fail("Targets read", failed);
-    targets = (data ?? []) as typeof targets;
-  }
+  const { data: draftRows, error: draftsFailed } = await db
+    .from("items")
+    .select("id,type,title,body,scripture_ref,media_url,due_at,created_at,approved_at,status,source_note")
+    .eq("church_id", r.church_id)
+    .eq("status", "draft")
+    .eq("source_note", DRAFT_NOTE)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  fail("Drafts read", draftsFailed);
+  const drafts = (draftRows ?? []) as ItemRow[];
+  const targets = await targetsOf(db, [...ids, ...drafts.map((d) => d.id)]);
+  const reach = await teamReach(db, targets);
+  const { data: teamRows, error: teamsFailed } = await db.from("teams").select("id,name").eq("church_id", r.church_id).limit(200);
+  fail("Teams read", teamsFailed);
+  const teamName = new Map(((teamRows ?? []) as { id: string; name: string }[]).map((t) => [t.id, t.name]));
+  const audienceOf = (itemId: string) => {
+    const t = targets.filter((x) => x.item_id === itemId);
+    return t.some((x) => x.all_members) ? "Everyone" : t.map((x) => (x.person_id ? r.men.find((m) => m.person_id === x.person_id)?.first_name ?? "One man" : teamName.get(x.team_id ?? "") ?? "A team")).join(", ") || "No one";
+  };
   const { data: postRows, error: postsFailed } = await db
     .from("brotherhood_posts")
     .select("id,person_id,kind,body,about_person_id,pastor_only,hidden,created_at")
@@ -354,7 +381,7 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
     .limit(30);
   fail("Requests read", postsFailed);
   const pastorOnly = (postRows ?? []) as PostRow[];
-  const aimedAt = (itemId: string, personId: string) => targets.some((t) => t.item_id === itemId && (t.all_members || t.person_id === personId || t.team_id));
+  const aimedAt = (itemId: string, personId: string) => reaches(targets, reach, itemId, personId);
   const men = r.men.map((m) => {
     const mine = marks.filter((k) => k.person_id === m.person_id);
     const done = weeksDone(mine);
@@ -380,8 +407,7 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
     };
   });
   const sent = items.map((i) => {
-    const t = targets.filter((x) => x.item_id === i.id);
-    const audience = t.some((x) => x.all_members) ? "Everyone" : t.map((x) => (x.person_id ? r.men.find((m) => m.person_id === x.person_id)?.first_name ?? "One man" : "A team")).join(", ") || "No one";
+    const audience = audienceOf(i.id);
     const reached = r.men.filter((m) => aimedAt(i.id, m.person_id));
     return {
       id: i.id,
@@ -396,10 +422,24 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
       replies: events.filter((e) => e.item_id === i.id && e.kind === "reply").length,
     };
   });
-  return { men, sent };
+  const draftList = drafts.map((d) => ({
+    id: d.id,
+    type: d.type,
+    title: d.title,
+    body: d.body,
+    scripture_ref: d.scripture_ref,
+    media_url: d.media_url,
+    due_at: d.due_at,
+    saved_at: d.created_at,
+    audience: audienceOf(d.id),
+  }));
+  return { men, sent, drafts: draftList };
 }
 
-export interface SendNote { type: "assignment" | "devotional" | "announcement" | "todo"; title: string; body?: string; scripture_ref?: string; media_url?: string; due_on?: string; to: string }
+export interface SendNote { type: "assignment" | "devotional" | "announcement" | "todo"; title: string; body?: string; scripture_ref?: string; media_url?: string; due_on?: string; to: string; draft?: boolean }
+
+const SENT_NOTE = "Sent from the team page";
+const DRAFT_NOTE = "Saved on the team page";
 
 /** The pastor writing it himself is the approval: it publishes straight to the men he picks. */
 export async function sendNote(env: HomeEnv, viewer: Viewer, note: SendNote) {
@@ -427,12 +467,12 @@ export async function sendNote(env: HomeEnv, viewer: Viewer, note: SendNote) {
       scripture_ref: (note.scripture_ref ?? "").trim().slice(0, 200) || null,
       media_url: media || null,
       due_at: due ? `${due}T18:00:00.000Z` : null,
-      status: "published",
+      status: note.draft ? "draft" : "published",
       ai_generated: false,
-      source_note: "Sent from the team page",
+      source_note: note.draft ? DRAFT_NOTE : SENT_NOTE,
       created_by: author,
-      approved_by: author,
-      approved_at: now,
+      approved_by: note.draft ? null : author,
+      approved_at: note.draft ? null : now,
     })
     .select("id");
   fail("Send", error);
@@ -443,7 +483,38 @@ export async function sendNote(env: HomeEnv, viewer: Viewer, note: SendNote) {
     await db.from("items").delete().eq("id", id);
     fail("Send audience", targetFailed);
   }
-  return { id };
+  return { id, draft: !!note.draft };
+}
+
+/** A draft saved on the team page goes out exactly as saved, to the men it was saved for. */
+export async function publishDraft(env: HomeEnv, viewer: Viewer, itemId: string) {
+  const leader = requireLeading(viewer);
+  const { data, error } = await serviceClient(env)
+    .from("items")
+    .update({ status: "published", source_note: SENT_NOTE, approved_by: leader.props.person_id, approved_at: new Date().toISOString() })
+    .eq("church_id", leader.r.church_id)
+    .eq("id", itemId)
+    .eq("status", "draft")
+    .eq("source_note", DRAFT_NOTE)
+    .select("id");
+  fail("Publish", error);
+  if (!(data ?? []).length) throw new TeamRefusal(404, "That draft wasn't found.");
+  return { ok: true };
+}
+
+export async function discardDraft(env: HomeEnv, viewer: Viewer, itemId: string) {
+  const leader = requireLeading(viewer);
+  const { data, error } = await serviceClient(env)
+    .from("items")
+    .update({ status: "discarded" })
+    .eq("church_id", leader.r.church_id)
+    .eq("id", itemId)
+    .eq("status", "draft")
+    .eq("source_note", DRAFT_NOTE)
+    .select("id");
+  fail("Discard", error);
+  if (!(data ?? []).length) throw new TeamRefusal(404, "That draft wasn't found.");
+  return { ok: true };
 }
 
 export async function archiveNote(env: HomeEnv, viewer: Viewer, itemId: string) {

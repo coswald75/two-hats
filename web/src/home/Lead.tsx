@@ -1,8 +1,10 @@
 // The pastor's side: send anything to one man or all of them in a few taps, see how each man is doing,
 // and read what they sent back. Sending here publishes at once: the pastor writing it is the approval.
+// He can also preview exactly what the men will see, or save it as a draft and send it later.
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { ApiError } from "../api";
-import { home, when, type Content, type LeadData, type SendType } from "./model";
+import { home, when, type Content, type Draft, type LeadData, type Note, type SendType } from "./model";
+import { NoteCard } from "./Today";
 
 const TYPES: { type: SendType; label: string }[] = [
   { type: "assignment", label: "Ministry assignment" },
@@ -32,18 +34,23 @@ function Composer({ men, sent }: { men: LeadData["men"]; sent: () => void }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
 
-  const send = async (e: Event) => {
+  const [previewing, setPreviewing] = useState(false);
+  const preview: Note = { id: "preview", type, title: title.trim() || "Your title", body: body.trim() || null, scripture_ref: scripture.trim() || null, media_url: link.trim() || null, due_at: due ? `${due}T18:00:00.000Z` : null, sent_at: new Date().toISOString(), done: false, seen: false, replies: [] };
+  const who = to === "all" ? "everyone" : men.find((m) => m.person_id === to)?.first_name ?? "him";
+
+  const send = async (e: Event, draft = false) => {
     e.preventDefault();
     setBusy(true);
     setStatus(null);
     try {
-      await home.send({ type, to, title, body: body || undefined, scripture_ref: scripture || undefined, media_url: link || undefined, due_on: due || undefined });
+      await home.send({ type, to, title, body: body || undefined, scripture_ref: scripture || undefined, media_url: link || undefined, due_on: due || undefined, draft });
       setTitle("");
       setBody("");
       setScripture("");
       setLink("");
       setDue("");
-      setStatus(to === "all" ? "Sent to everyone. It's at the top of their Today page." : `Sent to ${men.find((m) => m.person_id === to)?.first_name ?? "him"}.`);
+      setPreviewing(false);
+      setStatus(draft ? `Saved as a draft for ${who}. Nobody sees it until you send it.` : to === "all" ? "Sent to everyone. It's at the top of their Today page." : `Sent to ${who}.`);
       sent();
     } catch (failure) {
       setStatus(failure instanceof ApiError ? failure.message : "Couldn't send that. Try again.");
@@ -80,9 +87,47 @@ function Composer({ men, sent }: { men: LeadData["men"]; sent: () => void }) {
         <label class="hb-field"><span>Link (optional, https://)</span><input type="url" maxLength={500} value={link} onInput={(e) => setLink(e.currentTarget.value)} /></label>
         <label class="hb-field"><span>Due (optional)</span><input type="date" value={due} onInput={(e) => setDue(e.currentTarget.value)} /></label>
       </details>
-      <button class="hb-btn big" disabled={busy || !title.trim()}>{busy ? "Sending…" : "Send"}</button>
+      {previewing && (
+        <div class="hb-preview" aria-label="Preview">
+          <p class="hb-kicker">What {who === "everyone" ? "each man" : who} will see</p>
+          <NoteCard note={preview} own={false} reload={() => {}} />
+        </div>
+      )}
+      <button class="hb-btn big" disabled={busy || !title.trim()}>{busy ? "Sending…" : `Send now to ${who}`}</button>
+      <div class="hb-row">
+        <button type="button" class="hb-btn ghost" disabled={!title.trim()} aria-pressed={previewing} onClick={() => setPreviewing(!previewing)}>{previewing ? "Hide preview" : "Preview"}</button>
+        <button type="button" class="hb-btn ghost" disabled={busy || !title.trim()} onClick={(e) => send(e, true)}>Save as draft</button>
+      </div>
       {status && <p class="hb-status" role="status">{status}</p>}
     </form>
+  );
+}
+
+function DraftCard({ draft, changed }: { draft: Draft; changed: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const act = async (what: "publish" | "discard") => {
+    if (what === "discard" && !confirm("Delete this draft?")) return;
+    try {
+      await (what === "publish" ? home.publish(draft.id) : home.discard(draft.id));
+      changed();
+    } catch (failure) {
+      setStatus(failure instanceof ApiError ? failure.message : "Couldn't do that. Try again.");
+    }
+  };
+  const note: Note = { id: draft.id, type: draft.type, title: draft.title, body: draft.body, scripture_ref: draft.scripture_ref, media_url: draft.media_url, due_at: draft.due_at, sent_at: draft.saved_at, done: false, seen: false, replies: [] };
+  return (
+    <article class="hb-card hb-sent">
+      <p class="hb-kicker">Draft for {draft.audience} · saved {when(draft.saved_at)}</p>
+      <p class="hb-note-title">{draft.title}</p>
+      {open && <NoteCard note={note} own={false} reload={() => {}} />}
+      <div class="hb-row tight">
+        <button class="hb-btn" onClick={() => act("publish")}>Send now</button>
+        <button class="hb-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide preview" : "Preview"}</button>
+        <button class="hb-link small" onClick={() => act("discard")}>Delete</button>
+      </div>
+      {status && <p class="hb-status" role="status">{status}</p>}
+    </article>
   );
 }
 
@@ -164,6 +209,13 @@ export function Lead({ content }: { content: Content | null }) {
         <p class="hb-muted">"Shepherd the flock of God that is among you." 1 Peter 5:2. Send, see and respond. Only you see this tab.</p>
       </section>
       <Composer men={data.men} sent={load} />
+      {data.drafts.length > 0 && (
+        <section aria-labelledby="drafts-title">
+          <h2 id="drafts-title" class="hb-h2">Drafts</h2>
+          <p class="hb-muted small">Only you see these. Send when you're ready.</p>
+          {data.drafts.map((d) => <DraftCard key={d.id} draft={d} changed={load} />)}
+        </section>
+      )}
       <section aria-labelledby="team-title">
         <h2 id="team-title" class="hb-h2">Your men</h2>
         {data.men.map((m) => <ManCard key={m.person_id} man={m} content={content} saved={load} />)}

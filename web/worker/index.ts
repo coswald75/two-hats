@@ -41,7 +41,7 @@ import type { CrmPerson as PcoPerson } from "../src/onboarding/crm";
 import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/onboarding/planning-center";
 import { endManSession, endMemberSession, endSession, readManSession, readMemberSession, readSession, startManSession, startMemberSession, startSession } from "./session";
 import { AUDIO, feedFor, feedRoute, newFeed, stopFeed, streamAudio, type AudioEnv } from "./audio";
-import { actorId, archiveNote, CONTENT, editProfile, feedOwner, hidePost, homeView, leadView, markStudy, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
+import { actorId, archiveNote, CONTENT, discardDraft, editProfile, feedOwner, publishDraft, hidePost, homeView, leadView, markStudy, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { chat, currentMember, prepKing, leaderViewer, meView, pageMan, pageView, signInTeam, teamOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
 /** The demo church here also has episodes and the Pathway. */
@@ -289,7 +289,7 @@ const noteSchema = z.object({ item_id: z.string().uuid(), kind: z.enum(["seen", 
 const wallSchema = z.object({ kind: z.enum(["cheer", "prayer", "win"]), body: z.string().max(2_000), about_person_id: z.string().uuid().nullable().optional(), pastor_only: z.boolean().optional() });
 const postIdSchema = z.object({ post_id: z.string().uuid(), on: z.boolean().optional() });
 const studySchema = z.object({ key: z.string().max(40), status: z.enum(["done", "known", "again", "answer", "clear"]), body: z.string().max(8_000).optional(), shared: z.boolean().optional() });
-const sendSchema = z.object({ type: z.enum(["assignment", "devotional", "announcement", "todo"]), title: z.string().max(400), body: z.string().max(10_000).optional(), scripture_ref: z.string().max(400).optional(), media_url: z.string().max(600).optional(), due_on: z.string().max(20).optional(), to: z.string().max(64) });
+const sendSchema = z.object({ type: z.enum(["assignment", "devotional", "announcement", "todo"]), title: z.string().max(400), body: z.string().max(10_000).optional(), scripture_ref: z.string().max(400).optional(), media_url: z.string().max(600).optional(), due_on: z.string().max(20).optional(), to: z.string().max(64), draft: z.boolean().optional() });
 const itemIdSchema = z.object({ item_id: z.string().uuid() });
 const profileSchema = z.object({ person_id: z.string().uuid(), role_title: z.string().max(200).nullable().optional(), path_week: z.number().int().nullable().optional() });
 const chatSchema = z.object({ messages: z.array(z.object({ role: z.string().max(20), content: z.string().max(5_000) })).max(40) });
@@ -322,6 +322,8 @@ async function teamRoute(request: Request, env: Env, url: URL) {
     if (pathname === "/api/team/study" && isPost) return json(await markStudy(env, viewer, await bodyOf(request, studySchema)));
     if (pathname === "/api/team/lead" && get) return json(await leadView(env, viewer));
     if (pathname === "/api/team/lead/send" && isPost) return json(await sendNote(env, viewer, await bodyOf(request, sendSchema)));
+    if (pathname === "/api/team/lead/publish" && isPost) return json(await publishDraft(env, viewer, (await bodyOf(request, itemIdSchema)).item_id));
+    if (pathname === "/api/team/lead/discard" && isPost) return json(await discardDraft(env, viewer, (await bodyOf(request, itemIdSchema)).item_id));
     if (pathname === "/api/team/lead/archive" && isPost) return json(await archiveNote(env, viewer, (await bodyOf(request, itemIdSchema)).item_id));
     const audio = pathname.match(/^\/api\/team\/audio\/([a-z0-9-]{1,60})$/);
     if (audio && (get || request.method === "HEAD")) return streamAudio(env, request, audio[1]!);
