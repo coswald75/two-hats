@@ -7,10 +7,11 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, mock, test } from "node:test";
 import { chromium } from "playwright";
 import { publishWindow } from "../packages/shared/src/planner.ts";
 import { centralTime } from "../packages/shared/src/dates.ts";
+import { buildBoard, localDate, weekRange } from "../packages/shared/src/views.ts";
 import { startFakeSupabase } from "./fake-supabase.mjs";
 import { startWorker, stopWorkers } from "./helpers.mjs";
 
@@ -93,6 +94,25 @@ function client(base) {
     setCookie: (value) => (cookie = value),
   };
 }
+
+describe("This Week's dates", () => {
+  // The board's week is the Monday-to-Sunday week of today in the church's own time zone.
+  const board = (now) => {
+    mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+    try {
+      return buildBoard({ church: { id: "c", name: "Test", slug: "t", timezone: "America/Chicago" }, people: [], teams: [], items: [], events: [], targets: [], tool_uses: [], pathway: [] });
+    } finally {
+      mock.timers.reset();
+    }
+  };
+  test("pinned today: Tue Nov 24, 2026 shows the week of Monday Nov 23", () => {
+    assert.equal(board("2026-11-24T23:20:00-06:00").week_of, "2026-11-23");
+  });
+  test("late Sunday night in Chicago is still that week, though it's Monday in UTC", () => {
+    assert.equal(board("2026-11-29T23:30:00-06:00").week_of, "2026-11-23");
+    assert.equal(board("2026-11-30T00:30:00-06:00").week_of, "2026-11-30");
+  });
+});
 
 describe("on mock data", () => {
   const passcode = randomBytes(24).toString("hex");
@@ -1628,6 +1648,33 @@ describe("with Supabase secrets", () => {
     const page = await (await who.get(`/api/team/page?path=${encodeURIComponent("/grace/dturner")}`)).json();
     assert.deepEqual([page.first_name, page.own, page.viewer], ["Dave", false, "leader"]);
     assert.equal((await who.get(`/api/team/page?path=${encodeURIComponent("/other/lother")}`)).status, 404);
+  });
+
+  test("This Week shows this week's dates: the week's range and what the call line reads", async () => {
+    const { who: sam } = await signInAs(SAM_USER);
+    const [name, value] = sam.cookie().split("=");
+    const browser = await chromium.launch();
+    try {
+      const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 1000 } });
+      await ctx.addCookies([{ name, value, url: base }]);
+      const page = await ctx.newPage();
+      // The call worker isn't running here: stand in for it with ProvBot's dated schedule (made up).
+      const spoken = "Coming up at Grace: Men's breakfast on Saturday, November 28. Sunday worship is at 10 AM.";
+      await page.route("**/api/call-announcement", (route) => route.fulfill({ json: { church_id: "x", body: null, source: "provbot", spoken, preview: spoken, max: 600 } }));
+      await page.goto("/this-week");
+      await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+      const { start } = weekRange(localDate(new Date(), "America/Chicago"));
+      const d = (n) => new Date(Date.parse(`${start}T12:00:00Z`) + n * 86_400_000);
+      const f = (x, o) => x.toLocaleDateString("en-US", { ...o, timeZone: "UTC" });
+      const end = d(6);
+      const range = `${f(d(0), { month: "long", day: "numeric" })} to ${f(end, d(0).getUTCMonth() === end.getUTCMonth() ? { day: "numeric" } : { month: "long", day: "numeric" })}`;
+      await page.getByText(`Week of ${range}`, { exact: true }).waitFor();
+      await page.getByText(spoken).waitFor();
+      assert.equal(await page.getByText("Nothing set for this week.").count(), 0, "the schedule shows instead of 'Nothing set'");
+      await page.getByText(/^All the men · (Due|Sent) [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}$/).first().waitFor();
+    } finally {
+      await browser.close();
+    }
   });
 
   describe("Podcast Planning", () => {

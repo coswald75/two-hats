@@ -53,8 +53,17 @@ export function CallLine() {
       <section class="call-line" aria-labelledby="call-line-title">
         <h2 id="call-line-title">Call line announcement</h2>
         {error && <p class="error" role="alert">{error}</p>}
-        <p class="call-line-now">{current?.body ? current.body : "Nothing set for this week."}</p>
-        {current && !current.body && current.source === "provbot" && <p class="hint">Callers hear the ProvBot schedule.</p>}
+        {current?.body ? (
+          <p class="call-line-now">{current.body}</p>
+        ) : current?.source === "provbot" && current.spoken ? (
+          <>
+            {/* With nothing typed, the line reads ProvBot's upcoming schedule; show it, dates and all. */}
+            <p class="call-line-now">{current.spoken}</p>
+            <p class="hint">Callers hear the ProvBot schedule.</p>
+          </>
+        ) : (
+          <p class="call-line-now">Nothing set for this week.</p>
+        )}
         {message && <p class="hint" role="status">{message}</p>}
         <button class="quiet" disabled={!current} onClick={() => { setMessage(null); setEditing(true); }}>Edit</button>
       </section>
