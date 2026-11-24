@@ -142,7 +142,7 @@ export async function startConnect(env: ConnectorEnv, props: Props, p: Provider,
   await env.OAUTH_KV.put(stateKey(state), JSON.stringify({ church_id: props.church_id, person_id: props.person_id ?? null, provider: p, verifier }), { expirationTtl: 600 });
   const u = urls(env, p);
   const url = new URL(u.authorize);
-  url.searchParams.set("client_id", p === "google-calendar" ? env.GOOGLE_CLIENT_ID!.trim() : env.PCO_CLIENT_ID!.trim());
+  url.searchParams.set("client_id", cleanCredential(p === "google-calendar" ? env.GOOGLE_CLIENT_ID : env.PCO_CLIENT_ID).value);
   url.searchParams.set("redirect_uri", `${origin}${callbackPath(p)}`);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", u.scope);
@@ -174,19 +174,52 @@ export function tokenFailure(p: Provider, grant: string | null, response: Respon
   };
 }
 
+/** A pasted credential: whitespace anywhere (a newline from the paste) and one pair of wrapping quotes go. */
+export function cleanCredential(raw: string | undefined) {
+  const given = raw ?? "";
+  let v = given.replace(/\s+/g, "");
+  const quoted = /^(["'])(.*)\1$/.exec(v);
+  if (quoted) v = quoted[2]!;
+  return { value: v, changed: v !== given };
+}
+
+/** Safe facts about the credentials for the log: lengths and shapes only, never the values. */
+export function credentialShape(id: string, secret: string, idChanged: boolean, secretChanged: boolean) {
+  const hex64 = (v: string) => /^[0-9a-f]{64}$/i.test(v);
+  return { id_len: id.length, secret_len: secret.length, id_hex64: hex64(id), secret_hex64: hex64(secret), same_value: !!id && id === secret, id_cleaned: idChanged, secret_cleaned: secretChanged };
+}
+
+type ClientAuth = "client_secret_post" | "client_secret_basic";
+
 async function tokenCall(env: ConnectorEnv, p: Provider, form: URLSearchParams, previousRefresh = ""): Promise<Tokens> {
-  if (p === "google-calendar") {
-    form.set("client_id", env.GOOGLE_CLIENT_ID!.trim());
-    form.set("client_secret", env.GOOGLE_CLIENT_SECRET!.trim());
-  } else {
-    form.set("client_id", env.PCO_CLIENT_ID!.trim());
-    form.set("client_secret", env.PCO_CLIENT_SECRET!.trim());
+  const id = cleanCredential(p === "google-calendar" ? env.GOOGLE_CLIENT_ID : env.PCO_CLIENT_ID);
+  const secret = cleanCredential(p === "google-calendar" ? env.GOOGLE_CLIENT_SECRET : env.PCO_CLIENT_SECRET);
+  // Both providers document the id and secret in the form body (client_secret_post). If that comes
+  // back invalid_client, try HTTP Basic once (client_secret_basic) before giving up.
+  const attempt = async (method: ClientAuth) => {
+    const body = new URLSearchParams(form);
+    const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": USER_AGENT };
+    if (method === "client_secret_post") {
+      body.set("client_id", id.value);
+      body.set("client_secret", secret.value);
+    } else {
+      body.delete("client_id");
+      body.delete("client_secret");
+      headers.authorization = `Basic ${btoa(`${encodeURIComponent(id.value)}:${encodeURIComponent(secret.value)}`)}`;
+    }
+    const response = await fetch(urls(env, p).token, { method: "POST", headers, body });
+    const payload = (await response.json().catch(() => null)) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: unknown; error_description?: unknown } | null;
+    return { response, payload, method };
+  };
+  let result = await attempt("client_secret_post");
+  if (!result.payload?.access_token && result.payload?.error === "invalid_client") {
+    // Lengths and shapes only: never the form, the code, a token or a credential.
+    console.error("connector token failed", JSON.stringify({ ...tokenFailure(p, form.get("grant_type"), result.response, result.payload), auth: result.method, ...credentialShape(id.value, secret.value, id.changed, secret.changed), retrying: "client_secret_basic" }));
+    result = await attempt("client_secret_basic");
   }
-  const response = await fetch(urls(env, p).token, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": USER_AGENT }, body: form });
-  const payload = (await response.json().catch(() => null)) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: unknown; error_description?: unknown } | null;
+  const { response, payload } = result;
   if (!response.ok || !payload?.access_token) {
-    // Only the status and the provider's OAuth error fields: never the form, the code or a token.
-    console.error("connector token failed", JSON.stringify(tokenFailure(p, form.get("grant_type"), response, payload)));
+    console.error("connector token failed", JSON.stringify({ ...tokenFailure(p, form.get("grant_type"), response, payload), auth: result.method, ...credentialShape(id.value, secret.value, id.changed, secret.changed) }));
     throw new ConnectorError(502, `${NAME[p]} didn't connect (${response.status}). Try again.`);
   }
   return { access_token: payload.access_token, refresh_token: payload.refresh_token || previousRefresh, expires_at: Date.now() + (payload.expires_in ?? 3600) * 1000 };

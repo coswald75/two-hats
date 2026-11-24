@@ -1909,6 +1909,7 @@ describe("with Supabase secrets", () => {
     const issued = new Set();
     const tokenCalls = [];
     const apiAgents = [];
+    let pcoOnlyBasic = false;
     let cx;
     const WEEK = "2026-11-30";
     before(async () => {
@@ -1923,7 +1924,15 @@ describe("with Supabase secrets", () => {
           };
           if (req.method === "POST" && (url.pathname === "/token" || url.pathname === "/oauth/token")) {
             const form = Object.fromEntries(new URLSearchParams(raw));
-            tokenCalls.push({ path: url.pathname, ua: req.headers["user-agent"], ...form });
+            const basic = /^Basic (.+)$/.exec(req.headers.authorization ?? "");
+            const [basicId, basicSecret] = basic ? Buffer.from(basic[1], "base64").toString().split(":").map(decodeURIComponent) : [];
+            tokenCalls.push({ path: url.pathname, ua: req.headers["user-agent"], auth: basic ? "basic" : "post", basicId, basicSecret, ...form });
+            // Planning Center checks the app first: a wrong or missing secret is invalid_client.
+            if (url.pathname === "/oauth/token") {
+              const viaBasic = !!basic && basicId === "pco-test-client" && basicSecret === PCO_SECRET;
+              const viaPost = form.client_id === "pco-test-client" && form.client_secret === PCO_SECRET;
+              if (!(pcoOnlyBasic ? viaBasic : viaPost || viaBasic)) return send(401, { error: "invalid_client", error_description: "Client authentication failed." });
+            }
             if (form.grant_type === "authorization_code" && form.code !== "good-code") return send(400, { error: "invalid_grant" });
             if (form.grant_type === "refresh_token" && !String(form.refresh_token).startsWith("refresh-")) return send(400, { error: "invalid_grant" });
             const access = `access-${randomBytes(8).toString("hex")}`;
@@ -2075,6 +2084,30 @@ describe("with Supabase secrets", () => {
       assert.equal(refused.headers.get("location"), "/connectors?error=token");
       const after = await rows("select token_sealed from twohats.connectors where church_id = $1 and provider = 'planning-center'", [DEMO_CHURCH]);
       assert.deepEqual(after, before);
+    });
+
+    test("Planning Center client auth: the secret goes in the form first, and HTTP Basic once if that's refused", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const first = await connectFlow(sam, "planning-center");
+      const n = tokenCalls.length;
+      assert.equal((await sam.get(`/connectors/callback/planning-center?code=good-code&state=${first.searchParams.get("state")}`)).headers.get("location"), "/connectors?connected=planning-center");
+      assert.deepEqual(tokenCalls.slice(n).map((c) => c.auth), ["post"], "the documented way works on the first try");
+      pcoOnlyBasic = true;
+      try {
+        const again = await connectFlow(sam, "planning-center");
+        const m = tokenCalls.length;
+        assert.equal((await sam.get(`/connectors/callback/planning-center?code=good-code&state=${again.searchParams.get("state")}`)).headers.get("location"), "/connectors?connected=planning-center");
+        const calls = tokenCalls.slice(m);
+        assert.deepEqual(calls.map((c) => c.auth), ["post", "basic"], "one retry with Basic after invalid_client");
+        assert.equal(calls[1].client_secret, undefined, "no secret in the form when it goes in the header");
+        assert.equal(calls[1].code_verifier, calls[0].code_verifier, "the same PKCE verifier both times");
+        assert.equal(calls[1].redirect_uri, `${base}/connectors/callback/planning-center`);
+        // A code the provider refuses after Basic still lands on the plain message.
+        const third = await connectFlow(sam, "planning-center");
+        assert.equal((await sam.get(`/connectors/callback/planning-center?code=stale-code&state=${third.searchParams.get("state")}`)).headers.get("location"), "/connectors?error=token");
+      } finally {
+        pcoOnlyBasic = false;
+      }
     });
 
     test("coming back from another site: the Strict session cookie is left off, so the callback bounces once and connects", async () => {
