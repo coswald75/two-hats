@@ -78,17 +78,21 @@ export type LlmProvider = "anthropic" | "openai";
 
 export function chooseProvider(env: Pick<Env, "ANTHROPIC_API_KEY" | "OPENAI_API_KEY" | "LLM_PROVIDER">): LlmProvider {
   const choice = env.LLM_PROVIDER?.trim().toLowerCase();
+  const hasAnthropic = Boolean(env.ANTHROPIC_API_KEY?.trim());
+  const hasOpenai = Boolean(env.OPENAI_API_KEY?.trim());
   if (choice === "openai") {
-    if (!env.OPENAI_API_KEY) throw new Error("openai_key_missing");
-    return "openai";
+    if (hasOpenai) return "openai";
+    if (hasAnthropic) return "anthropic";
+    throw new Error("openai_key_missing");
   }
   if (choice === "anthropic") {
-    if (!env.ANTHROPIC_API_KEY) throw new Error("anthropic_key_missing");
-    return "anthropic";
+    if (hasAnthropic) return "anthropic";
+    if (hasOpenai) return "openai";
+    throw new Error("anthropic_key_missing");
   }
   if (choice) throw new Error("llm_provider_unknown");
-  if (env.ANTHROPIC_API_KEY) return "anthropic";
-  if (env.OPENAI_API_KEY) return "openai";
+  if (hasAnthropic) return "anthropic";
+  if (hasOpenai) return "openai";
   throw new Error("llm_key_missing");
 }
 

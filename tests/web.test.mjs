@@ -2599,6 +2599,8 @@ describe("with Supabase secrets", () => {
       assert.equal(demo.name, "Dave Turner");
       const onDave = lead.men.find((m) => m.person_id === DAVE).line_messages.find((m) => m.kind === "debrief");
       assert.match(onDave.body, /Tom will bring the coffee/);
+      const pending = lead.messages.find((m) => m.person_id === MIKE && m.kind === "other");
+      assert.equal(pending.body, "Long message, transcript not ready");
       assert.equal((await dave.get("/api/team/lead")).status, 403);
       assert.equal(JSON.stringify(lead).includes("\u2014"), false);
     });

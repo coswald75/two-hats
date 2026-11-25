@@ -92,5 +92,7 @@ insert into twohats.inbox_items (church_id, person_id, item_type, kind, summary,
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000011', 'voice', 'debrief', 'Meeting debrief',
    'After the Saturday setup meeting we decided to move the work day to the 12th, and Tom will bring the coffee.',
    'After the Saturday setup meeting we decided to move the work day to the 12th, and Tom will bring the coffee.',
-   'kept', now() - interval '2 hours');
+   'kept', now() - interval '2 hours'),
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000012', 'voice', 'other', 'Longer message',
+   null, null, 'kept', now() - interval '1 hours');
 

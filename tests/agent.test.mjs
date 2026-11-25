@@ -185,6 +185,8 @@ describe("agent menu", () => {
     const menu = "https://call.example/agent?step=menu";
     const known = await (await handleAgent(formRequest(menu, { CallSid: "CA12345678", Digits: "2", From: "+19135550101" }), env({ AGENT_GREETING_MODE: "gather" }), { data: sampleData() })).text();
     assert.match(known, /<Record maxLength="600"/);
+    assert.match(known, /transcribe="true"/);
+    assert.match(known, /transcribeCallback="https:\/\/call.example\/agent\?step=transcript"/);
     assert.match(known, /Leave your message after the tone/);
     assert.doesNotMatch(known, /ConversationRelay/);
     const stranger = await (await handleAgent(formRequest(menu, { CallSid: "CA12345678", Digits: "2", From: "+15550000000" }), env({ AGENT_GREETING_MODE: "gather" }), { data: sampleData() })).text();
@@ -192,7 +194,7 @@ describe("agent menu", () => {
     assert.doesNotMatch(stranger, /<Record/);
   });
 
-  test("after a recording, the caller hears thanks, and the message is saved without logging the words", async () => {
+  test("after a recording, the caller hears thanks, and the message is saved even without a transcript", async () => {
     const lines = [];
     const log = console.log;
     const err = console.error;
@@ -200,12 +202,11 @@ describe("agent menu", () => {
     console.error = (...args) => lines.push(args.map(String).join(" "));
     const stored = [];
     const usage = [];
-    const SPEECH = "After the Saturday setup meeting we decided to move the work day to the 12th.";
     const recSid = "REaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const recUrl = `https://api.twilio.com/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Recordings/${recSid}`;
     const fetchImpl = async (url, init = {}) => {
       const href = String(url);
-      if (href.includes("/v1/audio/transcriptions")) return new Response(SPEECH, { status: 200 });
+      if (href.includes("/v1/audio/transcriptions")) return new Response("should not be called", { status: 500 });
       if (href.startsWith(recUrl)) return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
       if (href.includes("/storage/v1/object/")) return new Response("{}", { status: 200 });
       if (href.includes("/rest/v1/inbox_items?message_sid=")) return Response.json([]);
@@ -231,8 +232,8 @@ describe("agent menu", () => {
             RecordingDuration: "42",
             RecordingStatus: "completed",
           }),
-          env({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_AGENT_KEY: "test-key", TWILIO_ACCOUNT_SID: "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", OPENAI_API_KEY: "test-openai" }),
-          { data: sampleData(), fetch: fetchImpl, waitUntil: (work) => pending.push(work), transcribe: async () => SPEECH },
+          env({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_AGENT_KEY: "test-key", TWILIO_ACCOUNT_SID: "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }),
+          { data: sampleData(), fetch: fetchImpl, waitUntil: (work) => pending.push(work) },
         )
       ).text();
       assert.match(thanks, /Thanks. I have it/);
@@ -240,11 +241,67 @@ describe("agent menu", () => {
       await Promise.all(pending);
       assert.equal(stored.length, 1);
       assert.equal(stored[0].item_type, "voice");
-      assert.equal(stored[0].kind, "debrief");
-      assert.equal(stored[0].summary, "Meeting debrief");
-      assert.equal(stored[0].body, SPEECH);
+      assert.equal(stored[0].kind, "other");
+      assert.equal(stored[0].summary, "Longer message");
+      assert.equal(stored[0].body, null);
+      assert.equal(stored[0].status, "kept");
+      assert.match(stored[0].storage_path, /voice\/REaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\.mp3$/);
       assert.equal(usage[0].tool, "Long message");
-      assert.equal(usage[0].detail, "debrief");
+      assert.equal(usage[0].detail, "other");
+      const joined = lines.join("\n");
+      assert.doesNotMatch(joined, /openai/);
+      assert.doesNotMatch(joined, /555/);
+    } finally {
+      console.log = log;
+      console.error = err;
+    }
+  });
+
+  test("Twilio's transcript is filed on the saved message, without logging the words", async () => {
+    const lines = [];
+    const log = console.log;
+    const err = console.error;
+    console.log = (...args) => lines.push(args.map(String).join(" "));
+    console.error = (...args) => lines.push(args.map(String).join(" "));
+    const SPEECH = "After the Saturday setup meeting we decided to move the work day to the 12th.";
+    const recSid = "REaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const patches = [];
+    const fetchImpl = async (url, init = {}) => {
+      const href = String(url);
+      if (href.includes("/v1/audio/transcriptions")) return new Response("should not be called", { status: 500 });
+      if (href.includes("/rest/v1/inbox_items?message_sid=")) {
+        return Response.json([{ id: "item-voice-1", body: null, storage_path: "church/person/voice/rec.mp3" }]);
+      }
+      if (href.includes("/rest/v1/inbox_items?id=in.") && init.method === "PATCH") {
+        patches.push(JSON.parse(init.body));
+        return new Response(null, { status: 204 });
+      }
+      return new Response("no", { status: 404 });
+    };
+    const pending = [];
+    try {
+      const reply = await (
+        await handleAgent(
+          formRequest("https://call.example/agent?step=transcript", {
+            CallSid: "CA12345678",
+            From: "+19135550101",
+            RecordingSid: recSid,
+            TranscriptionSid: "TRaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            TranscriptionStatus: "completed",
+            TranscriptionText: SPEECH,
+          }),
+          env({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_AGENT_KEY: "test-key", TWILIO_ACCOUNT_SID: "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }),
+          { data: sampleData(), fetch: fetchImpl, waitUntil: (work) => pending.push(work) },
+        )
+      ).text();
+      assert.equal(reply, "ok");
+      await Promise.all(pending);
+      assert.equal(patches.length, 1);
+      assert.equal(patches[0].kind, "debrief");
+      assert.equal(patches[0].summary, "Meeting debrief");
+      assert.equal(patches[0].body, SPEECH);
+      assert.equal(patches[0].extracted_text, SPEECH);
+      assert.equal(patches[0].status, "kept");
       const joined = lines.join("\n");
       assert.doesNotMatch(joined, /work day/);
       assert.doesNotMatch(joined, /12th/);
@@ -253,6 +310,44 @@ describe("agent menu", () => {
       console.log = log;
       console.error = err;
     }
+  });
+
+  test("a failed Twilio transcript leaves the saved message in place", async () => {
+    const patches = [];
+    const stored = [];
+    const recSid = "REaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const fetchImpl = async (url, init = {}) => {
+      const href = String(url);
+      if (href.includes("/rest/v1/inbox_items?message_sid=")) {
+        return Response.json([{ id: "item-voice-1", body: null, storage_path: "church/person/voice/rec.mp3" }]);
+      }
+      if (href.includes("/rest/v1/inbox_items?id=in.") && init.method === "PATCH") {
+        patches.push(JSON.parse(init.body));
+        return new Response(null, { status: 204 });
+      }
+      if (href.includes("/rest/v1/inbox_items?select=id") && init.method === "POST") {
+        stored.push(JSON.parse(init.body));
+        return Response.json([{ id: "item-voice-2" }]);
+      }
+      return new Response("no", { status: 404 });
+    };
+    const pending = [];
+    const reply = await (
+      await handleAgent(
+        formRequest("https://call.example/agent?step=transcript", {
+          CallSid: "CA12345678",
+          From: "+19135550101",
+          RecordingSid: recSid,
+          TranscriptionStatus: "failed",
+        }),
+        env({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_AGENT_KEY: "test-key" }),
+        { data: sampleData(), fetch: fetchImpl, waitUntil: (work) => pending.push(work) },
+      )
+    ).text();
+    assert.equal(reply, "ok");
+    await Promise.all(pending);
+    assert.deepEqual(patches, []);
+    assert.deepEqual(stored, []);
   });
 });
 

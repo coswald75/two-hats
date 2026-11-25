@@ -469,7 +469,7 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
   fail("Messages read", voiceFailed);
   type VoiceRow = { id: string; person_id: string | null; kind: string | null; summary: string | null; body: string | null; extracted_text: string | null; created_at: string };
   const voice = (voiceRows ?? []) as VoiceRow[];
-  const messageBody = (row: VoiceRow) => (row.extracted_text || row.body || row.summary || "A longer message is on file.").trim();
+  const messageBody = (row: VoiceRow) => (row.extracted_text || row.body || "Long message, transcript not ready").trim();
   const aimedAt = (itemId: string, personId: string) => reaches(targets, reach, itemId, personId);
   const men = r.men.map((m) => {
     const mine = marks.filter((k) => k.person_id === m.person_id);
