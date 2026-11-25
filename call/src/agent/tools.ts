@@ -20,7 +20,7 @@ export interface ToolSchema {
 export const AGENT_TOOL_SCHEMAS: ToolSchema[] = [
   {
     name: "search_teaching",
-    description: "Search Providence sermons and the Watson, Gouge, and Baxter books. Call this before a teaching or doctrine question. Summarize. Do not read a long excerpt aloud. If nothing matches, still answer a standard doctrine question live from your own knowledge.",
+    description: "Search Providence sermons and the teaching library (Spurgeon, Calvin, Themelios, Henry, and the Watson, Gouge, and Baxter books). Call this before a teaching or doctrine question. Summarize. Do not read a long excerpt aloud. Name only a work or preacher actually retrieved. If nothing matches, still answer a standard doctrine question live from your own knowledge.",
     input_schema: { type: "object", properties: { query: { type: "string", description: "The topic or question." } }, required: ["query"] },
   },
   {
