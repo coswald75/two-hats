@@ -166,7 +166,7 @@ function AaBot({ go, board }: { go: (path: string) => void; board: BoardData | n
                 <input type="radio" name="aa-greeting" checked={settings.greeting === key} disabled={busy} onChange={() => set({ greeting: key })} />
                 <span>
                   {GREETINGS[key].label}
-                  <span class="bot-quote">"{GREETINGS[key].sample}{settings.pressOne ? " Press 1 for a report, or just ask." : key === "name_and_offer" ? " Just ask." : ""}"</span>
+                  <span class="bot-quote">"{GREETINGS[key].sample}{settings.pressOne ? " Press 1 for a report, press 2 to leave a longer message, or just ask." : " Press 2 to leave a longer message, or just ask."}"</span>
                 </span>
               </label>
             ))}

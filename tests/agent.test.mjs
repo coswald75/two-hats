@@ -8,6 +8,7 @@ import { agentAnthropicRequest, agentModel, streamAgentTurn } from "../call/src/
 import { hashPin } from "../call/src/agent/pin.ts";
 import { agentSystemPrompt } from "../call/src/agent/prompt.ts";
 import { handleAgent, handleRelay, MENU_COPY, relaySignatureOk } from "../call/src/agent/route.ts";
+import { classifyMessage, safeRecordingUrl } from "../call/src/agent/message.ts";
 import { sampleLookup, samplePrayer } from "../call/src/agent/sample.ts";
 import { spokenText, TokenBuffer } from "../call/src/agent/speak.ts";
 import { bookSearchRequest, DataError, sermonSearchRequest, SupabasePastoralData, voyageRequest } from "../call/src/agent/supabase.ts";
@@ -49,7 +50,7 @@ describe("agent menu", () => {
     const xml = await response.text();
     assert.equal(response.headers.get("content-type"), "text/xml; charset=utf-8");
     assert.doesNotMatch(xml, /<Gather|<Say/);
-    assert.match(xml, /welcomeGreeting="[^"]*(Press 1 for a report, or just ask|Just ask)\."/);
+    assert.match(xml, /welcomeGreeting="[^"]*(Press 1 for a report, press 2 to leave a longer message, or just ask|Press 2 to leave a longer message, or just ask|Just ask)\."/);
     assert.match(xml, /welcomeGreetingInterruptible="any"/);
     assert.match(xml, /ttsProvider="ElevenLabs" voice="nPczCjzI2devNBz1zQrb-v4_turbo" elevenlabsTextNormalization="on"/);
     assert.match(xml, /transcriptionProvider="Deepgram" speechModel="nova-3-general"/);
@@ -67,15 +68,21 @@ describe("agent menu", () => {
     const xml = await (await handleAgent(formRequest(url, { CallSid: "CA12345678", From: "+19135550101" }), env({ AGENT_GREETING_MODE: "gather", AGENT_TTS_PROVIDER: "Amazon", AGENT_VOICE: "Joanna-Neural" }))).text();
     assert.match(xml, /<Gather input="dtmf speech"/);
     assert.match(xml, /action="https:\/\/call\.example\/agent\?step=menu"/);
-    assert.match(xml, /Press 1 for a report, or just ask|Just ask/);
+    assert.match(xml, /Press 1 for a report, press 2 to leave a longer message, or just ask|Press 2 to leave a longer message, or just ask|Just ask/);
     assert.match(xml, /ttsProvider="Amazon" voice="Joanna-Neural"/);
     assert.doesNotMatch(xml, /elevenlabsTextNormalization/);
   });
 
-  test("when the session ends, a press-1 handoff goes to the report and anything else hangs up", async () => {
+  test("when the session ends, a press-1 handoff goes to the report, press 2 records a message, and anything else hangs up", async () => {
     const done = "https://call.example/agent?step=done";
     const report = await (await handleAgent(formRequest(done, { CallSid: "CA12345678", HandoffData: JSON.stringify({ next: "report" }) }), env())).text();
     assert.match(report, /<Redirect method="POST">https:\/\/call\.example\/voice<\/Redirect>/);
+    const message = await (await handleAgent(formRequest(done, { CallSid: "CA12345678", HandoffData: JSON.stringify({ next: "message" }) }), env())).text();
+    assert.match(message, /<Record maxLength="600" finishOnKey="#"/);
+    assert.match(message, /Leave your message after the tone/);
+    assert.match(message, /action="https:\/\/call\.example\/agent\?step=recorded"/);
+    assert.match(message, /recordingStatusCallback="https:\/\/call\.example\/agent\?step=recording"/);
+    assert.doesNotMatch(message, /\u2014/);
     const ended = await (await handleAgent(formRequest(done, { CallSid: "CA12345678" }), env())).text();
     assert.match(ended, /<Hangup\/>/);
   });
@@ -101,6 +108,34 @@ describe("agent menu", () => {
     spoken.length = 0;
     await talking.handle({ type: "dtmf", digit: "1" }, outbound, signal);
     assert.doesNotMatch(spoken.join(""), /report be about/);
+  });
+
+  test("pressing 2 before the conversation starts hands off to a long recording, but not later, and strangers are told no", async () => {
+    const make = () =>
+      new Conversation({ data: sampleData(), stream: async (_s, _m, onText) => { onText("Sure."); return { text: "Sure.", toolCalls: [], stop: "end" }; }, runTool: async () => "" });
+    const spoken = [];
+    let handoff = null;
+    const outbound = { text: (token) => spoken.push(token), end: (data) => { handoff = data; } };
+    const signal = new AbortController().signal;
+    const known = make();
+    known.caller = { ...unknownCaller(), known: true, firstName: "Chris", name: "Chris Test", churchId: "church-1", personId: "person-1" };
+    await known.handle({ type: "dtmf", digit: "2" }, outbound, signal);
+    assert.equal(handoff, JSON.stringify({ next: "message" }));
+    assert.equal(spoken.join(""), "");
+    const stranger = make();
+    spoken.length = 0;
+    handoff = null;
+    await stranger.handle({ type: "dtmf", digit: "2" }, outbound, signal);
+    assert.match(spoken.join(""), /pastors on the team list/);
+    assert.equal(handoff, null);
+    const talking = make();
+    talking.caller = known.caller;
+    await talking.handle({ type: "prompt", voicePrompt: "Hello there", last: true }, outbound, signal);
+    spoken.length = 0;
+    handoff = null;
+    await talking.handle({ type: "dtmf", digit: "2" }, outbound, signal);
+    assert.equal(handoff, null);
+    assert.doesNotMatch(spoken.join(""), /pastors on the team list/);
   });
 
   test("press 1 redirects to /voice, and speech connects without putting the words in the log", async () => {
@@ -144,6 +179,97 @@ describe("agent menu", () => {
     assert.match(xml, /Hello, Dave/);
     assert.match(xml, /action="https:\/\/call\.example\/voice\?step=heard"/);
     assert.doesNotMatch(xml, /ConversationRelay/);
+  });
+
+  test("press 2 on the gather menu records for a known caller and refuses a stranger", async () => {
+    const menu = "https://call.example/agent?step=menu";
+    const known = await (await handleAgent(formRequest(menu, { CallSid: "CA12345678", Digits: "2", From: "+19135550101" }), env({ AGENT_GREETING_MODE: "gather" }), { data: sampleData() })).text();
+    assert.match(known, /<Record maxLength="600"/);
+    assert.match(known, /Leave your message after the tone/);
+    assert.doesNotMatch(known, /ConversationRelay/);
+    const stranger = await (await handleAgent(formRequest(menu, { CallSid: "CA12345678", Digits: "2", From: "+15550000000" }), env({ AGENT_GREETING_MODE: "gather" }), { data: sampleData() })).text();
+    assert.match(stranger, /pastors on the team list/);
+    assert.doesNotMatch(stranger, /<Record/);
+  });
+
+  test("after a recording, the caller hears thanks, and the message is saved without logging the words", async () => {
+    const lines = [];
+    const log = console.log;
+    const err = console.error;
+    console.log = (...args) => lines.push(args.map(String).join(" "));
+    console.error = (...args) => lines.push(args.map(String).join(" "));
+    const stored = [];
+    const usage = [];
+    const SPEECH = "After the Saturday setup meeting we decided to move the work day to the 12th.";
+    const recSid = "REaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const recUrl = `https://api.twilio.com/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Recordings/${recSid}`;
+    const fetchImpl = async (url, init = {}) => {
+      const href = String(url);
+      if (href.includes("/v1/audio/transcriptions")) return new Response(SPEECH, { status: 200 });
+      if (href.startsWith(recUrl)) return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
+      if (href.includes("/storage/v1/object/")) return new Response("{}", { status: 200 });
+      if (href.includes("/rest/v1/inbox_items?message_sid=")) return Response.json([]);
+      if (href.includes("/rest/v1/inbox_items?select=id") && init.method === "POST") {
+        stored.push(JSON.parse(init.body));
+        return Response.json([{ id: "item-voice-1" }]);
+      }
+      if (href.includes("/rest/v1/usage_events")) {
+        usage.push(JSON.parse(init.body));
+        return new Response(null, { status: 201 });
+      }
+      return new Response("no", { status: 404 });
+    };
+    const pending = [];
+    try {
+      const thanks = await (
+        await handleAgent(
+          formRequest("https://call.example/agent?step=recorded", {
+            CallSid: "CA12345678",
+            From: "+19135550101",
+            RecordingSid: recSid,
+            RecordingUrl: recUrl,
+            RecordingDuration: "42",
+            RecordingStatus: "completed",
+          }),
+          env({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_AGENT_KEY: "test-key", TWILIO_ACCOUNT_SID: "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", OPENAI_API_KEY: "test-openai" }),
+          { data: sampleData(), fetch: fetchImpl, waitUntil: (work) => pending.push(work), transcribe: async () => SPEECH },
+        )
+      ).text();
+      assert.match(thanks, /Thanks. I have it/);
+      assert.match(thanks, /<Hangup\/>/);
+      await Promise.all(pending);
+      assert.equal(stored.length, 1);
+      assert.equal(stored[0].item_type, "voice");
+      assert.equal(stored[0].kind, "debrief");
+      assert.equal(stored[0].summary, "Meeting debrief");
+      assert.equal(stored[0].body, SPEECH);
+      assert.equal(usage[0].tool, "Long message");
+      assert.equal(usage[0].detail, "debrief");
+      const joined = lines.join("\n");
+      assert.doesNotMatch(joined, /work day/);
+      assert.doesNotMatch(joined, /12th/);
+      assert.doesNotMatch(joined, /555/);
+    } finally {
+      console.log = log;
+      console.error = err;
+    }
+  });
+});
+
+describe("long message classify", () => {
+  test("classifies prayer first, then a debrief or a request, and never uses an em dash", async () => {
+    assert.equal(classifyMessage("Please pray for my neighbor after the meeting."), "prayer_need");
+    assert.equal(classifyMessage("After the meeting we moved the work day to the 12th."), "debrief");
+    assert.equal(classifyMessage("After the Saturday setup meeting we decided to move the work day to the 12th."), "debrief");
+    assert.equal(classifyMessage("Can you send the roster to the elders this week?"), "request");
+    assert.equal(classifyMessage("Just thinking out loud about Sunday."), "other");
+    assert.equal(safeRecordingUrl("https://evil.example/recording.mp3"), null);
+    assert.equal(
+      safeRecordingUrl("https://api.twilio.com/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Recordings/REaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+      "https://api.twilio.com/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Recordings/REaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp3",
+    );
+    assert.equal(MENU_COPY.includes("press 2 to leave a longer message"), true);
+    assert.equal(MENU_COPY.includes("\u2014"), false);
   });
 });
 
@@ -202,7 +328,7 @@ describe("sample tools and gates", () => {
   });
 
   test("a PIN gates person tools, and the digits are not logged", async () => {
-    const pinHash = await hashPin("2468");
+    const pinHash = await hashPin("8642");
     const data = sampleData();
     const base = await data.findCaller("+19135550100");
     const caller = { ...base, pinHash };
@@ -221,7 +347,7 @@ describe("sample tools and gates", () => {
     });
     convo.caller = caller;
     try {
-      for (const digit of "2468") {
+      for (const digit of "8642") {
         await convo.handle({ type: "dtmf", digit }, { text: (token) => spoken.push(token) }, new AbortController().signal);
       }
     } finally {
@@ -229,7 +355,7 @@ describe("sample tools and gates", () => {
     }
     assert.equal(convo.pinOk, true);
     assert.match(spoken.join(" "), /Thank you/);
-    assert.doesNotMatch(lines.join("\n"), /2468/);
+    assert.doesNotMatch(lines.join("\n"), /8642/);
     const open = await runTool("lookup_person", { name: "Dave" }, { env: {}, caller, pinOk: true, data });
     assert.match(open, /Laura/);
   });

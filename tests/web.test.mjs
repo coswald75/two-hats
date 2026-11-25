@@ -2589,6 +2589,20 @@ describe("with Supabase secrets", () => {
       assert.equal((await homeOf(mike, "/grace/malvarez")).wall.some((p) => p.id === open.id), false);
     });
 
+    test("the pastor sees a longer message left on the call line, and the men cannot open Lead", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const dave = await signInMan("dave@example.com");
+      const lead = await (await sam.get("/api/team/lead")).json();
+      const demo = lead.messages.find((m) => m.person_id === DAVE && m.kind === "debrief");
+      assert.ok(demo);
+      assert.match(demo.body, /move the work day to the 12th/);
+      assert.equal(demo.name, "Dave Turner");
+      const onDave = lead.men.find((m) => m.person_id === DAVE).line_messages.find((m) => m.kind === "debrief");
+      assert.match(onDave.body, /Tom will bring the coffee/);
+      assert.equal((await dave.get("/api/team/lead")).status, 403);
+      assert.equal(JSON.stringify(lead).includes("\u2014"), false);
+    });
+
     test("study marks move him along the path, answers reach the pastor only when shared, and the pastor sets roles", async () => {
       const { who: sam } = await signInAs(SAM_USER);
       const dave = await signInMan("dave@example.com");

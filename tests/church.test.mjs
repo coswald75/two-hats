@@ -53,7 +53,7 @@ describe("caller greeting", () => {
     const data = { findCaller: async () => knownCaller("Dov") };
     const response = await handleAgent(formRequest("https://call.example/agent", { CallSid: "CA12345678", From: "+15555550123" }), { TWILIO_AUTH_TOKEN: TOKEN }, { data, church });
     const xml = await response.text();
-    assert.match(xml, /welcomeGreeting="Hey Dov\. Want to hear what(&apos;|')s coming up, look up a number or address, practice your exam question, or get a report emailed\? Press 1 for a report, or just ask\."/);
+    assert.match(xml, /welcomeGreeting="Hey Dov\. Want to hear what(&apos;|')s coming up, look up a number or address, practice your exam question, or get a report emailed\? Press 1 for a report, press 2 to leave a longer message, or just ask\."/);
     assert.deepEqual(church.calls, [], "the schedule is offered, not read in the greeting");
     assert.doesNotMatch(xml, /\u2014/);
   });
@@ -307,13 +307,13 @@ describe("AA Bot settings on the live line", async () => {
     assert.deepEqual(normalizeAa({ greeting: "shout", pressOne: "yes", live: { phone: 1 }, elders: { "not-a-uuid": { calls: false } } }), aaDefaults());
     const line = callerLine(aaDefaults(), ID);
     assert.equal(greetingCopy("Dov", true, line), greetingCopy("Dov", true));
-    assert.equal(greetingCopy("Dov", true), "Hey Dov. Want to hear what's coming up, look up a number or address, practice your exam question, or get a report emailed? Press 1 for a report, or just ask.");
+    assert.equal(greetingCopy("Dov", true), "Hey Dov. Want to hear what's coming up, look up a number or address, practice your exam question, or get a report emailed? Press 1 for a report, press 2 to leave a longer message, or just ask.");
   });
 
   test("greeting style and press 1 change the greeting; strangers always get the plain welcome", () => {
-    assert.equal(greetingCopy("Dov", true, { greeting: "name_only", pressOne: true }), "Hey Dov. What can I help with? Press 1 for a report, or just ask.");
-    assert.equal(greetingCopy("Dov", true, { greeting: "plain", pressOne: false }), "Welcome to Two Hats. What can I help with?");
-    assert.equal(greetingCopy("Dov", true, { greeting: "name_and_offer", pressOne: false }), "Hey Dov. Want to hear what's coming up, look up a number or address, practice your exam question, or get a report emailed? Just ask.");
+    assert.equal(greetingCopy("Dov", true, { greeting: "name_only", pressOne: true }), "Hey Dov. What can I help with? Press 1 for a report, press 2 to leave a longer message, or just ask.");
+    assert.equal(greetingCopy("Dov", true, { greeting: "plain", pressOne: false }), "Welcome to Two Hats. What can I help with? Press 2 to leave a longer message, or just ask.");
+    assert.equal(greetingCopy("Dov", true, { greeting: "name_and_offer", pressOne: false }), "Hey Dov. Want to hear what's coming up, look up a number or address, practice your exam question, or get a report emailed? Press 2 to leave a longer message, or just ask.");
     assert.equal(greetingCopy(null, false, { greeting: "name_only", pressOne: false }), "Welcome to Two Hats. Want to hear what's coming up at Providence? Just ask.");
   });
 

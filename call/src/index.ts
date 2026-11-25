@@ -16,7 +16,7 @@ export default {
         headers: { "content-type": "text/plain; charset=utf-8" },
       });
     }
-    if (url.pathname === "/agent") return handleAgent(request, env);
+    if (url.pathname === "/agent") return handleAgent(request, env, { waitUntil: (work) => ctx.waitUntil(work) });
     if (url.pathname === "/announcement") return handleAnnouncement(request, env);
     if (url.pathname === "/sms") return handleSms(request, env, ctx);
     if (url.pathname === "/webchat") return handleWebChat(request, env);
