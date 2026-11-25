@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { describe, test } from "node:test";
-import { handleSms, parseReading, smsRepliesEnabled } from "../call/src/agent/sms.ts";
+import { handleSms, parseReading, smsRepliesEnabled, welcomeTexts, WELCOME_TEXT_2, WELCOME_TEXT_3 } from "../call/src/agent/sms.ts";
 
 const TOKEN = "test-auth-token";
 const URL_SMS = "https://call.example/sms";
@@ -37,15 +37,20 @@ const mms = (from, extra = {}) => ({
   ...extra,
 });
 
-function harness({ reading, instruction, pending = [] } = {}) {
+function harness({ reading, instruction, pending = [], welcomeSent = null, photos } = {}) {
   const calls = [];
   const mail = [];
   const fetchImpl = async (input, init = {}) => {
     const url = String(input);
     const method = init.method ?? "GET";
     calls.push({ url, method, body: init.body, headers: init.headers ?? {} });
+    if (url.includes("/agent_callers") && method === "PATCH") return new Response(null, { status: 204 });
     if (url.includes("/agent_callers?")) {
-      return Response.json(url.includes(encodeURIComponent(KNOWN)) ? [{ church_id: CHURCH, person_id: PERSON, email: "pastor@example.com", pin_hash: null }] : []);
+      return Response.json(url.includes(encodeURIComponent(KNOWN)) ? [{ church_id: CHURCH, person_id: PERSON, email: "pastor@example.com", pin_hash: null, sms_welcome_sent_at: welcomeSent }] : []);
+    }
+    if (url.includes("/rest/v1/bot_settings?")) {
+      const settings = photos === false ? { photos: false } : {};
+      return Response.json(Object.keys(settings).length ? [{ settings }] : []);
     }
     if (url.includes("/rest/v1/people?id=eq.")) return Response.json([{ first_name: "Test", last_name: "Pastor" }]);
     if (url.includes("/rest/v1/churches?")) return Response.json([{ name: "Test Church" }]);
@@ -128,11 +133,11 @@ describe("sms webhook", () => {
   });
 
   test("with the flag on, the reply is texted from the line, not emailed", async () => {
-    const h = harness({ reading: RECEIPT });
+    const h = harness({ reading: RECEIPT, welcomeSent: "2026-11-24T12:00:00.000Z" });
     await run(smsRequest(mms(KNOWN)), h, { SMS_REPLIES_ENABLED: "true" });
-    const sent = h.calls.find((c) => c.url.includes("/Messages.json"));
-    assert.ok(sent);
-    const params = new URLSearchParams(sent.body);
+    const sent = h.calls.filter((c) => c.url.includes("/Messages.json"));
+    assert.equal(sent.length, 1);
+    const params = new URLSearchParams(sent[0].body);
     assert.equal(params.get("From"), LINE);
     assert.equal(params.get("To"), KNOWN);
     assert.equal(h.mail.length, 0);
@@ -155,5 +160,70 @@ describe("sms webhook", () => {
     assert.equal(r.date, null);
     assert.equal(r.amount, null);
     assert.equal(smsRepliesEnabled({}), false);
+  });
+
+  test("the approved welcome is three single-SMS texts", () => {
+    const parts = welcomeTexts("Test");
+    assert.equal(parts[1], WELCOME_TEXT_2);
+    assert.equal(parts[2], WELCOME_TEXT_3);
+    assert.match(parts[0], /^Hi Test, this is Two Hats\./);
+    assert.ok(parts[0].length <= 160);
+    assert.ok(parts[1].length <= 160);
+    assert.ok(parts[2].length <= 160);
+    assert.equal(parts[1].includes("pastor times"), false);
+  });
+
+  test("the first text from a known caller sends the welcome, then the answer, and is stamped", async () => {
+    const h = harness({ reading: "The schedule is on the board." });
+    await run(
+      smsRequest({ MessageSid: "SM0123456789abcdef0123456789abcdef", From: KNOWN, To: LINE, Body: "What's coming up?", NumMedia: "0" }),
+      h,
+      { SMS_REPLIES_ENABLED: "true" },
+    );
+    const sent = h.calls.filter((c) => c.url.includes("/Messages.json")).map((c) => new URLSearchParams(c.body).get("Body"));
+    const parts = welcomeTexts("Test");
+    assert.deepEqual(sent.slice(0, 3), parts);
+    assert.equal(sent.length, 4);
+    assert.match(sent[3], /schedule is on the board/);
+    const stamp = h.calls.find((c) => c.url.includes("/agent_callers") && c.method === "PATCH");
+    assert.ok(stamp);
+    assert.ok(JSON.parse(stamp.body).sms_welcome_sent_at);
+    assert.match(stamp.url, /phone=eq\./);
+    assert.equal(h.mail.length, 0);
+  });
+
+  test("a later text from a known caller does not send the welcome again", async () => {
+    const h = harness({ reading: "Sunday worship is at 10 AM.", welcomeSent: "2026-11-24T12:00:00.000Z" });
+    await run(
+      smsRequest({ MessageSid: "SM0123456789abcdef0123456789abcdef", From: KNOWN, To: LINE, Body: "When is church?", NumMedia: "0" }),
+      h,
+      { SMS_REPLIES_ENABLED: "true" },
+    );
+    const sent = h.calls.filter((c) => c.url.includes("/Messages.json"));
+    assert.equal(sent.length, 1);
+    assert.match(new URLSearchParams(sent[0].body).get("Body"), /Sunday worship is at 10 AM/);
+    assert.ok(!h.calls.some((c) => c.method === "PATCH" && c.url.includes("/agent_callers")));
+  });
+
+  test("an unknown number never gets the welcome and nothing is stored", async () => {
+    const h = harness({ reading: "Sunday worship is at 10 AM." });
+    await run(
+      smsRequest({ MessageSid: "SM0123456789abcdef0123456789abcdef", From: STRANGER, To: LINE, Body: "When is church?", NumMedia: "0" }),
+      h,
+      { SMS_REPLIES_ENABLED: "true" },
+    );
+    const sent = h.calls.filter((c) => c.url.includes("/Messages.json"));
+    assert.equal(sent.length, 1);
+    assert.equal(new URLSearchParams(sent[0].body).get("Body").includes("Hi "), false);
+    assert.ok(!h.calls.some((c) => c.url.includes("/inbox_items") || c.url.includes("/storage/") || (c.method === "PATCH" && c.url.includes("/agent_callers"))));
+  });
+
+  test("a first picture from a known caller gets the welcome, then the picture question", async () => {
+    const h = harness({ reading: RECEIPT });
+    await run(smsRequest(mms(KNOWN)), h, { SMS_REPLIES_ENABLED: "true" });
+    const sent = h.calls.filter((c) => c.url.includes("/Messages.json")).map((c) => new URLSearchParams(c.body).get("Body"));
+    assert.deepEqual(sent.slice(0, 3), welcomeTexts("Test"));
+    assert.equal(sent.length, 4);
+    assert.match(sent[3], /What do you want me to do with this\?/);
   });
 });

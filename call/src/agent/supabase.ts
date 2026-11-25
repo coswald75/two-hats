@@ -179,8 +179,8 @@ export class SupabasePastoralData implements PastoralData {
     if (!normalized) return null;
     const rows = (await this.request(
       "twohats",
-      `/rest/v1/agent_callers?phone=eq.${encodeURIComponent(normalized)}&select=church_id,person_id,email,pin_hash&limit=1`,
-    )) as { church_id?: string; person_id?: string | null; email?: string | null; pin_hash?: string | null }[] | null;
+      `/rest/v1/agent_callers?phone=eq.${encodeURIComponent(normalized)}&select=church_id,person_id,email,pin_hash,sms_welcome_sent_at&limit=1`,
+    )) as { church_id?: string; person_id?: string | null; email?: string | null; pin_hash?: string | null; sms_welcome_sent_at?: string | null }[] | null;
     const row = rows?.[0];
     if (!row?.church_id) return null;
     let name = "";
@@ -206,6 +206,7 @@ export class SupabasePastoralData implements PastoralData {
       email: row.email?.trim() || null,
       pinHash: row.pin_hash?.trim() || null,
       upcoming: null,
+      smsWelcomeSentAt: row.sms_welcome_sent_at?.trim() || null,
       line: callerLine(settings, row.person_id ?? null),
     };
   }

@@ -12,6 +12,7 @@ import { agentModel } from "./llm.ts";
 import { logEvent } from "./log.ts";
 import { agentSystemPrompt } from "./prompt.ts";
 import { withoutAiPrayer } from "./speak.ts";
+import { normalizePhone } from "../directory.ts";
 import { onTheLine, readForm } from "./route.ts";
 import { AGENT_TOOL_SCHEMAS, runTool } from "./tools.ts";
 import type { CallerRecord, PastoralData } from "./types.ts";
@@ -25,6 +26,29 @@ const PENDING_HOURS = 48;
 const READABLE = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"]);
 export const ASK = "What do you want me to do with this?";
 const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
+
+/** Approved first-text greeting. Three separate SMS, each 160 characters or less. */
+export const WELCOME_TEXT_2 =
+  "I can look up a team member, help you prep for a meeting, share birthdays and prayer needs, and email a study or DRIVER plan.";
+export const WELCOME_TEXT_3 =
+  "You can send a photo of something to me, and I can help you with it: a receipt, a Bible verse, really anything, in theory. Reply HELP for help, STOP to opt out.";
+const WELCOME_HELP = "Reply HELP for help, STOP to opt out.";
+
+/** Keep the first-name placeholder short so Text 1 stays one SMS. */
+export function welcomeFirstName(name: string): string {
+  const word = name.trim().split(/\s+/)[0] ?? "";
+  const clean = word.replace(/[^A-Za-z'-]/g, "").slice(0, 12);
+  return clean || "pastor";
+}
+
+export function welcomeText1(firstName: string): string {
+  return `Hi ${welcomeFirstName(firstName)}, this is Two Hats. Text me about the church schedule, service times, recent sermons, or a teaching question. Msg and data rates may apply.`;
+}
+
+/** The three texts Chris approved. If photos are off for this line, Text 3 is only the HELP/STOP line. */
+export function welcomeTexts(firstName: string, photos = true): string[] {
+  return [welcomeText1(firstName), WELCOME_TEXT_2, photos ? WELCOME_TEXT_3 : WELCOME_HELP];
+}
 
 export interface WaitUntil {
   waitUntil(promise: Promise<unknown>): void;
@@ -121,6 +145,13 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
     return;
   }
   const store = new InboxStore(env, fetchImpl);
+  if (smsRepliesEnabled(env) && !caller.smsWelcomeSentAt) {
+    try {
+      await sendWelcome(env, caller, message, store, fetchImpl);
+    } catch {
+      logEvent("sms_welcome_failed");
+    }
+  }
   if (message.media.length && caller.line?.photos === false) {
     // The church turned photo intake off: nothing is saved or read.
     logEvent("sms_media_off", { count: message.media.length });
@@ -457,6 +488,27 @@ export async function reply(env: Env, caller: CallerRecord, message: InboundSms,
   return "stored";
 }
 
+/** Texts the approved welcome once, then stamps sms_welcome_sent_at so it does not repeat. */
+export async function sendWelcome(
+  env: Env,
+  caller: CallerRecord,
+  message: InboundSms,
+  store: InboxStore,
+  fetchImpl: typeof fetch,
+): Promise<void> {
+  const texts = welcomeTexts(caller.firstName, caller.line?.photos !== false);
+  for (const text of texts) {
+    await sendSms(env, message.to, message.from, text, fetchImpl);
+  }
+  try {
+    await store.markWelcomeSent(message.from);
+  } catch {
+    logEvent("sms_welcome_unmarked");
+  }
+  caller.smsWelcomeSentAt = new Date().toISOString();
+  logEvent("sms_welcome", { photos: caller.line?.photos !== false });
+}
+
 export async function sendSms(env: Env, from: string, to: string, text: string, fetchImpl: typeof fetch): Promise<void> {
   const sid = env.TWILIO_ACCOUNT_SID?.trim() ?? "";
   const token = env.TWILIO_AUTH_TOKEN ?? "";
@@ -558,6 +610,15 @@ export class InboxStore {
       method: "POST",
       headers: this.headers({ prefer: "return=minimal" }),
       body: JSON.stringify({ church_id: churchId, person_id: personId, author_id: authorId, body, visibility: "leaders" }),
+    });
+  }
+  async markWelcomeSent(phone: string): Promise<void> {
+    const normalized = normalizePhone(phone);
+    if (!normalized) return;
+    await this.call(`/rest/v1/agent_callers?phone=eq.${encodeURIComponent(normalized)}`, {
+      method: "PATCH",
+      headers: this.headers({ prefer: "return=minimal" }),
+      body: JSON.stringify({ sms_welcome_sent_at: new Date().toISOString() }),
     });
   }
 }
