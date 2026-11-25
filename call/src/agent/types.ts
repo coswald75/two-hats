@@ -9,6 +9,8 @@ export interface CallerRecord {
   email: string | null;
   pinHash: string | null;
   upcoming: string | null;
+  /** Set after the first-text welcome is sent. Null means it has not been sent yet. */
+  smsWelcomeSentAt: string | null;
   /** This church's AA Bot settings with his own call and text switches. Missing means today's defaults. */
   line?: CallerLine;
 }
@@ -149,5 +151,6 @@ export function unknownCaller(): CallerRecord {
     email: null,
     pinHash: null,
     upcoming: null,
+    smsWelcomeSentAt: null,
   };
 }

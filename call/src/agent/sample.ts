@@ -78,6 +78,7 @@ export function sampleCaller(phone: string, now: Date): CallerRecord | null {
     email: EMAILS[person.id] ?? null,
     pinHash: null,
     upcoming: person.meeting ? meetingSentence(person.meeting) : null,
+    smsWelcomeSentAt: null,
   };
 }
 
