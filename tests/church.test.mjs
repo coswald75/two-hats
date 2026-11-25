@@ -211,8 +211,48 @@ describe("short live line, emailed reports", async () => {
     const env = { TEST_EMAIL_TO: "plans@example.com" };
     assert.equal(reportRecipient(env, { ...knownCaller(), email: "pastor@example.org" }), "pastor@example.org");
     assert.equal(reportRecipient(env, { ...knownCaller(), churchId: DEMO, email: "fake@example.org" }), "plans@example.com");
-    assert.equal(reportRecipient(env, { ...knownCaller(), email: null }), "plans@example.com");
+    assert.equal(reportRecipient(env, { ...knownCaller(), email: null }), null, "a real church's man with no email never falls back to the test inbox");
+    assert.equal(reportRecipient(env, { ...knownCaller(), email: "  " }), null);
     assert.equal(reportRecipient(env, unknownCaller()), null);
+  });
+
+  test("driver_plan by text or Web Bot emails the man himself, never the test inbox", async () => {
+    const env = { TEST_EMAIL_TO: "plans@example.com" };
+    const data = { searchTeaching: async () => [], lookupPerson: async () => null };
+    for (const channel of ["sms", undefined]) {
+      const sent = [];
+      const fixed = [];
+      const out = await runTool("driver_plan", { situation: "Hospital visit with a man after surgery.", to: "plans@example.com" }, {
+        env,
+        caller: { ...knownCaller(), email: "pastor@example.org" },
+        pinOk: true,
+        data,
+        channel,
+        complete: async (prompt) => { assert.match(prompt.system, /DRIVER/); assert.match(prompt.user, /Hospital visit/); return "Data. Ask first.\n\nVerses\nJohn 11:35"; },
+        callerMailer: { send: async (message) => { sent.push(message); return { id: "1" }; } },
+        mailer: { send: async (message) => { fixed.push(message); return { id: "2" }; } },
+      });
+      assert.match(out, /emailed to the address on file/);
+      assert.equal(fixed.length, 0, "the test-inbox mailer is never used for a real church");
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].to, "pastor@example.org");
+      assert.match(sent[0].subject, /^DRIVER plan: Hospital visit/);
+    }
+  });
+
+  test("driver_plan: no email on file means no send; the sample church still uses the test inbox", async () => {
+    const env = { TEST_EMAIL_TO: "plans@example.com" };
+    const sent = [];
+    const mailer = { send: async (message) => { sent.push(message); return { id: "1" }; } };
+    const complete = async () => "Data. Ask first.";
+    const none = await runTool("driver_plan", { situation: "Counseling meeting." }, { env, caller: { ...knownCaller(), email: null }, pinOk: true, data: {}, channel: "sms", complete, mailer, callerMailer: mailer });
+    assert.match(none, /no email on file/);
+    assert.equal(sent.length, 0);
+    const demo = await runTool("driver_plan", { situation: "Counseling meeting." }, { env, caller: { ...knownCaller(), churchId: DEMO, email: "fake@example.org" }, pinOk: true, data: {}, channel: "sms", complete, mailer, callerMailer: mailer });
+    assert.match(demo, /on its way/);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, "plans@example.com");
+    assert.match(await runTool("driver_plan", { situation: "x" }, { env, caller: unknownCaller(), pinOk: false, data: {}, channel: "sms" }), /not on the team list/);
   });
 
   test("email_report answers right away and writes the report in the background, to the caller's address", async () => {

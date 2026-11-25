@@ -31,11 +31,14 @@ export interface ReportDeps {
 
 /**
  * Who gets the report. A known caller at a real church gets his own address on file (Chris asked
- * for this on Nov 23). The sample church, or a caller with no address, only ever reaches TEST_EMAIL_TO.
+ * for this on Nov 23), and with no address on file he gets nothing: a man's report never lands in
+ * the test inbox. Only the sample church (or a caller with no church, as in tests) reaches TEST_EMAIL_TO.
+ * A number not on the team list gets nothing.
  */
 export function reportRecipient(env: Pick<Env, "TEST_EMAIL_TO">, caller: CallerRecord): string | null {
-  if (caller.known && caller.email && caller.churchId && caller.churchId !== DEMO_CHURCH_ID) return caller.email;
   if (!caller.known) return null;
+  const realChurch = Boolean(caller.churchId && caller.churchId !== DEMO_CHURCH_ID);
+  if (realChurch) return caller.email?.trim() ? caller.email.trim() : null;
   try {
     return fixedRecipient(env.TEST_EMAIL_TO);
   } catch {
