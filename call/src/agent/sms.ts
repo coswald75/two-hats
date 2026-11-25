@@ -1,8 +1,9 @@
 // Inbound SMS and MMS for the Almost Analog agent. POST /sms is the number's messaging webhook.
 // Known callers: pictures are saved privately, read by the model, logged in twohats.inbox_items,
 // and the agent asks what to do with them. Unknown numbers: nothing personal is stored, teaching only.
-// Texted replies stay off until the A2P campaign is approved (SMS_REPLIES_ENABLED). Until then the
-// reply goes to the caller's email on file, or is only stored.
+// Texted replies follow SMS_REPLIES_ENABLED. When it is "true", the Worker texts back through the
+// Twilio API after an empty TwiML response. When it is off, the reply goes to the caller's email
+// on file, or is only stored.
 import type { Env } from "../env.ts";
 import { createCallerMailer, sanitizePlan, type Mailer } from "../mail.ts";
 import { twilioSignatureValid } from "../twilio.ts";
@@ -60,7 +61,7 @@ export interface Reading {
   currency: string | null;
 }
 
-/** The switch for texted replies. Flip SMS_REPLIES_ENABLED to "true" once the A2P campaign is approved. */
+/** The switch for texted replies. Production sets this to "true" after A2P campaign verification. */
 export function smsRepliesEnabled(env: Pick<Env, "SMS_REPLIES_ENABLED">): boolean {
   return (env.SMS_REPLIES_ENABLED ?? "").trim().toLowerCase() === "true";
 }
