@@ -479,7 +479,7 @@ export function sampleCalendarIcs(now = new Date(), timeZone = DISPLAY_TZ): stri
   const thu = addDays(monday, 3);
   const sat = addDays(monday, 5);
   const sun = addDays(monday, 6);
-  const stamp = (d: string, h: string) => `${d.replace(/-/g, "")}T${h}00`;
+  const stamp = (d: string, hm: string) => `${d.replace(/-/g, "")}T${hm}`;
   const date = (d: string) => d.replace(/-/g, "");
   return [
     "BEGIN:VCALENDAR",
