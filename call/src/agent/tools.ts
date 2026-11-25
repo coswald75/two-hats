@@ -206,8 +206,11 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
     if (name === "exam_question") return await examQuestionTool({ env: ctx.env, caller: ctx.caller, fetchImpl });
     if (name === "save_exam_attempt") return await saveExamAttemptTool(input, { env: ctx.env, caller: ctx.caller, fetchImpl });
     if (name === "driver_plan") {
-      // A real church's caller gets his plan at his own address, written after the call moves on.
-      if (ctx.caller.email && reportRecipient(ctx.env, ctx.caller) === ctx.caller.email) {
+      // A real church's man gets his plan at his own address on file, never the test inbox.
+      // Only the sample church's callers get the older plan at TEST_EMAIL_TO.
+      const to = reportRecipient(ctx.env, ctx.caller);
+      if (!to) return "There is no email on file for this caller. Say you can't email a DRIVER plan to this number yet. Do not invent an address.";
+      if (ctx.caller.email && to === ctx.caller.email.trim()) {
         return await emailReport({ topic: String(input.situation ?? "").slice(0, 300), kind: "driver_plan", details: input.situation }, ctx, fetchImpl);
       }
       return await driverPlan(String(input.situation ?? ""), ctx, fetchImpl);

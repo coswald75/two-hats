@@ -188,38 +188,57 @@ export interface PrepKingAsk {
   notes?: string;
 }
 
-/** One report request to Prep King, sent only when the man presses the button. Name and email come from his session. */
+const PREPKING_USER_AGENT = "TwoHats/1.0 (providence)";
+const PREPKING_LIMITS = { name: 100, email: 254, passage: 200, notes: 2000 } as const;
+
+/** The JSON body Prep King's report-request endpoint takes. No honeypot field, and sunday only when set. */
+export function prepKingBody(who: { name: string; email: string }, ask: { passage: string; sunday: string; notes: string }): Record<string, string> {
+  const body: Record<string, string> = {
+    name: who.name.slice(0, PREPKING_LIMITS.name),
+    email: who.email.slice(0, PREPKING_LIMITS.email),
+    passage: ask.passage.slice(0, PREPKING_LIMITS.passage),
+  };
+  if (ask.sunday) body.sunday = ask.sunday;
+  if (ask.notes) body.notes = ask.notes.slice(0, PREPKING_LIMITS.notes);
+  return body;
+}
+
+/** One report request to Prep King, sent server-side only when the man presses the button. Name and email come from his session. */
 export async function prepKing(env: TeamEnv, viewer: Viewer, ask: PrepKingAsk): Promise<{ sent: true }> {
   const { name, email } = requester(viewer);
   if (!email) throw new TeamRefusal(400, "There's no email on file for you, so the brief would have nowhere to go.");
+  if (email.length > PREPKING_LIMITS.email) throw new TeamRefusal(400, "The email on file is too long for Prep King.");
   const passage = ask.passage.trim();
-  if (!passage || passage.length > 200) throw new TeamRefusal(400, "Enter the passage, like Romans 8:28-39.");
+  if (!passage || passage.length > PREPKING_LIMITS.passage) throw new TeamRefusal(400, "Enter the passage, like Romans 8:28-39.");
   const sunday = ask.sunday?.trim() ?? "";
   if (sunday && (!/^\d{4}-\d{2}-\d{2}$/.test(sunday) || sunday < "2025-01-01" || sunday > "2028-12-31")) throw new TeamRefusal(400, "That Sunday date wasn't valid.");
   const notes = (ask.notes ?? "").trim();
-  if (notes.length > 2000) throw new TeamRefusal(400, "Keep the notes under 2,000 characters.");
+  if (notes.length > PREPKING_LIMITS.notes) throw new TeamRefusal(400, "Keep the notes under 2,000 characters.");
   const who = viewer.man?.person_id ?? (viewer.kind === "leader" ? viewer.props.person_id : "unknown");
   const key = `th:prepking-count:${who}:${Math.floor(Date.now() / 3_600_000)}`;
   const used = Number((await env.OAUTH_KV.get(key)) ?? 0);
   if (used >= PREPKING_PER_HOUR) throw new TeamRefusal(429, "That's several requests this hour. Try again a little later.");
   await env.OAUTH_KV.put(key, String(used + 1), { expirationTtl: 3_700 });
-  // The same fields Prep King's own form sends, with its honeypot left empty.
-  const body = { passage, email, name: name.slice(0, 100), sunday, notes, website: "" };
+  const body = prepKingBody({ name: name.trim(), email }, { passage, sunday, notes });
   let response: Response;
   try {
     response = await fetch(env.PREPKING_URL?.trim() || PREPKING_DEFAULT, {
       method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
+      headers: { "content-type": "application/json", accept: "application/json", "user-agent": PREPKING_USER_AGENT },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
     throw new TeamRefusal(502, "Couldn't reach Prep King just now. Try again in a few minutes.");
   }
-  const result = (await response.json().catch(() => null)) as { ok?: boolean } | null;
+  const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: unknown } | null;
   if (!response.ok || !result?.ok) {
     console.error("prepking request failed", response.status);
-    throw new TeamRefusal(502, "Prep King didn't take that request. Try again in a few minutes.");
+    // Prep King's own words, as it sent them, when it gave any.
+    const said = typeof result?.error === "string" && result.error.trim() ? result.error.trim().slice(0, 300) : null;
+    // 400 and 429 pass through; anything else (a 401 would read as "signed out" here) becomes 502.
+    const status = response.status === 400 || response.status === 429 ? response.status : 502;
+    throw new TeamRefusal(status, said ?? "Prep King didn't take that request. Try again in a few minutes.");
   }
   return { sent: true };
 }

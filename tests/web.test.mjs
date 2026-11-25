@@ -1565,7 +1565,7 @@ describe("with Supabase secrets", () => {
       let raw = "";
       req.on("data", (d) => (raw += d));
       req.on("end", () => {
-        prepKingCalls.push({ method: req.method, type: req.headers["content-type"], body: JSON.parse(raw || "null") });
+        prepKingCalls.push({ method: req.method, path: req.url, type: req.headers["content-type"], agent: req.headers["user-agent"], body: JSON.parse(raw || "null") });
         res.writeHead(prepKingReply.status, { "content-type": "application/json" });
         res.end(JSON.stringify(prepKingReply.body));
       });
@@ -1641,7 +1641,7 @@ describe("with Supabase secrets", () => {
     assert.equal((await dave.get("/api/team/me")).status, 401);
   });
 
-  test("Prep King: one request per press, as the signed-in man, with the honeypot empty", async () => {
+  test("Prep King: one request per press, as the signed-in man, matching Prep King's spec", async () => {
     assert.equal((await client(base).post("/api/team/prep-king", { passage: "Romans 8:28-39" })).status, 401);
     const dave = client(base);
     assert.equal((await dave.post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
@@ -1650,24 +1650,38 @@ describe("with Supabase secrets", () => {
     assert.equal(prepKingCalls.length, 0, "nothing is sent until he presses the button");
     assert.equal((await dave.post("/api/team/prep-king", { passage: "  " })).status, 400);
     assert.equal((await dave.post("/api/team/prep-king", { passage: "John 3", sunday: "next week" })).status, 400);
+    assert.equal((await dave.post("/api/team/prep-king", { passage: "x".repeat(201) })).status, 400);
+    assert.equal((await dave.post("/api/team/prep-king", { passage: "John 3", notes: "n".repeat(2001) })).status, 400);
     assert.equal(prepKingCalls.length, 0);
-    // Whatever the browser says about who he is is ignored.
+    // Whatever the browser says about who he is is ignored, and no honeypot field is ever sent.
     const sent = await dave.post("/api/team/prep-king", { passage: "Romans 8:28-39", sunday: "2026-11-29", notes: "Advent series", email: "someone@else.com", name: "Someone", website: "spam" });
     assert.equal(sent.status, 200);
     assert.equal(prepKingCalls.length, 1);
     assert.deepEqual(prepKingCalls[0], {
       method: "POST",
+      path: "/api/report-request",
       type: "application/json",
-      body: { passage: "Romans 8:28-39", email: "dave@example.com", name: "Dave Turner", sunday: "2026-11-29", notes: "Advent series", website: "" },
+      agent: "TwoHats/1.0 (providence)",
+      body: { name: "Dave Turner", email: "dave@example.com", passage: "Romans 8:28-39", sunday: "2026-11-29", notes: "Advent series" },
     });
-    prepKingReply = { status: 400, body: { ok: false, error: "Please enter a passage." } };
+    assert.equal("website" in prepKingCalls[0].body, false);
+    // No Sunday and no notes: neither key is sent.
+    assert.equal((await dave.post("/api/team/prep-king", { passage: "Psalm 23", sunday: "" })).status, 200);
+    assert.deepEqual(prepKingCalls[1].body, { name: "Dave Turner", email: "dave@example.com", passage: "Psalm 23" });
+    // Prep King's own error text reaches him as it was sent.
+    prepKingReply = { status: 400, body: { ok: false, error: "Please enter a passage like John 3:16." } };
     const failed = await dave.post("/api/team/prep-king", { passage: "Psalm 23" });
-    assert.equal(failed.status, 502);
-    assert.match((await failed.json()).error, /Prep King didn't take that request/);
+    assert.equal(failed.status, 400);
+    assert.equal((await failed.json()).error, "Please enter a passage like John 3:16.");
+    prepKingReply = { status: 500, body: { ok: false } };
+    const down = await dave.post("/api/team/prep-king", { passage: "Psalm 24" });
+    assert.equal(down.status, 502);
+    assert.match((await down.json()).error, /Prep King didn't take that request/);
     prepKingReply = { status: 200, body: { ok: true } };
-    for (let i = 0; i < 3; i++) assert.equal((await dave.post("/api/team/prep-king", { passage: "Psalm 1" })).status, 200);
+    assert.equal((await dave.post("/api/team/prep-king", { passage: "Psalm 1" })).status, 200);
     assert.equal((await dave.post("/api/team/prep-king", { passage: "Psalm 2" })).status, 429, "five an hour");
     assert.equal(prepKingCalls.length, 5);
+    for (const call of prepKingCalls) assert.equal("website" in call.body, false);
   });
 
   test("team sign-in locks an address after five misses", async () => {
