@@ -33,6 +33,9 @@ import "./onboarding/onboarding.css";
 
 const MAX_MEN = 24;
 
+/** The intake is a preview until it is saved to the church record. */
+export const ONBOARDING_LOCKED = true;
+
 function filesOf(list: FileList | null): FileStub[] {
   return [...(list ?? [])].map((file) => ({ name: file.name, size: file.size, type: file.type }));
 }
@@ -77,13 +80,17 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
   };
 
   return (
-    <div class="onboarding">
+    <div class="onboarding ob-locked">
+      <div class="ob-soon-banner" role="status">
+        <p class="ob-soon-kicker">Coming Soon</p>
+        <p>Onboarding isn't open yet, so you can look around but can't enter anything.</p>
+      </div>
       {step === "church" && (
         <p class="intro ob-welcome">Everything we do within Two Hats is meant to keep your team in the know while they're on the go. The more information you provide about your local church, the better we can help your team.</p>
       )}
       <ol class="ob-steps" aria-label="Onboarding steps">
         {ONBOARDING_STEPS.map((item, index) => {
-          const reachable = index <= stepIndex(draft.furthest);
+          const reachable = ONBOARDING_LOCKED || index <= stepIndex(draft.furthest);
           return (
             <li class={item.id === step ? "current" : undefined} key={item.id}>
               {reachable ? (
@@ -98,21 +105,26 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
           );
         })}
       </ol>
-      {step === "church" && <ChurchStep draft={draft} setDraft={setDraft} onContinue={() => jump("team")} />}
-      {step === "team" && (
-        <TeamStep
-          draft={draft}
-          setDraft={setDraft}
-          pulling={pulling}
-          pullError={pullError}
-          onBack={() => jump("church")}
-          onLookup={() => lookup(draft, setDraft, setPulling, setPullError, activeConnector(draft, connector), () => jump("matches"))}
-        />
-      )}
-      {step === "matches" && <MatchesStep draft={draft} setDraft={setDraft} onBack={() => jump("team")} onContinue={() => jump("elders")} onLookup={() => jump("team")} />}
-      {step === "elders" && <EldersStep draft={draft} setDraft={setDraft} onBack={() => jump("matches")} onContinue={() => jump("season")} />}
-      {step === "season" && <SeasonStep draft={draft} setDraft={setDraft} onBack={() => jump("elders")} onContinue={() => jump("review")} />}
-      {step === "review" && <ReviewStep draft={draft} setDraft={setDraft} confirmClear={confirmClear} setConfirmClear={setConfirmClear} onBack={() => jump("season")} onClear={clear} />}
+      <div class="ob-stage">
+        <div class="ob-watermark" aria-hidden="true"><span>Coming Soon</span></div>
+        <fieldset class="ob-preview" disabled>
+          {step === "church" && <ChurchStep draft={draft} setDraft={setDraft} onContinue={() => jump("team")} />}
+          {step === "team" && (
+            <TeamStep
+              draft={draft}
+              setDraft={setDraft}
+              pulling={pulling}
+              pullError={pullError}
+              onBack={() => jump("church")}
+              onLookup={() => lookup(draft, setDraft, setPulling, setPullError, activeConnector(draft, connector), () => jump("matches"))}
+            />
+          )}
+          {step === "matches" && <MatchesStep draft={draft} setDraft={setDraft} onBack={() => jump("team")} onContinue={() => jump("elders")} onLookup={() => jump("team")} />}
+          {step === "elders" && <EldersStep draft={draft} setDraft={setDraft} onBack={() => jump("matches")} onContinue={() => jump("season")} />}
+          {step === "season" && <SeasonStep draft={draft} setDraft={setDraft} onBack={() => jump("elders")} onContinue={() => jump("review")} />}
+          {step === "review" && <ReviewStep draft={draft} setDraft={setDraft} confirmClear={confirmClear} setConfirmClear={setConfirmClear} onBack={() => jump("season")} onClear={clear} />}
+        </fieldset>
+      </div>
     </div>
   );
 }
@@ -245,7 +257,7 @@ function ChurchStep({ draft, setDraft, onContinue }: { draft: OnboardingDraft; s
             </label>
           )}
         </fieldset>
-        <DatabaseSection database={draft.database} onChange={(database) => setDraft((current) => touch({ ...current, database }))} />
+        <DatabaseSection locked={ONBOARDING_LOCKED} database={draft.database} onChange={(database) => setDraft((current) => touch({ ...current, database }))} />
         {!ready && <p class="details">Add a church name to continue.</p>}
         <div class="ob-nav">
           <button class="primary" disabled={!ready}>Continue</button>
@@ -344,6 +356,7 @@ async function lookup(
   connector: CrmConnector,
   done: () => void,
 ) {
+  if (ONBOARDING_LOCKED) return;
   const men = namedTeam(draft.team);
   setPulling(true);
   setPullError(null);

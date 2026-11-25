@@ -347,6 +347,10 @@ describe("on mock data", () => {
     }
 
     const nav = (page, name) => page.getByRole("navigation", { name: "Board" }).getByRole("link", { name });
+    const goDrafts = async (page) => {
+      await page.goto(new URL("/drafts", page.url()).href);
+      await page.getByRole("heading", { name: "Drafts", level: 1 }).waitFor();
+    };
 
     // These ask the tested function what a banner should say at the pinned time.
     const planned = async () => (await (await leader.get("/api/planner")).json()).planner;
@@ -425,9 +429,9 @@ describe("on mock data", () => {
       assert.equal(await page.locator(".person").count(), 4);
       await page.screenshot({ path: `${OUT}team.png` });
 
-      await nav(page, "Drafts").click();
+      assert.equal(await nav(page, "Drafts").count(), 0);
+      await goDrafts(page);
       assert.match(page.url(), /\/drafts$/);
-      await page.getByRole("heading", { name: "Drafts", level: 1 }).waitFor();
       await page.screenshot({ path: `${OUT}drafts.png` });
 
       await nav(page, "Podcasts").click();
@@ -443,7 +447,7 @@ describe("on mock data", () => {
       assert.match(page.url(), /\/this-week$/);
       await nav(page, "Podcasts").click();
       await page.locator(".episode").first().waitFor();
-      await nav(page, "Drafts").click();
+      await goDrafts(page);
 
       await page.goBack();
       await page.getByRole("heading", { name: "Podcasts", level: 1 }).waitFor();
@@ -483,7 +487,7 @@ describe("on mock data", () => {
     test("a draft can be edited, sent to someone, approved, and shows up in This Week", async () => {
       const { page, context, problems } = await open();
       await signInOnPage(page);
-      await nav(page, "Drafts").click();
+      await goDrafts(page);
       const draft = page.locator(".draft").filter({ hasText: "Men's breakfast moves to 8 AM" });
       await draft.waitFor();
       assert.equal(await draft.getByRole("button", { name: "Approve & send" }).isDisabled(), true, "no audience yet");
@@ -511,7 +515,7 @@ describe("on mock data", () => {
       await edited.waitFor({ state: "detached" });
       const after = await board();
       assert.equal(after.drafts.some((d) => d.id === reloaded.id), false);
-      assert.equal(await page.locator(".count").textContent(), String(after.drafts.length));
+      assert.equal(await page.locator(".draft").count(), after.drafts.length);
       assert.deepEqual(problems, []);
       await context.close();
     });
@@ -519,7 +523,7 @@ describe("on mock data", () => {
     test("cancelling an edit changes nothing, and discarding asks first", async () => {
       const { page, context } = await open();
       await signInOnPage(page);
-      await nav(page, "Drafts").click();
+      await goDrafts(page);
       const draft = page.locator(".draft").filter({ hasText: "Walking through the valley" }).filter({ hasText: "Devotional" });
       await draft.waitFor();
 
@@ -547,7 +551,7 @@ describe("on mock data", () => {
       await leader.post(`/api/drafts/${target.id}/edit`, { title, body: '<script>document.title="2"</script>' });
       const { page, context } = await open();
       await signInOnPage(page);
-      await nav(page, "Drafts").click();
+      await goDrafts(page);
       await page.getByRole("heading", { name: title }).waitFor();
       assert.equal(await page.locator(".draft img").count(), 0);
       assert.equal(await page.locator(".draft script").count(), 0);
@@ -560,7 +564,8 @@ describe("on mock data", () => {
       await page.screenshot({ path: `${OUT}phone-sign-in.png` });
       await signInOnPage(page);
       for (const [name, file] of [["This Week", "phone-week"], ["Drafts", "phone-drafts"], ["Podcasts", "phone-podcasts"], ["Team", "phone-team"]]) {
-        await nav(page, name).click();
+        if (name === "Drafts") await goDrafts(page);
+        else await nav(page, name).click();
         await page.getByRole("heading", { name, level: 1 }).waitFor();
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         assert.equal(overflow, 0, `${name} scrolls sideways`);
@@ -1008,15 +1013,19 @@ describe("on mock data", () => {
       await context.close();
     });
 
-    test("a pastor can walk the onboarding intake and resume it on this browser", async () => {
+    test("onboarding is a coming-soon preview you can look around but not use", async () => {
       const { page, context, problems } = await open();
       await signInOnPage(page);
+      const onboardingCalls = [];
+      page.on("request", (req) => {
+        const path = new URL(req.url()).pathname;
+        if (path.startsWith("/api/onboarding") || path === "/onboarding/church-database-template.csv") onboardingCalls.push(path);
+      });
       const clean = async () => {
         const text = await page.locator("main").innerText();
         assert.doesNotMatch(text, /\u2014/);
         assert.doesNotMatch(text, /Sovereign Grace/);
       };
-      // One tall viewport, so a sticky sidebar is not painted twice down a full-page shot.
       const shot = async (name) => {
         await page.setViewportSize({ width: 1280, height: 900 });
         const height = await page.evaluate(() => Math.min(document.documentElement.scrollHeight, 5000));
@@ -1024,217 +1033,57 @@ describe("on mock data", () => {
         await page.screenshot({ path: `${OUT}${name}.png` });
       };
 
-      await page.goto(`${base}/onboarding/matches`);
-      await page.getByRole("heading", { name: "Check the matches" }).waitFor();
-      await page.getByText("Name the guys on your team before this step.").waitFor();
-
+      assert.equal(await nav(page, "Drafts").count(), 0);
       await nav(page, "Onboarding").click();
       assert.equal(new URL(page.url()).pathname, "/onboarding");
-      await page.getByRole("heading", { name: "About your church" }).waitFor();
+      await page.getByRole("status").filter({ hasText: "Coming Soon" }).waitFor();
+      await page.getByText("Onboarding isn't open yet, so you can look around but can't enter anything.").waitFor();
       await page.getByText("Everything we do within Two Hats is meant to keep your team in the know while they're on the go. The more information you provide about your local church, the better we can help your team.").waitFor();
-      await page.screenshot({ path: `${OUT}onboarding-intro.png` });
+      await page.getByRole("heading", { name: "About your church" }).waitFor();
       assert.equal(await nav(page, "Onboarding").getAttribute("aria-current"), "page");
-      await page.getByLabel("Church name").fill("Harbor Light Church (sample)");
-      await page.getByLabel("Website").fill("https://harborlight.example");
-      await page.getByLabel("Denomination or network (optional)").fill("A sample network");
-      await page.getByLabel("Worship service times").fill("Sundays at 9:00 and 11:00 AM");
-      await page.getByLabel("Church size").selectOption("50-150");
-      await page.getByLabel("Member handbook or membership documents").setInputFiles({ name: "membership-handbook.pdf", mimeType: "application/pdf", buffer: Buffer.from("sample handbook") });
-      await page.getByText("membership-handbook.pdf").waitFor();
-      await page.getByRole("textbox", { name: "Link", exact: true }).fill("https://harborlight.example/beliefs");
-      await page.getByRole("radio", { name: "Add a link" }).check();
-      await page.getByLabel("Statement of faith link").fill("https://harborlight.example/faith");
-      await page.getByRole("radio", { name: "Planning Center", exact: true }).check();
-      await page.getByText("Sign in to Planning Center and click Allow. No API keys needed.").waitFor();
-      await page.getByRole("button", { name: "Connect Planning Center" }).waitFor();
-      await page.getByText("Coming soon. This demo uses sample data.").waitFor();
+      const churchName = page.getByLabel("Church name");
+      await churchName.waitFor();
+      assert.equal(await churchName.isDisabled(), true);
+      assert.equal(await page.getByLabel("Website").isDisabled(), true);
+      assert.equal(await page.getByRole("button", { name: "Continue" }).isDisabled(), true);
       await clean();
+      await page.screenshot({ path: `${OUT}onboarding-intro.png` });
       await shot("onboarding-church");
-      await page.getByRole("radio", { name: "Upload a spreadsheet" }).check();
-      await page.getByRole("link", { name: "Download the template" }).waitFor();
-      await page.getByLabel("Google Sheets link").waitFor();
-      await clean();
-      await shot("onboarding-church-spreadsheet");
-      await page.getByRole("radio", { name: "Paste the text" }).check();
-      await page.getByRole("textbox", { name: "Statement of faith", exact: true }).fill("We believe in one God, Father, Son, and Holy Spirit.");
-      await page.getByRole("radio", { name: "Use sample data for now" }).check();
-      await page.getByRole("button", { name: "Continue" }).click();
 
-      await page.getByRole("heading", { name: "Your team" }).waitFor();
-      await page.getByText("Name the guys on your team.").waitFor();
-      assert.equal(new URL(page.url()).pathname, "/onboarding/team");
-      await page.getByLabel("Man 1 name").fill("Nathan Brooks");
-      await page.getByLabel("Man 2 name").fill("Joel Park");
-      await page.getByLabel("Man 3 name").fill("Peter Walsh");
-      await page.getByRole("button", { name: "Add another man" }).click();
-      await page.getByLabel("Man 4 name").fill("Marcus Hale");
-      await page.locator(".ob-name-row").nth(3).getByRole("button", { name: "Remove" }).click();
-      assert.equal(await page.getByLabel("Man 4 name").count(), 0);
-      await clean();
-      await shot("onboarding-team");
-      await page.getByRole("button", { name: "Look up these men" }).click();
-
-      await page.getByRole("heading", { name: "Check the matches" }).waitFor();
-      assert.equal(new URL(page.url()).pathname, "/onboarding/matches");
-      await page.getByText("Sample church database. A Planning Center or Breeze connector can take this same spot later.").waitFor();
-      const nathan = page.getByRole("article", { name: "Match for Nathan Brooks" });
-      const joel = page.getByRole("article", { name: "Match for Joel Park" });
-      const peter = page.getByRole("article", { name: "Match for Peter Walsh" });
-      await nathan.getByText("Claire Brooks").waitFor();
-      await nathan.getByText("April 12, 1978").waitFor();
-      await nathan.getByText("Jonah Brooks, Elise Brooks").waitFor();
-      await joel.getByText("None on file").first().waitFor();
-      await peter.getByText("No close record for this name.").waitFor();
-      assert.equal(await page.getByRole("textbox").count(), 0, "the pastor does not type birthdays, anniversaries, or children");
-      assert.equal(await page.locator("input[type=date]").count(), 0);
-      await clean();
-      await shot("onboarding-matches");
-
-      await nathan.getByRole("checkbox", { name: "Is this the guy?" }).check();
-      await nathan.getByRole("checkbox", { name: "This birthday is right" }).check();
-      await nathan.getByRole("checkbox", { name: "Is this his wife?" }).check();
-      await nathan.getByRole("checkbox", { name: "Are these his kids?" }).check();
-      const anniversary = nathan.getByRole("group", { name: "Anniversary", exact: true });
-      await anniversary.locator("summary").click();
-      await anniversary.getByRole("radio", { name: "August 23, 2008, Marcus Hale" }).click();
-      await anniversary.getByText("From Marcus Hale's record.").waitFor();
-      await anniversary.getByRole("checkbox", { name: "This anniversary is right" }).check();
-
-      await joel.getByRole("checkbox", { name: "Is this the guy?" }).check();
-      await joel.getByRole("checkbox", { name: "This birthday is right" }).check();
-      await joel.getByRole("checkbox", { name: "No wife is on file" }).check();
-      await joel.getByRole("checkbox", { name: "No children are on file" }).check();
-      const joelAnniversary = joel.getByRole("group", { name: "Anniversary", exact: true });
-      await joelAnniversary.locator("summary").click();
-      await joelAnniversary.getByRole("radio", { name: "None of these" }).click();
-      await joelAnniversary.getByText("Set aside").waitFor();
-
-      await peter.getByRole("radio", { name: "Andre Cole", exact: true }).click();
-      await peter.getByText("Ruth Cole").waitFor();
-      await peter.getByText("Samuel Cole, Eden Cole").waitFor();
-      for (const label of ["Is this the guy?", "This birthday is right", "This anniversary is right", "Is this his wife?", "Are these his kids?"]) {
-        await peter.getByRole("checkbox", { name: label }).check();
+      const steps = page.getByRole("list", { name: "Onboarding steps" });
+      for (const [label, heading] of [
+        ["Team", "Your team"],
+        ["Matches", "Check the matches"],
+        ["Elders", "How each man uses tools"],
+        ["Season", "Are there any major decisions currently facing your team?"],
+        ["Review", "Review and finish"],
+      ]) {
+        await steps.getByRole("link", { name: label }).click();
+        await page.getByRole("heading", { name: heading, level: 1 }).waitFor();
+        await page.getByRole("status").filter({ hasText: "Coming Soon" }).waitFor();
+        assert.equal(await page.getByText("Onboarding isn't open yet, so you can look around but can't enter anything.").count(), 1);
       }
-      assert.equal(await page.getByRole("button", { name: "Continue" }).isEnabled(), true);
-      await page.getByRole("button", { name: "Continue" }).click();
+      assert.equal(await page.getByLabel("Man 1 name").count(), 0, "team fields are on the team step, not review");
+      await steps.getByRole("link", { name: "Team" }).click();
+      await page.getByRole("heading", { name: "Your team" }).waitFor();
+      assert.equal(await page.getByLabel("Man 1 name").isDisabled(), true);
+      assert.equal(await page.getByRole("button", { name: "Look up these men" }).isDisabled(), true);
+      await shot("onboarding-team");
 
-      await page.getByRole("heading", { name: "How each man uses tools" }).waitFor();
-      assert.equal(new URL(page.url()).pathname, "/onboarding/elders");
-      await page.getByText("We want a sense of each guy's technical proficiency. We have tools for men who don't want to use an app. We prefer they use the app, but they don't have to.").waitFor();
-      const answer = async (name, tech, app, podcasts, contact) => {
-        const card = page.getByRole("article", { name, exact: true });
-        await card.getByRole("radio", { name: tech, exact: true }).check();
-        await card.getByRole("group", { name: "Will he use an app?" }).getByRole("radio", { name: app, exact: true }).check();
-        await card.getByRole("group", { name: "Does he listen to podcasts?" }).getByRole("radio", { name: podcasts, exact: true }).check();
-        await card.getByRole("group", { name: "Preferred contact" }).getByRole("radio", { name: contact, exact: true }).check();
-      };
-      await answer("Nathan Brooks", "4", "Yes", "Yes", "Text");
-      await answer("Joel Park", "2", "Maybe", "No", "Phone call");
-      await answer("Peter Walsh", "3", "Assume not", "Not sure", "Email");
-      const flag = page.getByRole("group", { name: "Are any of the guys on your list men we should assume will not use the app?" });
-      await flag.getByRole("radio", { name: "Yes", exact: true }).check();
-      await flag.getByRole("checkbox", { name: "Peter Walsh" }).check();
-      await clean();
-      await shot("onboarding-elders");
-      await page.getByRole("button", { name: "Continue" }).click();
-
-      await page.getByRole("heading", { name: "Are there any major decisions currently facing your team?" }).waitFor();
-      assert.equal(new URL(page.url()).pathname, "/onboarding/season");
-      await page.getByRole("checkbox", { name: "A capital campaign or building project" }).check();
-      await page.getByLabel("A capital campaign or building project notes").fill("Sanctuary roof, sample note.");
-      await page.getByRole("checkbox", { name: "A season of loss, illness, or burnout on the team" }).check();
-      await page.getByLabel("Anything else?").fill("Two families asking about a Saturday class, sample.");
-      await clean();
-      await shot("onboarding-season");
-      await page.getByRole("button", { name: "Continue" }).click();
-
+      await steps.getByRole("link", { name: "Review" }).click();
       await page.getByRole("heading", { name: "Review and finish" }).waitFor();
-      assert.equal(new URL(page.url()).pathname, "/onboarding/review");
-      await page.getByText("Harbor Light Church (sample)").waitFor();
-      await page.getByText("membership-handbook.pdf").waitFor();
-      await page.getByText("Confirmed Nathan Brooks").waitFor();
-      await page.getByText("Confirmed: August 23, 2008.").waitFor();
-      await page.getByText("From Marcus Hale's record.").waitFor();
-      await page.getByText("Confirmed Andre Cole").waitFor();
-      await page.getByText("Confirmed: Ruth Cole.").waitFor();
-      await page.getByText("Assume these men will not use the app: Peter Walsh.").waitFor();
-      await page.getByRole("region", { name: "Season summary" }).getByText("A capital campaign or building project").waitFor();
-      await page.getByText("Sanctuary roof, sample note.").waitFor();
-      await page.getByText("Anything else: Two families asking about a Saturday class, sample.").waitFor();
-      await page.getByRole("button", { name: "Finish intake" }).click();
-      await page.getByRole("status").getByText("Saved on this browser.").waitFor();
+      assert.equal(await page.getByRole("button", { name: "Finish intake" }).isDisabled(), true);
+      assert.equal(await page.getByRole("button", { name: "Clear this intake" }).isDisabled(), true);
       await clean();
       await shot("onboarding-review");
-
-      await page.reload();
-      await page.getByRole("heading", { name: "Review and finish" }).waitFor();
-      await page.getByText("Harbor Light Church (sample)").waitFor();
-      await page.getByText("Saved on this browser.").waitFor();
-      const saved = JSON.parse(await page.evaluate(() => localStorage.getItem("two-hats.onboarding")));
-      assert.equal(saved.church.name, "Harbor Light Church (sample)");
-      assert.deepEqual(saved.team.map((man) => man.name.trim()).filter(Boolean), ["Nathan Brooks", "Joel Park", "Peter Walsh"]);
-      assert.deepEqual(saved.season.checked, ["capital", "loss"]);
-      assert.equal(saved.season.notes.capital, "Sanctuary roof, sample note.");
-      assert.match(saved.season.other, /Saturday class, sample/);
 
       await page.setViewportSize({ width: 390, height: 844 });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.equal(overflow, 0, "the review fits a phone");
       await page.screenshot({ path: `${OUT}onboarding-phone.png`, fullPage: true });
 
-      await nav(page, "Onboarding").click();
-      await page.getByLabel("Church name").waitFor();
-      assert.equal(await page.getByLabel("Church name").inputValue(), "Harbor Light Church (sample)");
-      await page.getByText("This intake is already finished on this browser.").waitFor();
-      await page.goto(`${base}/onboarding/review`);
-      await page.getByRole("button", { name: "Clear this intake" }).click();
-      await page.getByRole("button", { name: "Yes, clear it" }).click();
-      await page.getByRole("heading", { name: "About your church" }).waitFor();
-      assert.equal(await page.getByLabel("Church name").inputValue(), "");
-      await page.waitForFunction(() => localStorage.getItem("two-hats.onboarding") === null);
-
-      assert.deepEqual(problems, []);
-      await context.close();
-    });
-
-    test("an uploaded church list is what the team lookup uses", async () => {
-      const { page, context, problems } = await open();
-      await signInOnPage(page);
-      await page.goto(`${base}/onboarding`);
-      await page.getByLabel("Church name").fill("Harbor Light Church (sample)");
-      await page.getByRole("radio", { name: "Other CRM (Breeze, Church Community Builder, etc.)" }).check();
-      await page.getByText("Breeze, Church Community Builder, and other lists use this same upload.").waitFor();
-      await page.getByRole("radio", { name: "Upload a Planning Center export (CSV)" }).check();
-      await page.getByText("People > Actions > Import & Export CSV > Start Export").waitFor();
-      await page.getByRole("group", { name: "Connect your church database" }).locator("input[type=file]").setInputFiles({
-        name: "people.csv",
-        mimeType: "text/csv",
-        buffer: Buffer.from("Given,Family,Born\nHelen,Marsh,3/2/1979\n"),
-      });
-      await page.getByText("We could not tell which column is the name.").waitFor();
-      await page.getByLabel("First name column").selectOption("Given");
-      await page.getByLabel("Last name column").selectOption("Family");
-      await page.getByLabel("Birthdate column").selectOption("Born");
-      await page.getByRole("button", { name: "Use these columns" }).click();
-      await page.getByText("Read 1 person from Planning Center export.").waitFor();
-
-      await page.getByRole("radio", { name: "Upload a spreadsheet" }).check();
-      const sheet = `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>First Name</t></is></c><c r="B1" t="inlineStr"><is><t>Last Name</t></is></c><c r="C1" t="inlineStr"><is><t>Birthdate</t></is></c><c r="D1" t="inlineStr"><is><t>Anniversary</t></is></c><c r="E1" t="inlineStr"><is><t>Spouse</t></is></c><c r="F1" t="inlineStr"><is><t>Children</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Helen</t></is></c><c r="B2" t="inlineStr"><is><t>Marsh</t></is></c><c r="C2" t="inlineStr"><is><t>1979-03-02</t></is></c><c r="D2" t="inlineStr"><is><t>2004-06-01</t></is></c><c r="E2" t="inlineStr"><is><t>Irene Marsh</t></is></c><c r="F2" t="inlineStr"><is><t>Ada Marsh</t></is></c></row></sheetData></worksheet>`;
-      await page.getByRole("group", { name: "Connect your church database" }).locator("input[type=file]").setInputFiles({ name: "people.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: storedZip({ "xl/worksheets/sheet1.xml": sheet }) });
-      await page.getByText("Read 1 person from Church spreadsheet.").waitFor();
-      await page.getByRole("button", { name: "Continue" }).click();
-      await page.getByLabel("Man 1 name").fill("Helen Marsh");
-      await page.getByRole("button", { name: "Look up these men" }).click();
-      const card = page.getByRole("article", { name: "Match for Helen Marsh" });
-      await card.getByText("Irene Marsh").waitFor();
-      await card.getByText("Ada Marsh").waitFor();
-      await card.getByText("March 2, 1979").waitFor();
-      await card.getByText("June 1, 2004").waitFor();
-      await page.getByText("Church spreadsheet. These records came from the list you connected.").waitFor();
-      assert.equal(await page.locator("input[type=date]").count(), 0);
-      const saved = JSON.parse(await page.evaluate(() => localStorage.getItem("two-hats.onboarding")));
-      assert.equal(saved.database.label, "Church spreadsheet");
-      assert.equal(saved.team.filter((man) => man.name.trim()).length, 1);
+      assert.deepEqual(onboardingCalls, []);
+      assert.equal(await page.evaluate(() => localStorage.getItem("two-hats.onboarding")), null);
       assert.deepEqual(problems, []);
       await context.close();
     });
@@ -3307,31 +3156,27 @@ describe("with a Planning Center client id", () => {
     await chrome?.close();
   });
 
-  test("Connect Planning Center is an authorization-code PKCE link", async () => {
+  test("the onboarding API still reports the client id, but the page cannot start Planning Center", async () => {
     const who = client(base);
     assert.equal((await who.post("/api/sign-in/passcode", { email: LEADER, passcode })).status, 200);
     assert.deepEqual(await (await who.get("/api/onboarding/config")).json(), { pco_client_id: "sample-client" });
     const context = await chrome.newContext({ viewport: { width: 1280, height: 900 } });
     const page = await context.newPage();
+    const onboardingCalls = [];
+    page.on("request", (req) => {
+      if (new URL(req.url()).pathname.startsWith("/api/onboarding")) onboardingCalls.push(new URL(req.url()).pathname);
+    });
     await page.goto(base);
     await page.getByLabel("Email").fill(LEADER);
     await page.getByLabel("Passcode").fill(passcode);
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.getByRole("link", { name: "Onboarding" }).click();
-    await page.getByRole("radio", { name: "Planning Center", exact: true }).check();
-    await page.getByText("Sign in to Planning Center and click Allow. No API keys needed.").waitFor();
-    const href = await page.getByRole("link", { name: "Connect Planning Center" }).getAttribute("href");
-    const url = new URL(href);
-    assert.equal(`${url.origin}${url.pathname}`, "https://api.planningcenteronline.com/oauth/authorize");
-    assert.equal(url.searchParams.get("response_type"), "code");
-    assert.equal(url.searchParams.get("scope"), "people");
-    assert.equal(url.searchParams.get("code_challenge_method"), "S256");
-    assert.equal(url.searchParams.get("client_id"), "sample-client");
-    assert.equal(url.searchParams.get("redirect_uri"), `${base}/onboarding`);
-    assert.match(url.searchParams.get("code_challenge") ?? "", /^[A-Za-z0-9_-]+$/);
-    assert.equal(url.searchParams.has("client_secret"), false);
+    await page.getByText("Onboarding isn't open yet, so you can look around but can't enter anything.").waitFor();
+    assert.equal(await page.getByRole("radio", { name: "Planning Center", exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole("link", { name: "Connect Planning Center" }).count(), 0);
     mkdirSync(OUT, { recursive: true });
     await page.screenshot({ path: `${OUT}onboarding-planning-center.png` });
+    assert.deepEqual(onboardingCalls, []);
     await context.close();
   });
 });

@@ -22,13 +22,17 @@ const FIELDS: [keyof ColumnMapping, string][] = [
   ["childFlag", "Child column"],
 ];
 
-export function DatabaseSection({ database, onChange }: { database: DatabaseConnection; onChange: (next: DatabaseConnection) => void }) {
+export function DatabaseSection({ database, onChange, locked = false }: { database: DatabaseConnection; onChange: (next: DatabaseConnection) => void; locked?: boolean }) {
   const [clientId, setClientId] = useState<string | null | "loading">("loading");
   const [authorizeHref, setAuthorizeHref] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (locked) {
+      setClientId(null);
+      return;
+    }
     let cancel = false;
     fetch("/api/onboarding/config")
       .then((response) => (response.ok ? response.json() : null))
@@ -43,15 +47,16 @@ export function DatabaseSection({ database, onChange }: { database: DatabaseConn
     return () => {
       cancel = true;
     };
-  }, []);
+  }, [locked]);
 
   useEffect(() => {
+    if (locked) return;
     if (database.kind !== "planning-center" || clientId !== null || database.status === "coming-soon") return;
     onChange({ ...database, status: "coming-soon", directory: [], label: "Sample church database" });
-  }, [clientId, database, onChange]);
+  }, [locked, clientId, database, onChange]);
 
   useEffect(() => {
-    if (database.kind !== "planning-center" || typeof clientId !== "string") {
+    if (locked || database.kind !== "planning-center" || typeof clientId !== "string") {
       setAuthorizeHref(null);
       return;
     }
@@ -62,9 +67,10 @@ export function DatabaseSection({ database, onChange }: { database: DatabaseConn
     return () => {
       cancel = true;
     };
-  }, [database.kind, clientId]);
+  }, [locked, database.kind, clientId]);
 
   useEffect(() => {
+    if (locked) return;
     const params = new URLSearchParams(window.location.search);
     const code = params.get("code");
     const state = params.get("state");
@@ -76,9 +82,10 @@ export function DatabaseSection({ database, onChange }: { database: DatabaseConn
       return;
     }
     void finishSignIn(code, pending.verifier);
-  }, []);
+  }, [locked]);
 
   async function finishSignIn(code: string, verifier: string) {
+    if (locked) return;
     setError(null);
     setBusy(true);
     try {
@@ -101,6 +108,7 @@ export function DatabaseSection({ database, onChange }: { database: DatabaseConn
   }
 
   function choose(kind: DatabaseKind) {
+    if (locked) return;
     setError(null);
     onChange({
       ...emptyDatabase(),
@@ -129,6 +137,7 @@ export function DatabaseSection({ database, onChange }: { database: DatabaseConn
   }
 
   async function onFile(file: File) {
+    if (locked) return;
     setError(null);
     setBusy(true);
     try {
@@ -152,6 +161,7 @@ export function DatabaseSection({ database, onChange }: { database: DatabaseConn
   }
 
   async function readSheet() {
+    if (locked) return;
     setError(null);
     setBusy(true);
     try {
