@@ -339,3 +339,47 @@ describe("AA Bot settings on the live line", async () => {
     assert.doesNotMatch(agentSystemPrompt(knownCaller("Dov"), true), /does not answer these live/);
   });
 });
+
+
+describe("church calendar on the line", () => {
+  test("church_schedule reads the main calendar when the board returns events", async () => {
+    const church = new ChurchInfo(
+      { ANNOUNCE_TOKEN: "tok", WEB_WORKER_URL: "https://two-hats-web.internal" },
+      async (url, init) => {
+        assert.match(String(url), /\/api\/internal\/calendar\?church_id=/);
+        assert.ok(String(url).includes(CHURCH));
+        assert.equal(init?.headers?.authorization, "Bearer tok");
+        return jsonResponse({
+          spoken: "On the church calendar for the week of 2026-11-23: Wednesday 7 PM, Midweek gathering.",
+          event_count: 1,
+          ok: true,
+          week_start: "2026-11-23",
+        });
+      },
+      () => NOW,
+    );
+    church.announcement = async () => ({ spoken: "Pray for the Smiths this week.", source: "dashboard", body: "Pray for the Smiths this week.", updatedAt: null, updatedBy: null });
+    const spoken = await church.schedule(CHURCH);
+    assert.match(spoken, /church calendar/);
+    assert.match(spoken, /Midweek gathering/);
+    assert.match(spoken, /pastors' announcement/);
+    assert.match(spoken, /Pray for the Smiths/);
+  });
+
+  test("church_schedule falls back to the pastors' announcement when no calendar is connected", async () => {
+    const church = new ChurchInfo({ ANNOUNCE_TOKEN: "tok", WEB_WORKER_URL: "https://two-hats-web.internal" }, async () => jsonResponse({ spoken: "No church calendar is connected.", event_count: 0, ok: true }), () => NOW);
+    church.announcement = async () => ({ spoken: "Men's night on Wednesday.", source: "dashboard", body: "Men's night on Wednesday.", updatedAt: null, updatedBy: null });
+    const spoken = await church.schedule(CHURCH);
+    assert.match(spoken, /pastors' announcement/);
+    assert.match(spoken, /Men's night/);
+    assert.doesNotMatch(spoken, /No church calendar is connected/);
+  });
+
+  test("church_schedule ignores a missing web binding and still reads the announcement", async () => {
+    const church = new ChurchInfo({}, async () => { throw new Error("should not fetch"); }, () => NOW);
+    church.announcement = async () => ({ spoken: "Sunday worship is at 10 AM.", source: "provbot", body: "Sunday worship is at 10 AM.", updatedAt: null, updatedBy: null });
+    const spoken = await church.schedule(CHURCH);
+    assert.match(spoken, /Coming up, from the church schedule/);
+    assert.match(spoken, /Sunday worship is at 10 AM/);
+  });
+});

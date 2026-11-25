@@ -330,7 +330,11 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
   const [error, setError] = useState<string | null>(null);
   const [importers, setImporters] = useState<ConnectorView[]>([]);
   useEffect(() => {
-    connectorApi.list().then((r) => setImporters(r.connectors.filter((c) => c.status === "connected" && c.provider !== "elevenlabs")), () => setImporters([]));
+    connectorApi.list().then((r) => {
+        const calendars = r.connectors.filter((c) => c.status === "connected" && c.provider !== "elevenlabs");
+        const main = calendars.find((c) => c.provider === "ical" && c.main !== false);
+        setImporters(main ? [main] : calendars);
+      }, () => setImporters([]));
   }, []);
   const load = async (from?: string, pick: "first" | "last" = "first") => {
     setError(null);

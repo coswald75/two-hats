@@ -29,7 +29,7 @@ export const AGENT_TOOL_SCHEMAS: ToolSchema[] = [
   },
   {
     name: "church_schedule",
-    description: "What is coming up at church: the pastors' announcement, upcoming events with dates, and the Sunday service time.",
+    description: "What is coming up at church: the church calendar for this week, the pastors' announcement, and the Sunday service time. Use this when he asks what is on the calendar or what is coming up.",
     input_schema: { type: "object", properties: {} },
   },
   {

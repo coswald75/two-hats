@@ -37,7 +37,7 @@ export function WeekStats({ board }: { board: BoardData }) {
   );
 }
 
-const TAG: Record<string, [string, string]> = { "google-calendar": ["Google", "g"], "planning-center": ["Planning Center", "p"] };
+const TAG: Record<string, [string, string]> = { ical: ["Calendar", "b"], "google-calendar": ["Google", "g"], "planning-center": ["Planning Center", "p"] };
 const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
 
 /** The week's events from the church's connected calendars. Loads after the board, so items come first. */
@@ -62,7 +62,7 @@ export function CalendarWeek({ weekOf, go }: { weekOf: string; go: (path: string
       {!cal && !failed && <p class="cal-quiet">Checking the calendars…</p>}
       {failed && <p class="cal-quiet">Couldn't load the calendars just now.</p>}
       {cal && cal.sources.length === 0 && (
-        <p class="cal-quiet">Connect Google Calendar or Planning Center to see the week's events here. <a href="/connectors" onClick={toConnectors}>Connect a calendar</a></p>
+        <p class="cal-quiet">Connect a calendar link, Google Calendar, or Planning Center to see the week's events here. <a href="/connectors" onClick={toConnectors}>Connect a calendar</a></p>
       )}
       {cal?.sources.filter((s) => s.status === "reconnect").map((s) => (
         <p class="cal-quiet" key={s.provider}>{s.name} needs reconnecting. <a href="/connectors" onClick={toConnectors}>Reconnect</a></p>

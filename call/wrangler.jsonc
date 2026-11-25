@@ -9,6 +9,7 @@
   "migrations": [{ "tag": "v1-call-session", "new_sqlite_classes": ["CallSession"] }],
   // workers.dev only. A custom domain would be a DNS change, which needs Chris's OK.
   "workers_dev": true,
+  "services": [{ "binding": "WEB_WORKER", "service": "two-hats-web" }],
   // Texted replies are on (A2P campaign verified Nov 23 2026). Set this to "false" and deploy to stop them.
   // Voice: ElevenLabs "Brian" on v4 Turbo. Rollback: AGENT_TTS_PROVIDER "Amazon", AGENT_VOICE "Joanna-Neural",
   // AGENT_GREETING_MODE "gather", then npx wrangler deploy.

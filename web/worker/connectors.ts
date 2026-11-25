@@ -34,14 +34,14 @@ export class ConnectorError extends Error {
   }
 }
 
-export const CALENDAR_PROVIDERS = ["google-calendar", "planning-center"] as const;
+export const CALENDAR_PROVIDERS = ["ical", "google-calendar", "planning-center"] as const;
 export type CalendarProvider = (typeof CALENDAR_PROVIDERS)[number];
-export const PROVIDERS = ["google-calendar", "planning-center", "elevenlabs"] as const;
+export const PROVIDERS = ["ical", "google-calendar", "planning-center", "elevenlabs"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const isProvider = (p: string): p is Provider => (PROVIDERS as readonly string[]).includes(p);
 export const isCalendarProvider = (p: string): p is CalendarProvider => (CALENDAR_PROVIDERS as readonly string[]).includes(p);
 
-export const NAME: Record<Provider, string> = { "google-calendar": "Google Calendar", "planning-center": "Planning Center", elevenlabs: "ElevenLabs" };
+export const NAME: Record<Provider, string> = { ical: "Calendar link (iCal)", "google-calendar": "Google Calendar", "planning-center": "Planning Center", elevenlabs: "ElevenLabs" };
 export const BRIAN_VOICE_ID = "nPczCjzI2devNBz1zQrb";
 export const BRIAN_VOICE_NAME = "Brian";
 export const callbackPath = (p: Provider) => `/connectors/callback/${p}`;
@@ -72,7 +72,7 @@ export function missingFor(env: ConnectorEnv, p: Provider): string[] {
     if (!env.PCO_CLIENT_ID?.trim()) missing.push("PCO_CLIENT_ID");
     if (!env.PCO_CLIENT_SECRET?.trim()) missing.push("PCO_CLIENT_SECRET");
   }
-  // ElevenLabs: the leader pastes a key. Nothing else is registered in advance.
+  // ElevenLabs and a calendar link: the leader pastes a secret. Nothing else is registered in advance.
   return missing;
 }
 
@@ -93,7 +93,19 @@ async function aesKey(env: ConnectorEnv) {
 }
 interface Tokens { access_token: string; refresh_token: string; expires_at: number }
 export interface ElevenLabsSealed { api_key: string }
-export interface ConnectorSettings { key_last4?: string; voice_id?: string; voice_name?: string }
+export interface IcalSealed { feed_url: string }
+export interface ConnectorSettings {
+  key_last4?: string;
+  voice_id?: string;
+  voice_name?: string;
+  feed_host?: string;
+  feed_tail?: string;
+  main?: boolean;
+  last_refresh?: string;
+  event_count?: number;
+  last_error?: string | null;
+  last_good_at?: string;
+}
 export async function seal(env: ConnectorEnv, tokens: object, aad: string): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(aad) }, await aesKey(env), new TextEncoder().encode(JSON.stringify(tokens)));
@@ -136,6 +148,16 @@ export async function connectorList(env: ConnectorEnv, props: Props) {
         ...(p === "elevenlabs" && row
           ? { key_last4: settings.key_last4 ?? null, voice_id: settings.voice_id ?? null, voice_name: settings.voice_name ?? null }
           : {}),
+        ...(p === "ical" && row
+          ? {
+              feed_host: settings.feed_host ?? row.account_label,
+              feed_tail: settings.feed_tail ?? null,
+              main: settings.main !== false,
+              last_refresh: settings.last_refresh ?? null,
+              event_count: settings.event_count ?? null,
+              last_error: settings.last_error ?? null,
+            }
+          : {}),
       };
     }),
   };
@@ -153,6 +175,7 @@ async function challengeOf(verifier: string) {
 
 export async function startConnect(env: ConnectorEnv, props: Props, p: Provider, origin: string) {
   if (p === "elevenlabs") throw new ConnectorError(400, "Paste an API key to connect ElevenLabs.");
+  if (p === "ical") throw new ConnectorError(400, "Paste a calendar subscribe link to connect a calendar feed.");
   const missing = missingFor(env, p);
   if (missing.length) throw new ConnectorError(501, `${NAME[p]} isn't set up on this board yet.`);
   const state = hex(crypto.getRandomValues(new Uint8Array(24)));
@@ -315,14 +338,15 @@ async function accessToken(env: ConnectorEnv, churchId: string, p: Provider): Pr
   return tokens.access_token;
 }
 
-const TZ = "America/Chicago";
+export const DISPLAY_TZ = "America/Chicago";
+const TZ = DISPLAY_TZ;
 /** Midnight in Chicago on a given day, as a UTC instant. */
 export function chicagoMidnight(day: string): Date {
   const guess = new Date(`${day}T06:00:00Z`);
   const local = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(guess);
   return new Date(guess.getTime() - Number(local) * 3_600_000);
 }
-const addDays = (day: string, n: number) => {
+export const addDays = (day: string, n: number) => {
   const d = new Date(`${day}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
@@ -336,6 +360,11 @@ const when = (iso: string, allDay: boolean) =>
 export interface CalEvent { start: string; all_day: boolean; title: string }
 
 async function readEvents(env: ConnectorEnv, churchId: string, p: Provider, weekStart: string): Promise<CalEvent[]> {
+  if (p === "ical") {
+    const { readIcalEvents } = await import("./ical");
+    const read = await readIcalEvents(env, churchId, weekStart);
+    return read.events;
+  }
   const token = await accessToken(env, churchId, p);
   const from = chicagoMidnight(weekStart).toISOString();
   const to = chicagoMidnight(addDays(weekStart, 7)).toISOString();
@@ -393,7 +422,7 @@ const CACHE_SECONDS = 15 * 60;
 const genKey = (churchId: string) => `th:cal-gen:${churchId}`;
 const calKey = (churchId: string, gen: string, weekStart: string) => `th:cal:${churchId}:${gen}:${weekStart}`;
 /** Connecting or disconnecting starts a new generation, so the cached week is dropped at once. */
-async function bumpCalendar(env: ConnectorEnv, churchId: string) {
+export async function bumpCalendar(env: ConnectorEnv, churchId: string) {
   await env.OAUTH_KV.put(genKey(churchId), crypto.randomUUID());
 }
 
@@ -460,18 +489,26 @@ export async function thisWeekCalendar(env: ConnectorEnv, props: Props, weekStar
   if (cached) return { ...cached, today };
 
   const rows = supabaseConfigured(env)
-    ? (((await serviceClient(env).from("connectors").select("provider").eq("church_id", churchId)).data ?? []) as { provider: Provider }[])
+    ? (((await serviceClient(env).from("connectors").select("provider,settings").eq("church_id", churchId)).data ?? []) as { provider: Provider; settings?: ConnectorSettings | null }[])
     : [];
-  const connected = CALENDAR_PROVIDERS.filter((p) => !missingFor(env, p).length && rows.some((r) => r.provider === p));
+  const icalRow = rows.find((r) => r.provider === "ical");
+  const main = !!icalRow && (icalRow.settings?.main !== false);
+  const allConnected = CALENDAR_PROVIDERS.filter((p) => !missingFor(env, p).length && rows.some((r) => r.provider === p));
+  const connected = main ? allConnected.filter((p) => p === "ical") : allConnected;
   if (!connected.length && opts.sampleChurchIds.includes(churchId)) {
-    return { week_start: weekStart, today, days: arrangeWeek(weekStart, sampleWeek(weekStart)), sources: CALENDAR_PROVIDERS.map((p) => ({ provider: p, name: NAME[p], status: "ok" as const })), updated_at: now.toISOString(), sample: true };
+    return { week_start: weekStart, today, days: arrangeWeek(weekStart, sampleWeek(weekStart)), sources: CALENDAR_PROVIDERS.filter((p) => p !== "ical").map((p) => ({ provider: p, name: NAME[p], status: "ok" as const })), updated_at: now.toISOString(), sample: true };
   }
   const read = await Promise.all(
     connected.map(async (p) => {
       try {
+        if (p === "ical") {
+          const { readIcalEvents } = await import("./ical");
+          const result = await readIcalEvents(env, churchId, weekStart);
+          return { provider: p, events: result.events, ok: result.ok };
+        }
         return { provider: p, events: await readEvents(env, churchId, p, weekStart), ok: true };
       } catch (error) {
-        // The provider and a short reason only: never a token or an event.
+        // The provider and a short reason only: never a token, a URL, or an event.
         console.error("this-week calendar read failed", JSON.stringify({ provider: p, status: error instanceof ConnectorError ? error.status : null }));
         return { provider: p, events: [] as CalEvent[], ok: false };
       }

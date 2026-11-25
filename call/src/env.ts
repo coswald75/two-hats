@@ -43,4 +43,8 @@ export interface Env {
   AGENT_GREETING_MODE?: string;
   /** One Durable Object per call. Bound in wrangler.jsonc. */
   CALL_SESSION?: DurableObjectNamespace;
+  /** Service binding to two-hats-web, so the line can read the church's main calendar. */
+  WEB_WORKER?: { fetch: (input: string, init?: RequestInit) => Promise<Response> };
+  /** Origin of the web worker, used when the service binding is not present (tests). */
+  WEB_WORKER_URL?: string;
 }

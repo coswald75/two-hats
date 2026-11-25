@@ -42,7 +42,18 @@
 .cx-play { flex: none; width: 32px; height: 32px; border: 0; border-radius: 999px; background: var(--th-teal); color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .cx-player p { margin: 0; font-size: 13px; line-height: 18px; color: var(--th-text-2); }
 .cx-player .t { color: var(--th-text); font-weight: 600; }
+.cx-card.ical { grid-column: 1 / -1; }
+.cx-ical { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 28px; margin: 6px 0 4px; padding: 14px 0 6px; border-top: 1px solid var(--th-rule); }
+.cx-stat { margin: 0; font-size: 15px; line-height: 22px; color: var(--th-text); font-weight: 600; }
+.cx-stat span { font-weight: 500; color: var(--th-text-3); }
+.cx-check { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 0; }
+.cx-check input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--th-teal); }
+.cx-check > div p { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--th-text-3); font-weight: 400; }
+.cx-check label { margin: 0; font-size: 14px; line-height: 20px; color: var(--th-text); font-weight: 600; }
+.cx-how { margin: 10px 0 0; font-size: 13px; line-height: 20px; color: var(--th-text-2); }
+.cx-how ol { margin: 4px 0 0; padding-left: 18px; }
+.cx-note { margin: 8px 0 0; font-size: 13px; line-height: 18px; color: var(--th-text-3); }
 @media (max-width: 760px) {
-  .cx-el { grid-template-columns: 1fr; gap: 16px; }
+  .cx-el, .cx-ical { grid-template-columns: 1fr; gap: 16px; }
   .cx-field select, .cx-key-form input { max-width: none; }
 }

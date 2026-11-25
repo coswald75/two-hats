@@ -1,6 +1,5 @@
-// Connectors: where a leader connects the church's Google Calendar, Planning Center, and ElevenLabs.
-// Calendar sign-in happens on Google's or Planning Center's own page; tokens stay on the server.
-// For ElevenLabs the leader pastes an API key; it is sealed on the server and never shown again.
+// Connectors: calendars (a pasted iCal link, Google, Planning Center) and ElevenLabs.
+// Pasted secrets and OAuth tokens stay on the server and are never shown again.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiError, connectorApi, type ConnectorView, type ElevenLabsCredits } from "./api";
 import "./connectors.css";
@@ -17,7 +16,7 @@ const SOON = [
   { name: "YouTube or Vimeo", about: "Bring in sermon videos the church already posts." },
   { name: "Sermon podcast feed (RSS)", about: "Pull the church's published sermons into the library." },
   { name: "Google Drive or Dropbox", about: "Reading lists, notes and documents for the men." },
-  { name: "Basecamp or Slack", about: "Where the leaders already talk to each other." },
+  { name: "Basecamp messages or Slack", about: "Where the leaders already talk to each other. The calendar feed does not need a full Basecamp login." },
 ];
 
 const BANNER: Record<string, string> = {
@@ -35,7 +34,7 @@ function creditLine(c: ElevenLabsCredits) {
   return `${comma(c.left)} of ${comma(c.limit)} characters left${plan}`;
 }
 
-function Card({ c, onChange }: { c: ConnectorView; onChange: () => void }) {
+function Card({ c, onChange, hiddenOnWeek }: { c: ConnectorView; onChange: () => void; hiddenOnWeek?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +68,9 @@ function Card({ c, onChange }: { c: ConnectorView; onChange: () => void }) {
         <h2 id={`cx-${c.provider}`}>{c.name}</h2>
         <span class={`cx-chip ${c.status}`}>{chip}</span>
       </div>
-      <p class="cx-about">{ABOUT[c.provider as "google-calendar" | "planning-center"]}</p>
+      <p class="cx-about">{hiddenOnWeek
+        ? "Optional. Hidden on This Week while Calendar link is the main calendar."
+        : ABOUT[c.provider as "google-calendar" | "planning-center"]}</p>
       {c.status === "connected" && c.connected_at && <p class="cx-meta">Connected {day(c.connected_at)}.</p>}
       {c.status === "needs_setup" && (
         <div class="cx-setup">
@@ -261,13 +262,156 @@ function ElevenCard({ c, onChange }: { c: ConnectorView; onChange: () => void })
   );
 }
 
+
+function clock(iso: string) {
+  const when = new Date(iso);
+  const time = when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" }) + " CT";
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(when);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return { time, today: day === today };
+}
+
+function IcalCard({ c, onChange }: { c: ConnectorView; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    const value = url.trim();
+    if (!value) return setError("Paste a calendar subscribe link first.");
+    setBusy(true);
+    setError(null);
+    try {
+      await connectorApi.connectIcal(value);
+      setUrl("");
+      onChange();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't save that link. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const refresh = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await connectorApi.refreshIcal();
+      onChange();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't refresh. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggleMain = async (main: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await connectorApi.setIcalMain(main);
+      onChange();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't update that setting. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const disconnect = async () => {
+    setBusy(true);
+    try {
+      await connectorApi.disconnect("ical");
+      setConfirming(false);
+      onChange();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't disconnect. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const chip = c.status === "connected"
+    ? (c.feed_host ? `Connected · ${c.feed_host}` : "Connected")
+    : c.status === "needs_setup" ? "Needs setup" : "Not connected";
+  return (
+    <section class={`cx-card ical ${c.status}`} aria-labelledby="cx-ical">
+      <div class="cx-top">
+        <h2 id="cx-ical">Calendar link (iCal)</h2>
+        <span class={`cx-chip ${c.status}`}>{chip}</span>
+      </div>
+      <p class="cx-about">Reads one calendar feed. For Basecamp, open the project's Schedule, use the menu to add it to your own calendar, and copy the subscribe link. Two Hats fetches the feed itself, so you do not need to route it through Google.</p>
+      {c.status === "connected" && c.connected_at && <p class="cx-meta">Connected {day(c.connected_at)}.</p>}
+      {c.status === "connected" && c.feed_tail && (
+        <p class="cx-key">Feed <code>{c.feed_host}</code> · ending in <code>{`••••${c.feed_tail}`}</code>. Two Hats will not display the full link.</p>
+      )}
+      {c.status === "needs_setup" && (
+        <div class="cx-setup">
+          <p>An admin has to set up this board's database and encryption key first. Then you can paste a calendar subscribe link here.</p>
+          <p>Still missing on the site: {c.missing.map((m) => <code key={m}>{m}</code>).reduce<preact.ComponentChildren[]>((all, el, i) => (i ? [...all, ", ", el] : [el]), [])}</p>
+        </div>
+      )}
+      {c.status === "connected" && (
+        <div class="cx-ical">
+          <div class="cx-field">
+            <h3>Last refresh</h3>
+            <p class="cx-stat">{c.last_refresh ? clock(c.last_refresh).time : "Not yet"} {c.last_refresh && clock(c.last_refresh).today ? <span>today</span> : null}</p>
+            <p class="cx-note">{c.event_count == null ? "No count yet." : `${c.event_count} event${c.event_count === 1 ? "" : "s"} this week.`} Cached for 15 minutes. Refresh pulls a new copy now.{c.last_error ? ` ${c.last_error}` : ""}</p>
+          </div>
+          <div class="cx-field">
+            <h3>Use as main calendar</h3>
+            <div class="cx-check">
+              <input id="cx-main" type="checkbox" checked={c.main !== false} disabled={busy} onChange={(e) => toggleMain((e.currentTarget as HTMLInputElement).checked)} />
+              <div>
+                <label for="cx-main">Show these events first</label>
+                <p>This Week and Podcast Planning use this feed as the source of truth. Google Calendar and Planning Center stay connected but are hidden on This Week while this is on. If you show more than one source, matching events are still combined.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {c.status === "not_connected" && (
+        <form class="cx-key-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <label for="cx-feed-url">Paste the calendar subscribe link</label>
+          <input id="cx-feed-url" type="url" autocomplete="off" spellcheck={false} value={url} placeholder="https://3.basecamp.com/…/feed/….ics" onInput={(e) => setUrl((e.currentTarget as HTMLInputElement).value)} />
+          <p class="cx-helper">Copy the link from Basecamp, not a Google "Add by URL" calendar. Anyone with the link can read the events, so paste it here, not in chat.</p>
+        </form>
+      )}
+      <div class="cx-actions">
+        {c.status === "not_connected" && <button class="primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save link"}</button>}
+        {c.status === "connected" && !confirming && (
+          <>
+            <button class="primary" disabled={busy} onClick={refresh}>{busy ? "Refreshing…" : "Refresh"}</button>
+            <button class="quiet" disabled={busy} onClick={() => setConfirming(true)}>Disconnect</button>
+          </>
+        )}
+        {confirming && (
+          <div class="cx-confirm" role="group" aria-label="Disconnect calendar link?">
+            <p>Disconnect this calendar link? Two Hats forgets the feed. Google Calendar and Planning Center are unchanged.</p>
+            <button class="primary" disabled={busy} onClick={disconnect}>Disconnect</button>
+            <button class="text-link" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
+          </div>
+        )}
+      </div>
+      {c.status === "not_connected" && (
+        <div class="cx-how">
+          <strong>How to copy the Basecamp link.</strong>
+          <ol>
+            <li>Open the church project's Schedule in Basecamp.</li>
+            <li>Choose the option to add this Schedule to HEY, Google Calendar, Outlook, or iCal (on Basecamp 4 it sits above the calendar; on newer Basecamp it's under the ••• menu).</li>
+            <li>Copy the link address, not a Google "Add by URL" calendar. Choose events only, unless you also want to-do due dates.</li>
+            <li>Paste it here, not in chat. Anyone with the link can read the calendar.</li>
+          </ol>
+        </div>
+      )}
+      {error && <p class="error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
 export function Connectors() {
   const [list, setList] = useState<ConnectorView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const params = new URLSearchParams(window.location.search);
   const [banner] = useState(() => {
     const done = params.get("connected");
-    if (done) return { ok: true, text: `${done === "google-calendar" ? "Google Calendar" : done === "elevenlabs" ? "ElevenLabs" : "Planning Center"} is connected.` };
+    if (done) return { ok: true, text: `${done === "google-calendar" ? "Google Calendar" : done === "elevenlabs" ? "ElevenLabs" : done === "ical" ? "Calendar link" : "Planning Center"} is connected.` };
     const failed = params.get("error");
     return failed ? { ok: false, text: BANNER[failed] ?? BANNER.token! } : null;
   });
@@ -288,16 +432,18 @@ export function Connectors() {
         <p class="eyebrow">Library</p>
         <h1>Connectors</h1>
         <hr class="rule" />
-        <p class="intro">Connect the church's calendar so Podcast Planning can fill in each week's dates, and connect ElevenLabs so Ship it can voice your greeting and farewell. You sign in on Google's or Planning Center's own page. For ElevenLabs you paste an API key; Two Hats stores it sealed and never shows the full key again.</p>
+        <p class="intro">Connect the church's calendar so This Week and Podcast Planning can show the week's events. Paste a calendar subscribe link from Basecamp's Schedule, or keep using Google Calendar and Planning Center. Anyone with an iCal link can read the events, so Two Hats stores it sealed and never shows the full link again. You can also connect ElevenLabs so Ship it can voice your greeting and farewell.</p>
       </header>
       {banner && <p class={banner.ok ? "cx-banner ok" : "error"} role="status">{banner.text}</p>}
       {error && <p class="error" role="alert">{error}</p>}
       {!list && !error && <div class="loading" aria-busy="true"><div class="skeleton line" /></div>}
       {list && (
         <div class="cx-grid">
-          {list.map((c) => c.provider === "elevenlabs"
-            ? <ElevenCard c={c} key={c.provider} onChange={load} />
-            : <Card c={c} key={c.provider} onChange={load} />)}
+          {list.map((c) => c.provider === "ical"
+            ? <IcalCard c={c} key={c.provider} onChange={load} />
+            : c.provider === "elevenlabs"
+              ? <ElevenCard c={c} key={c.provider} onChange={load} />
+              : <Card c={c} key={c.provider} onChange={load} hiddenOnWeek={list.some((x) => x.provider === "ical" && x.status === "connected" && x.main !== false)} />)}
         </div>
       )}
       <h2 class="cx-h2">Coming soon</h2>
