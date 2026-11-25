@@ -21,6 +21,11 @@ export interface ConnectorEnv {
   GOOGLE_TOKEN_URL?: string;
   GOOGLE_API_URL?: string;
   PCO_API_URL?: string;
+  /** Tests point this at a stand-in. Live voicing uses api.elevenlabs.io. */
+  ELEVENLABS_API_URL?: string;
+  /** Fallback only, when a church has no connector. Never used for the demo board against the live API. */
+  ELEVENLABS_API_KEY?: string;
+  DEMO_CHURCH_ID?: string;
 }
 
 export class ConnectorError extends Error {
@@ -29,11 +34,16 @@ export class ConnectorError extends Error {
   }
 }
 
-export const PROVIDERS = ["google-calendar", "planning-center"] as const;
+export const CALENDAR_PROVIDERS = ["google-calendar", "planning-center"] as const;
+export type CalendarProvider = (typeof CALENDAR_PROVIDERS)[number];
+export const PROVIDERS = ["google-calendar", "planning-center", "elevenlabs"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const isProvider = (p: string): p is Provider => (PROVIDERS as readonly string[]).includes(p);
+export const isCalendarProvider = (p: string): p is CalendarProvider => (CALENDAR_PROVIDERS as readonly string[]).includes(p);
 
-const NAME: Record<Provider, string> = { "google-calendar": "Google Calendar", "planning-center": "Planning Center" };
+export const NAME: Record<Provider, string> = { "google-calendar": "Google Calendar", "planning-center": "Planning Center", elevenlabs: "ElevenLabs" };
+export const BRIAN_VOICE_ID = "nPczCjzI2devNBz1zQrb";
+export const BRIAN_VOICE_NAME = "Brian";
 export const callbackPath = (p: Provider) => `/connectors/callback/${p}`;
 
 function urls(env: ConnectorEnv, p: Provider) {
@@ -57,11 +67,12 @@ export function missingFor(env: ConnectorEnv, p: Provider): string[] {
   if (p === "google-calendar") {
     if (!env.GOOGLE_CLIENT_ID?.trim()) missing.push("GOOGLE_CLIENT_ID");
     if (!env.GOOGLE_CLIENT_SECRET?.trim()) missing.push("GOOGLE_CLIENT_SECRET");
-  } else {
+  } else if (p === "planning-center") {
     // Planning Center apps are confidential: without the secret its token step answers invalid_client.
     if (!env.PCO_CLIENT_ID?.trim()) missing.push("PCO_CLIENT_ID");
     if (!env.PCO_CLIENT_SECRET?.trim()) missing.push("PCO_CLIENT_SECRET");
   }
+  // ElevenLabs: the leader pastes a key. Nothing else is registered in advance.
   return missing;
 }
 
@@ -81,36 +92,39 @@ async function aesKey(env: ConnectorEnv) {
   return crypto.subtle.importKey("raw", keyBytes(env)!.slice().buffer as ArrayBuffer, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 interface Tokens { access_token: string; refresh_token: string; expires_at: number }
-export async function seal(env: ConnectorEnv, tokens: Tokens, aad: string): Promise<string> {
+export interface ElevenLabsSealed { api_key: string }
+export interface ConnectorSettings { key_last4?: string; voice_id?: string; voice_name?: string }
+export async function seal(env: ConnectorEnv, tokens: object, aad: string): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(aad) }, await aesKey(env), new TextEncoder().encode(JSON.stringify(tokens)));
   return `v1.${b64(iv)}.${b64(new Uint8Array(data))}`;
 }
-async function open(env: ConnectorEnv, sealed: string, aad: string): Promise<Tokens> {
+export async function open<T = Tokens>(env: ConnectorEnv, sealed: string, aad: string): Promise<T> {
   const [, iv, data] = sealed.split(".");
   const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(iv!), additionalData: new TextEncoder().encode(aad) }, await aesKey(env), unb64(data!));
-  return JSON.parse(new TextDecoder().decode(plain)) as Tokens;
+  return JSON.parse(new TextDecoder().decode(plain)) as T;
 }
-const aadOf = (churchId: string, p: Provider) => `${churchId}:${p}`;
+export const aadOf = (churchId: string, p: Provider) => `${churchId}:${p}`;
 
 // ---------- Status ----------
 
-interface Row { provider: Provider; account_label: string | null; connected_at: string; token_sealed: string }
+export interface Row { provider: Provider; account_label: string | null; connected_at: string; token_sealed: string; settings?: ConnectorSettings | null }
 
-async function rowOf(env: ConnectorEnv, churchId: string, p: Provider): Promise<Row | null> {
-  const { data, error } = await serviceClient(env).from("connectors").select("provider,account_label,connected_at,token_sealed").eq("church_id", churchId).eq("provider", p).maybeSingle();
+export async function rowOf(env: ConnectorEnv, churchId: string, p: Provider): Promise<Row | null> {
+  const { data, error } = await serviceClient(env).from("connectors").select("provider,account_label,connected_at,token_sealed,settings").eq("church_id", churchId).eq("provider", p).maybeSingle();
   if (error) throw new Error(`Connector read failed (${error.code}).`);
   return data as Row | null;
 }
 
 export async function connectorList(env: ConnectorEnv, props: Props) {
   const rows = supabaseConfigured(env)
-    ? (((await serviceClient(env).from("connectors").select("provider,account_label,connected_at").eq("church_id", props.church_id)).data ?? []) as Row[])
+    ? (((await serviceClient(env).from("connectors").select("provider,account_label,connected_at,settings").eq("church_id", props.church_id)).data ?? []) as Row[])
     : [];
   return {
     connectors: PROVIDERS.map((p) => {
       const missing = missingFor(env, p);
       const row = rows.find((r) => r.provider === p);
+      const settings = (row?.settings ?? {}) as ConnectorSettings;
       return {
         provider: p,
         name: NAME[p],
@@ -119,6 +133,9 @@ export async function connectorList(env: ConnectorEnv, props: Props) {
         connected_at: row?.connected_at ?? null,
         // Secret names only, never values, so the page can say what's missing.
         missing,
+        ...(p === "elevenlabs" && row
+          ? { key_last4: settings.key_last4 ?? null, voice_id: settings.voice_id ?? null, voice_name: settings.voice_name ?? null }
+          : {}),
       };
     }),
   };
@@ -135,6 +152,7 @@ async function challengeOf(verifier: string) {
 }
 
 export async function startConnect(env: ConnectorEnv, props: Props, p: Provider, origin: string) {
+  if (p === "elevenlabs") throw new ConnectorError(400, "Paste an API key to connect ElevenLabs.");
   const missing = missingFor(env, p);
   if (missing.length) throw new ConnectorError(501, `${NAME[p]} isn't set up on this board yet.`);
   const state = hex(crypto.getRandomValues(new Uint8Array(24)));
@@ -347,6 +365,8 @@ async function readEvents(env: ConnectorEnv, churchId: string, p: Provider, week
 }
 
 export async function weekEvents(env: ConnectorEnv, props: Props, p: Provider, weekStart: string) {
+  if (!isCalendarProvider(p)) throw new ConnectorError(404, "That connector has no calendar.");
+
   if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) throw new ConnectorError(400, "Pick a week.");
   const events = await readEvents(env, props.church_id, p, weekStart);
   return {
@@ -405,7 +425,7 @@ export function arrangeWeek(weekStart: string, read: { provider: Provider; event
   return days.map((date) => ({
     date,
     label: dayLabel(date),
-    events: all.filter((e) => e.day === date).map(({ time, title, sources }) => ({ time, title, sources: PROVIDERS.filter((p) => sources.includes(p)) })),
+    events: all.filter((e) => e.day === date).map(({ time, title, sources }) => ({ time, title, sources: CALENDAR_PROVIDERS.filter((p) => sources.includes(p)) })),
   }));
 }
 
@@ -442,9 +462,9 @@ export async function thisWeekCalendar(env: ConnectorEnv, props: Props, weekStar
   const rows = supabaseConfigured(env)
     ? (((await serviceClient(env).from("connectors").select("provider").eq("church_id", churchId)).data ?? []) as { provider: Provider }[])
     : [];
-  const connected = PROVIDERS.filter((p) => !missingFor(env, p).length && rows.some((r) => r.provider === p));
+  const connected = CALENDAR_PROVIDERS.filter((p) => !missingFor(env, p).length && rows.some((r) => r.provider === p));
   if (!connected.length && opts.sampleChurchIds.includes(churchId)) {
-    return { week_start: weekStart, today, days: arrangeWeek(weekStart, sampleWeek(weekStart)), sources: PROVIDERS.map((p) => ({ provider: p, name: NAME[p], status: "ok" as const })), updated_at: now.toISOString(), sample: true };
+    return { week_start: weekStart, today, days: arrangeWeek(weekStart, sampleWeek(weekStart)), sources: CALENDAR_PROVIDERS.map((p) => ({ provider: p, name: NAME[p], status: "ok" as const })), updated_at: now.toISOString(), sample: true };
   }
   const read = await Promise.all(
     connected.map(async (p) => {

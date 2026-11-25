@@ -45,6 +45,7 @@ import type { CrmPerson as PcoPerson } from "../src/onboarding/crm";
 import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/onboarding/planning-center";
 import { endManSession, endMemberSession, endSession, readManSession, readMemberSession, readSession, startManSession, startMemberSession, startSession } from "./session";
 import { ConnectorError, connectorList, disconnect, finishConnect, isProvider, startConnect, thisWeekCalendar, weekEvents, type ConnectorEnv } from "./connectors";
+import { decorateElevenLabs, forgetElevenLabs, saveElevenLabsKey, setElevenLabsVoice, testElevenLabsVoice } from "./elevenlabs";
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
 import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
@@ -393,7 +394,7 @@ async function route(request: Request, env: Env) {
   if (pathname.startsWith("/api/team/")) return teamRoute(request, env, url);
 
   const props = await requireLeader(request, env);
-  const connector = pathname.match(/^\/api\/connectors(?:\/([a-z-]+)\/(connect|disconnect|events))?$/);
+  const connector = pathname.match(/^\/api\/connectors(?:\/([a-z-]+)\/(connect|disconnect|events|voice|test))?$/);
   if (connector) return connectorRoute(request, env, url, props, connector[1], connector[2]);
   if (pathname === "/api/this-week/calendar" && request.method === "GET") {
     try {
@@ -469,10 +470,30 @@ async function route(request: Request, env: Env) {
 
 async function connectorRoute(request: Request, env: Env, url: URL, props: Props, provider?: string, action?: string) {
   try {
-    if (!provider && request.method === "GET") return json(await connectorList(env, props));
+    if (!provider && request.method === "GET") return json(await decorateElevenLabs(env, props, await connectorList(env, props)));
     if (!provider || !isProvider(provider)) return json({ error: "Not found." }, 404);
-    if (action === "connect" && request.method === "POST") return json(await startConnect(env, props, provider, url.origin));
-    if (action === "disconnect" && request.method === "POST") return json(await disconnect(env, props, provider));
+    if (action === "connect" && request.method === "POST") {
+      if (provider === "elevenlabs") {
+        const body = await bodyOf(request, z.object({ api_key: z.string().min(1).max(512) }));
+        return json(await saveElevenLabsKey(env, props, body.api_key));
+      }
+      return json(await startConnect(env, props, provider, url.origin));
+    }
+    if (action === "disconnect" && request.method === "POST") {
+      const result = await disconnect(env, props, provider);
+      if (provider === "elevenlabs") await forgetElevenLabs(env, props.church_id);
+      return json(result);
+    }
+    if (action === "voice" && request.method === "POST") {
+      if (provider !== "elevenlabs") return json({ error: "Not found." }, 404);
+      const body = await bodyOf(request, z.object({ voice_id: z.string().min(1).max(80) }));
+      return json(await setElevenLabsVoice(env, props, body.voice_id));
+    }
+    if (action === "test" && request.method === "POST") {
+      if (provider !== "elevenlabs") return json({ error: "Not found." }, 404);
+      const body = await bodyOf(request, z.object({ voice_id: z.string().min(1).max(80).optional() }));
+      return testElevenLabsVoice(env, props, body.voice_id);
+    }
     if (action === "events" && request.method === "GET") return json(await weekEvents(env, props, provider, url.searchParams.get("week_start") ?? ""));
     return json({ error: "Not found." }, 404);
   } catch (error) {
