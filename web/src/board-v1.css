@@ -80,6 +80,7 @@
 .cal .tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap; }
 .cal .tag.g { background: var(--th-tint); color: var(--th-teal-dark); }
 .cal .tag.p { background: var(--th-amber-bg); color: var(--th-amber); }
+.cal .tag.b { background: #efe6d8; color: #6b4a1b; }
 .cal-none { color: var(--th-text-3); font-size: 13px; line-height: 20px; }
 
 @media (max-width: 760px) {

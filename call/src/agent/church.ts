@@ -208,9 +208,39 @@ export class ChurchInfo {
     return plainText(rows.map((row) => `${row.title}: ${row.body}`).join("\n\n")).slice(0, 7_000);
   }
 
-  /** What's coming up, short enough to say in two sentences: the pastors' text, or the ProvBot schedule. */
+  /** The church's main calendar for this week, from the board's sealed calendar link. */
+  async calendarWeek(churchId: string | null): Promise<string | null> {
+    if (!churchId) return null;
+    const token = this.env.ANNOUNCE_TOKEN?.trim();
+    const binding = this.env.WEB_WORKER;
+    const origin = (this.env.WEB_WORKER_URL?.trim() || "https://two-hats-web.internal").replace(/\/+$/, "");
+    if (!token || (!binding && !this.env.WEB_WORKER_URL?.trim())) return null;
+    const go = (url: string, init: RequestInit) => (binding ? binding.fetch(url, init) : this.fetchImpl(url, init));
+    try {
+      const response = await go(`${origin}/api/internal/calendar?church_id=${encodeURIComponent(churchId)}`, {
+        headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!response.ok) return null;
+      const data = (await response.json()) as { spoken?: string; event_count?: number };
+      return data.spoken?.trim() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** What's coming up: the main calendar, the pastors' announcement, or the ProvBot schedule. */
   async schedule(churchId: string | null): Promise<string> {
     const current = await this.announcement(churchId);
+    const calendar = await this.calendarWeek(churchId);
+    if (calendar && calendar !== "No church calendar is connected." && calendar !== "The church calendar couldn't be read just now.") {
+      const extra = current.spoken
+        ? current.source === "dashboard"
+          ? ` Also mention the pastors' announcement, in one sentence: ${current.spoken}`
+          : ""
+        : "";
+      return `Read the church calendar to him, in one or two sentences, at most four items: ${calendar}${extra}`;
+    }
     if (!current.spoken) return "No upcoming events are on file. Say so in one line.";
     const label = current.source === "dashboard" ? "The pastors' announcement" : "Coming up, from the church schedule";
     return `${label}. Say it in one or two sentences, at most three items: ${current.spoken}`;

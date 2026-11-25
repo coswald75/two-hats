@@ -46,6 +46,7 @@ import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/
 import { endManSession, endMemberSession, endSession, readManSession, readMemberSession, readSession, startManSession, startMemberSession, startSession } from "./session";
 import { ConnectorError, connectorList, disconnect, finishConnect, isProvider, startConnect, thisWeekCalendar, weekEvents, type ConnectorEnv } from "./connectors";
 import { decorateElevenLabs, forgetElevenLabs, saveElevenLabsKey, setElevenLabsVoice, testElevenLabsVoice } from "./elevenlabs";
+import { currentWeekStart, decorateIcal, forgetIcal, internalCalendar, refreshIcal, sampleCalendarResponse, saveIcalUrl, setIcalMain } from "./ical";
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
 import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
@@ -393,8 +394,11 @@ async function route(request: Request, env: Env) {
   if (pathname === "/api/sign-out" && isPost) return json({ signed_in: false }, 200, await endSession(env, request));
   if (pathname.startsWith("/api/team/")) return teamRoute(request, env, url);
 
+  if (pathname === "/api/demo/sample-calendar.ics" && request.method === "GET") return sampleCalendarResponse();
+  if (pathname === "/api/internal/calendar" && request.method === "GET") return internalCalendarRoute(request, env, url);
+
   const props = await requireLeader(request, env);
-  const connector = pathname.match(/^\/api\/connectors(?:\/([a-z-]+)\/(connect|disconnect|events|voice|test))?$/);
+  const connector = pathname.match(/^\/api\/connectors(?:\/([a-z-]+)\/(connect|disconnect|events|voice|test|refresh|main))?$/);
   if (connector) return connectorRoute(request, env, url, props, connector[1], connector[2]);
   if (pathname === "/api/this-week/calendar" && request.method === "GET") {
     try {
@@ -468,20 +472,46 @@ async function route(request: Request, env: Env) {
   return json({ error: "Not found." }, 404);
 }
 
+function tokenOk(env: Env, header: string | null) {
+  const expected = env.ANNOUNCE_TOKEN?.trim();
+  const got = header?.replace(/^Bearer\s+/i, "").trim();
+  if (!expected || !got || expected.length !== got.length) return false;
+  const a = new TextEncoder().encode(expected);
+  const b = new TextEncoder().encode(got);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!;
+  return diff === 0;
+}
+
+async function internalCalendarRoute(request: Request, env: Env, url: URL) {
+  if (!tokenOk(env, request.headers.get("authorization"))) return json({ error: "Not found." }, 404);
+  const churchId = url.searchParams.get("church_id") ?? "";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(churchId)) {
+    return json({ error: "Pick a church." }, 400);
+  }
+  const weekStart = url.searchParams.get("week_start") || currentWeekStart();
+  return json(await internalCalendar(env, churchId, weekStart));
+}
+
 async function connectorRoute(request: Request, env: Env, url: URL, props: Props, provider?: string, action?: string) {
   try {
-    if (!provider && request.method === "GET") return json(await decorateElevenLabs(env, props, await connectorList(env, props)));
+    if (!provider && request.method === "GET") return json(await decorateIcal(env, props, await decorateElevenLabs(env, props, await connectorList(env, props))));
     if (!provider || !isProvider(provider)) return json({ error: "Not found." }, 404);
     if (action === "connect" && request.method === "POST") {
       if (provider === "elevenlabs") {
         const body = await bodyOf(request, z.object({ api_key: z.string().min(1).max(512) }));
         return json(await saveElevenLabsKey(env, props, body.api_key));
       }
+      if (provider === "ical") {
+        const body = await bodyOf(request, z.object({ feed_url: z.string().min(1).max(2000) }));
+        return json(await saveIcalUrl(env, props, body.feed_url, url.origin));
+      }
       return json(await startConnect(env, props, provider, url.origin));
     }
     if (action === "disconnect" && request.method === "POST") {
       const result = await disconnect(env, props, provider);
       if (provider === "elevenlabs") await forgetElevenLabs(env, props.church_id);
+      if (provider === "ical") await forgetIcal(env, props.church_id);
       return json(result);
     }
     if (action === "voice" && request.method === "POST") {
@@ -495,6 +525,15 @@ async function connectorRoute(request: Request, env: Env, url: URL, props: Props
       return testElevenLabsVoice(env, props, body.voice_id);
     }
     if (action === "events" && request.method === "GET") return json(await weekEvents(env, props, provider, url.searchParams.get("week_start") ?? ""));
+    if (action === "refresh" && request.method === "POST") {
+      if (provider !== "ical") return json({ error: "Not found." }, 404);
+      return json(await refreshIcal(env, props));
+    }
+    if (action === "main" && request.method === "POST") {
+      if (provider !== "ical") return json({ error: "Not found." }, 404);
+      const body = await bodyOf(request, z.object({ main: z.boolean() }));
+      return json(await setIcalMain(env, props, body.main));
+    }
     return json({ error: "Not found." }, 404);
   } catch (error) {
     if (error instanceof ConnectorError) throw new Refusal(error.status, error.message);

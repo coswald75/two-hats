@@ -145,9 +145,9 @@ export const podcastApi = {
   ship: (week_start: string, day: PodcastDayKey) => call<{ shipped: { at: string; seconds: number; title: string } }>("/api/team/podcast/ship", { week_start, day }),
 };
 
-// ---------- Connectors (Google Calendar, Planning Center). Tokens stay on the server. ----------
+// ---------- Connectors. Tokens and pasted secrets stay on the server. ----------
 
-export type ConnectorProvider = "google-calendar" | "planning-center" | "elevenlabs";
+export type ConnectorProvider = "ical" | "google-calendar" | "planning-center" | "elevenlabs";
 export interface ElevenLabsVoice { id: string; name: string }
 export interface ElevenLabsCredits {
   used: number;
@@ -169,6 +169,12 @@ export interface ConnectorView {
   voices?: ElevenLabsVoice[];
   credits?: ElevenLabsCredits | null;
   credits_error?: string | null;
+  feed_host?: string | null;
+  feed_tail?: string | null;
+  main?: boolean;
+  last_refresh?: string | null;
+  event_count?: number | null;
+  last_error?: string | null;
 }
 export interface WeekCalendar {
   week_start: string;
@@ -184,6 +190,9 @@ export const connectorApi = {
   list: () => call<{ connectors: ConnectorView[] }>("/api/connectors"),
   connect: (p: ConnectorProvider) => call<{ url: string }>(`/api/connectors/${p}/connect`, {}),
   connectElevenLabs: (api_key: string) => call<{ connected: boolean; key_last4: string; voice_id: string; voice_name: string }>("/api/connectors/elevenlabs/connect", { api_key }),
+  connectIcal: (feed_url: string) => call<{ connected: boolean; feed_host: string; feed_tail: string; main: boolean; last_refresh?: string; event_count?: number }>("/api/connectors/ical/connect", { feed_url }),
+  setIcalMain: (main: boolean) => call<{ main: boolean }>("/api/connectors/ical/main", { main }),
+  refreshIcal: () => call<{ last_refresh: string; event_count: number; ok: boolean }>("/api/connectors/ical/refresh", {}),
   setElevenLabsVoice: (voice_id: string) => call<{ voice_id: string; voice_name: string }>("/api/connectors/elevenlabs/voice", { voice_id }),
   disconnect: (p: ConnectorProvider) => call<{ disconnected: boolean }>(`/api/connectors/${p}/disconnect`, {}),
   events: (p: ConnectorProvider, week_start: string) => call<{ lines: string[]; note: string | null }>(`/api/connectors/${p}/events?week_start=${encodeURIComponent(week_start)}`),

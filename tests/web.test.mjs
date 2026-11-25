@@ -133,11 +133,12 @@ describe("on mock data", () => {
 
   test("Connectors with nothing set up: Needs setup, under Library in the sidebar", async () => {
     const list = await (await leader.get("/api/connectors")).json();
-    assert.deepEqual(list.connectors.map((c) => [c.provider, c.status]), [["google-calendar", "needs_setup"], ["planning-center", "needs_setup"], ["elevenlabs", "needs_setup"]]);
-    assert.ok(list.connectors[0].missing.includes("GOOGLE_CLIENT_ID"));
-    assert.ok(list.connectors[1].missing.includes("PCO_CLIENT_ID"));
-    assert.ok(list.connectors[1].missing.includes("PCO_CLIENT_SECRET"), "Planning Center needs its secret too");
-    assert.ok(list.connectors[2].missing.includes("CONNECTOR_KEY"));
+    assert.deepEqual(list.connectors.map((c) => [c.provider, c.status]), [["ical", "needs_setup"], ["google-calendar", "needs_setup"], ["planning-center", "needs_setup"], ["elevenlabs", "needs_setup"]]);
+    assert.ok(list.connectors[0].missing.includes("CONNECTOR_KEY"));
+    assert.ok(list.connectors[1].missing.includes("GOOGLE_CLIENT_ID"));
+    assert.ok(list.connectors[2].missing.includes("PCO_CLIENT_ID"));
+    assert.ok(list.connectors[2].missing.includes("PCO_CLIENT_SECRET"), "Planning Center needs its secret too");
+    assert.ok(list.connectors[3].missing.includes("CONNECTOR_KEY"));
     assert.equal((await leader.post("/api/connectors/planning-center/connect", {})).status, 501);
     const [name, value] = leader.cookie().split("=");
     const browser = await chromium.launch();
@@ -148,7 +149,7 @@ describe("on mock data", () => {
       await page.goto("/connectors");
       await page.getByRole("heading", { name: "Connectors", level: 1 }).waitFor();
       await page.getByText("Needs setup", { exact: true }).first().waitFor();
-      assert.equal(await page.getByText("Needs setup", { exact: true }).count(), 3);
+      assert.equal(await page.getByText("Needs setup", { exact: true }).count(), 4);
       await page.getByText(`${base}/connectors/callback/planning-center`).waitFor();
       await page.screenshot({ path: `${OUT}connectors-needs-setup.png`, fullPage: true });
     } finally {
@@ -2107,7 +2108,7 @@ describe("with Supabase secrets", () => {
     test("Google: PKCE, the token sealed in the database, never sent back, refreshed, imported, disconnected", async () => {
       const { who: sam } = await signInAs(SAM_USER);
       const listed = await (await sam.get("/api/connectors")).json();
-      assert.deepEqual(listed.connectors.map((c) => [c.provider, c.status]), [["google-calendar", "not_connected"], ["planning-center", "not_connected"], ["elevenlabs", "not_connected"]]);
+      assert.deepEqual(listed.connectors.map((c) => [c.provider, c.status]), [["ical", "not_connected"], ["google-calendar", "not_connected"], ["planning-center", "not_connected"], ["elevenlabs", "not_connected"]]);
       const auth = await connectFlow(sam, "google-calendar");
       assert.equal(auth.searchParams.get("scope"), "https://www.googleapis.com/auth/calendar.readonly");
       const state = auth.searchParams.get("state");
@@ -2333,7 +2334,7 @@ describe("with Supabase secrets", () => {
         await page.getByText("Google Calendar is connected.").waitFor();
         await page.getByText("Connected as sam@example.com").waitFor();
         await page.getByText("Connected as Sam Leader").waitFor();
-        await page.getByText("Basecamp or Slack").waitFor();
+        await page.getByText("Basecamp messages or Slack").waitFor();
         // The sidebar link sits right under Library.
         const links = await page.locator(".tab-link").allTextContents();
         assert.equal(links[links.findIndex((t) => t.includes("Library")) + 1].trim(), "Connectors");
@@ -2446,6 +2447,121 @@ describe("with Supabase secrets", () => {
 
       assert.equal((await sam.post("/api/connectors/elevenlabs/disconnect", {})).status, 200);
       assert.equal((await rows("select 1 from twohats.connectors where church_id = $1 and provider = 'elevenlabs'", [DEMO_CHURCH])).length, 0);
+    });
+
+    test("Calendar link: paste a feed, it is sealed, recurring events, main hides other calendars, other churches see none, a failing URL keeps the last good copy", async () => {
+      const WEEK = "2026-11-30";
+      const ics = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Two Hats Tests//EN",
+        "BEGIN:VEVENT",
+        "DTSTART;TZID=America/Chicago:20261202T190000",
+        "DTEND;TZID=America/Chicago:20261202T203000",
+        "SUMMARY:Midweek gathering",
+        "END:VEVENT",
+        "BEGIN:VEVENT",
+        "DTSTART;VALUE=DATE:20261203",
+        "DTEND;VALUE=DATE:20261204",
+        "SUMMARY:Church office closed",
+        "END:VEVENT",
+        "BEGIN:VEVENT",
+        "DTSTART;TZID=America/Chicago:20261129T100000",
+        "RRULE:FREQ=WEEKLY;BYDAY=SU",
+        "EXDATE;TZID=America/Chicago:20261213T100000",
+        "SUMMARY:Sunday worship",
+        "END:VEVENT",
+        "END:VCALENDAR",
+      ].join("\r\n");
+      let hits = 0;
+      let down = false;
+      const feed = createServer((req, res) => {
+        hits += 1;
+        if (down) {
+          res.writeHead(500);
+          res.end("nope");
+          return;
+        }
+        res.writeHead(200, { "content-type": "text/calendar" });
+        res.end(ics);
+      });
+      await new Promise((resolve) => feed.listen(8819, resolve));
+      const feedUrl = "http://127.0.0.1:8819/church/feed/TestTokenxK4p.ics";
+      try {
+        const { who: sam } = await signInAs(SAM_USER);
+        const bad = await sam.post("/api/connectors/ical/connect", { feed_url: "not a calendar link" });
+        assert.equal(bad.status, 400);
+        const blocked = await sam.post("/api/connectors/ical/connect", { feed_url: "https://3.basecamp.com/1/buckets/2/schedules/3/feed/SecretTokenHere.ics" });
+        assert.equal(blocked.status, 400);
+        assert.equal((await blocked.json()).error, "The demo board uses a sample calendar, not a live feed.");
+        assert.equal((await rows("select 1 from twohats.connectors where church_id = $1 and provider = 'ical'", [DEMO_CHURCH])).length, 0);
+
+        const saved = await sam.post("/api/connectors/ical/connect", { feed_url: `  ${feedUrl}  ` });
+        const raw = await saved.text();
+        assert.equal(saved.status, 200, raw);
+        const body = JSON.parse(raw);
+        assert.equal(body.connected, true);
+        assert.equal(body.feed_host, "127.0.0.1");
+        assert.equal(body.feed_tail, "xK4p");
+        assert.equal(body.main, true);
+        const listed = await (await sam.get("/api/connectors")).text();
+        assert.equal(listed.includes(feedUrl), false, "the feed URL never goes to the browser");
+        assert.equal(listed.includes("TestTokenxK4p"), false, "the token in the path never goes to the browser");
+        const card = JSON.parse(listed).connectors.find((c) => c.provider === "ical");
+        assert.equal(card.status, "connected");
+        assert.equal(card.feed_host, "127.0.0.1");
+        assert.equal(card.feed_tail, "xK4p");
+        assert.equal(card.main, true);
+        assert.equal(card.account, "127.0.0.1");
+        assert.ok(card.last_refresh);
+        const [row] = await rows("select token_sealed, account_label, settings from twohats.connectors where church_id = $1 and provider = 'ical'", [DEMO_CHURCH]);
+        assert.match(row.token_sealed, /^v1\./);
+        assert.equal(row.token_sealed.includes(feedUrl), false, "no plain feed URL in the database");
+        assert.equal(row.settings.feed_tail, "xK4p");
+        assert.equal(row.settings.main, true);
+
+        const week = await (await sam.get(`/api/this-week/calendar?week_start=${WEEK}`)).json();
+        assert.equal(week.sample, false);
+        assert.deepEqual(week.sources.map((s) => s.provider), ["ical"]);
+        const titles = week.days.flatMap((d) => d.events.map((e) => `${d.date} ${e.time ?? "All day"} ${e.title}`));
+        assert.ok(titles.some((t) => t.includes("2026-12-02") && t.includes("Midweek gathering")));
+        assert.ok(titles.some((t) => t.includes("2026-12-03") && t.includes("All day") && t.includes("Church office closed")));
+        assert.ok(titles.some((t) => t.includes("2026-12-06") && t.includes("Sunday worship")), "weekly RRULE includes this week's Sunday");
+        assert.equal(titles.some((t) => t.includes("2026-11-29")), false, "the previous Sunday is outside the week");
+        assert.ok(week.days.find((d) => d.date === "2026-12-06").events.every((e) => e.sources.includes("ical")));
+
+        const imported = await (await sam.get(`/api/connectors/ical/events?week_start=${WEEK}`)).json();
+        assert.ok(imported.lines.some((line) => /Midweek gathering/.test(line)));
+
+        const mainOff = await sam.post("/api/connectors/ical/main", { main: false });
+        assert.equal(mainOff.status, 200);
+        assert.equal((await mainOff.json()).main, false);
+        const mixed = await (await sam.get(`/api/this-week/calendar?week_start=${WEEK}`)).json();
+        assert.ok(mixed.sources.some((s) => s.provider === "ical"));
+
+        down = true;
+        const refreshed = await sam.post("/api/connectors/ical/refresh", {});
+        assert.equal(refreshed.status, 200);
+        const refreshBody = await refreshed.json();
+        assert.equal(refreshBody.ok, false);
+        const afterFail = await (await sam.get(`/api/this-week/calendar?week_start=${WEEK}`)).json();
+        const still = afterFail.days.flatMap((d) => d.events.map((e) => e.title));
+        assert.ok(still.includes("Midweek gathering"), "the last good copy is kept when the feed fails");
+        assert.ok(afterFail.sources.some((s) => s.provider === "ical" && s.status === "reconnect"));
+        const again = await (await sam.get("/api/connectors")).json();
+        assert.equal(again.connectors.find((c) => c.provider === "ical").last_error, "Couldn't refresh.");
+
+        const other = await signInAs(OTHER_USER);
+        const otherList = await (await other.who.get("/api/connectors")).json();
+        assert.equal(otherList.connectors.find((c) => c.provider === "ical").status, "not_connected");
+        const otherWeek = await (await other.who.get(`/api/this-week/calendar?week_start=${WEEK}`)).json();
+        assert.equal((otherWeek.days ?? []).flatMap((d) => d.events).some((e) => e.title === "Midweek gathering"), false);
+
+        assert.equal((await sam.post("/api/connectors/ical/disconnect", {})).status, 200);
+        assert.equal((await rows("select 1 from twohats.connectors where church_id = $1 and provider = 'ical'", [DEMO_CHURCH])).length, 0);
+      } finally {
+        await new Promise((resolve) => feed.close(resolve));
+      }
     });
   });
 
