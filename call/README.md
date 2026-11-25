@@ -40,7 +40,7 @@ The tools sit behind `PastoralData` in `src/agent/data.ts`. `SupabasePastoralDat
 
 | Tool | Who can use it | What it reads |
 | --- | --- | --- |
-| `search_teaching` | any caller | ProvBot's `bot_search_sermons` (Voyage `voyage-3.5` embedding, then the RPC), plus `book_semantic_search_text` for Watson, Gouge, and Baxter. RPC names can be overridden. |
+| `search_teaching` | any caller | Full-text search of Providence sermon units and of Watson, Gouge, and Baxter book units. If nothing matches, a standard doctrine question is still answered live from the model's knowledge, without naming a source that was not retrieved. A Bible study outline is still emailed. |
 | `lookup_person` | allowlisted caller, and the PIN when one is set | `twohats.people` and `twohats.households` |
 | `meeting_prep` | same | family, birthdays, anniversaries, kids, roles, last contact, next follow-up |
 | `team_prayer_needs` | same | `people.prayer_need`, or the sample week's shareable needs |
@@ -94,7 +94,7 @@ pnpm --filter @two-hats/call exec wrangler secret put VOYAGE_API_KEY
 | `SUPABASE_AGENT_KEY` | no, for live data | Server key for `twohats` reads and the public search RPCs. Not the anon key. |
 | `SERMON_SEARCH_RPC` | no | Default `bot_search_sermons`, the RPC ProvBot's `chat` function calls after it embeds the question. |
 | `BOOK_SEARCH_RPC` | no | Default `book_semantic_search_text`. |
-| `VOYAGE_API_KEY` | no, for sermons | Same embedding call as ProvBot: `voyage-3.5`, 1024 dimensions, `input_type` `query`. Without it, sermon search is skipped and book search still runs. |
+| `VOYAGE_API_KEY` | no | Used for other sermon embedding work. The live voice search uses full-text search and does not wait on Voyage. |
 | `AGENT_CHURCH_ID` | no | Church id written on `call_logs` for a caller who is not on the allowlist. |
 
 `wrangler secret put` reads the value from your terminal. Do not paste it into the repo, a commit, or a chat.

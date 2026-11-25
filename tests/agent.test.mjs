@@ -11,7 +11,7 @@ import { handleAgent, handleRelay, MENU_COPY, relaySignatureOk } from "../call/s
 import { classifyMessage, safeRecordingUrl } from "../call/src/agent/message.ts";
 import { sampleLookup, samplePrayer } from "../call/src/agent/sample.ts";
 import { spokenText, TokenBuffer } from "../call/src/agent/speak.ts";
-import { bookSearchRequest, cachedEmbedding, cacheKeyForQuery, clearEmbeddingCache, DataError, rememberEmbedding, sermonSearchRequest, SupabasePastoralData, trimHits, voyageRequest } from "../call/src/agent/supabase.ts";
+import { bookSearchRequest, bookUnitSearchRequest, cachedEmbedding, cacheKeyForQuery, clearEmbeddingCache, DataError, parseBookUnitRows, parseUnitRows, rememberEmbedding, sermonSearchRequest, SupabasePastoralData, trimHits, unitSearchRequest, voyageRequest } from "../call/src/agent/supabase.ts";
 import { runTool } from "../call/src/agent/tools.ts";
 import { unknownCaller } from "../call/src/agent/types.ts";
 import worker from "../call/src/index.ts";
@@ -545,6 +545,59 @@ describe("teaching requests", () => {
     rememberEmbedding("Total Depravity", [1, 2, 3]);
     assert.deepEqual(cachedEmbedding("total   depravity"), [1, 2, 3]);
     assert.equal(cacheKeyForQuery("  Total   Depravity "), "total depravity");
+  });
+
+  test("live teaching search uses Providence full-text units, not the slow sermon RPC", async () => {
+    const urls = [];
+    const data = new SupabasePastoralData({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, async (url) => {
+      urls.push(String(url));
+      const u = String(url);
+      if (u.includes("/churches?")) return Response.json([{ id: "church-1" }]);
+      if (u.includes("/units?")) {
+        return Response.json([
+          { summary: "Admit total depravity and drink deeply of Christ's free grace.", sermons: { title: "Good Wine & the Grace of God" } },
+        ]);
+      }
+      if (u.includes("/book_units?")) return Response.json([]);
+      return new Response("unexpected", { status: 500 });
+    });
+    const hits = await data.searchTeaching("total depravity");
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].kind, "sermon");
+    assert.equal(hits[0].title, "Good Wine & the Grace of God");
+    assert.match(hits[0].excerpt, /total depravity/);
+    assert.ok(urls.some((u) => u.includes("/rest/v1/units?") && u.includes("content_tsv=wfts.") && u.includes("church_id=eq.church-1")));
+    assert.ok(urls.some((u) => u.includes("/rest/v1/book_units?") && u.includes("content_tsv=wfts.")));
+    assert.ok(!urls.some((u) => u.includes("/rpc/bot_search_sermons") || u.includes("voyageai")));
+    const unit = unitSearchRequest({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, "total depravity", "church-1");
+    assert.match(unit.url, /\/rest\/v1\/units\?/);
+    assert.match(unit.url, /content_tsv=wfts\.total(%20|\+)depravity/);
+    assert.match(unit.url, /sermons\.church_id=eq\.church-1/);
+    const book = bookUnitSearchRequest({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, "election");
+    assert.match(book.url, /\/rest\/v1\/book_units\?/);
+    assert.match(book.url, /book_works\(title,author\)/);
+    const parsed = parseUnitRows([{ summary: "A claim.", sermons: { title: "A Sermon" } }]);
+    assert.equal(parsed[0].title, "A Sermon");
+    const books = parseBookUnitRows([{ summary: "A book claim.", book_works: { title: "The Reformed Pastor", author: "Richard Baxter" } }]);
+    assert.equal(books[0].title, "The Reformed Pastor");
+    assert.equal(books[0].author, "Richard Baxter");
+  });
+
+  test("when the archive is empty, a standard doctrine is still answered live", async () => {
+    const out = await runTool("search_teaching", { query: "total depravity" }, {
+      env: {},
+      caller: unknownCaller(),
+      pinOk: false,
+      data: { searchTeaching: async () => [] },
+    });
+    assert.match(out, /No archive match/);
+    assert.match(out, /standard Christian doctrine/);
+    assert.match(out, /Never say you do not have anything/);
+    assert.doesNotMatch(out, /Nothing in the teaching archive matched\. Say so/);
+    const { agentSystemPrompt } = await import("../call/src/agent/prompt.ts");
+    const prompt = agentSystemPrompt({ ...unknownCaller(), known: true, firstName: "Chris" }, true, "voice");
+    assert.match(prompt, /Never say you do not have anything about a standard doctrine/);
+    assert.match(prompt, /Bible study outline, call email_report/);
   });
 });
 

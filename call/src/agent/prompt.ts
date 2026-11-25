@@ -105,7 +105,7 @@ function voicePrompt(caller: CallerRecord, pinOk: boolean, facts?: CallFacts | n
     "Service times, location, and simple church facts: church_info with the topic he asked about. One sentence. Do not call church_info more than once, and do not ask for the whole church file.",
     "A person's phone number, email, address, or birthday: contact_info. Read a phone number digit by digit. Read an address only if he asked for it.",
     "Birthdays, anniversaries, and follow-ups coming up: upcoming_dates. Name at most three.",
-    "Teaching, doctrine, sermons, or a Bible study question: search_teaching first, then answer live in one or two short sentences. Then offer to email a fuller outline. If he wants that outline, call email_report.",
+    "Teaching, doctrine, or a sermon question: search_teaching first, then answer live in one or two short sentences. If the archive returns a match, name only a work actually retrieved. If it returns no match, still answer a standard doctrine question live from your own knowledge, in a Reformed, confessional way consistent with the church's public beliefs. Never say you do not have anything about a standard doctrine. Then offer to email a fuller outline. If he wants that outline, or if he asked for a Bible study outline, call email_report. Do not walk through a long outline on the call.",
     "",
     ...offLive(caller),
     "Exam practice: if he wants to practice his exam question, call exam_question and follow what it returns. Ask the question, then let him talk without interrupting. Afterward give two or three short sentences of warm, specific feedback, then call save_exam_attempt. This is the one time an answer may run to three sentences.",

@@ -1,5 +1,7 @@
-// PostgREST reads. Sermon search matches ProvBot's chat function: bot_search_sermons
-// with a Voyage voyage-3.5 query embedding. Books use book_semantic_search_text, which embeds itself.
+// PostgREST reads. Live teaching search uses full-text search on sermon units and
+// book units, scoped to Providence. The slower bot_search_sermons RPC (often 6 to 8
+// seconds, sometimes 500) is kept for tests and other callers, but is not used on
+// the voice path. Books also have book_semantic_search_text, which embeds itself.
 import type { Env } from "../env.ts";
 import { aaDefaults, callerLine, normalizeAa, type AaSettings } from "../../../packages/shared/src/bot-settings.ts";
 import { normalizePhone } from "../directory.ts";
@@ -90,7 +92,35 @@ export function bookSearchRequest(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGEN
   };
 }
 
-export const SEARCH_TIMEOUT_MS = 1_500;
+export function ftsQuery(query: string): string {
+  return query.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 120);
+}
+
+export function unitSearchRequest(
+  env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGENT_KEY">,
+  query: string,
+  churchId: string,
+  mode: "wfts" | "fts" = "wfts",
+): { url: string; init: RequestInit } {
+  const q = encodeURIComponent(ftsQuery(query));
+  const search = mode === "wfts" ? `content_tsv=wfts.${q}` : `content_tsv=fts.${q}`;
+  const path = `/rest/v1/units?select=id,summary,key_claim,content,doctrinal_loci,sermons!inner(title,slug,church_id)&${search}&sermons.church_id=eq.${encodeURIComponent(churchId)}&limit=3`;
+  return { url: `${origin(env.SUPABASE_URL)}${path}`, init: { method: "GET", headers: headers(env.SUPABASE_AGENT_KEY ?? "", "public") } };
+}
+
+export function bookUnitSearchRequest(
+  env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGENT_KEY">,
+  query: string,
+  mode: "wfts" | "fts" = "wfts",
+): { url: string; init: RequestInit } {
+  const q = encodeURIComponent(ftsQuery(query));
+  const search = mode === "wfts" ? `content_tsv=wfts.${q}` : `content_tsv=fts.${q}`;
+  const path = `/rest/v1/book_units?select=id,summary,key_claim,content,doctrinal_loci,book_works(title,author)&${search}&limit=3`;
+  return { url: `${origin(env.SUPABASE_URL)}${path}`, init: { method: "GET", headers: headers(env.SUPABASE_AGENT_KEY ?? "", "public") } };
+}
+
+export const SEARCH_TIMEOUT_MS = 2_500;
+export const PROVIDENCE_CHURCH_SLUG = "providence-community-church";
 export const SEARCH_MAX_HITS = 3;
 export const SEARCH_EXCERPT = 160;
 
@@ -177,6 +207,49 @@ export function parseBookRows(data: unknown): TeachingHit[] {
   return hits;
 }
 
+function excerptFromUnit(row: { summary?: unknown; key_claim?: unknown; content?: unknown }): string {
+  for (const value of [row.summary, row.key_claim, row.content]) {
+    if (typeof value === "string" && value.trim()) return clip(value);
+  }
+  return "";
+}
+
+export function parseUnitRows(data: unknown): TeachingHit[] {
+  if (!Array.isArray(data)) return [];
+  const hits: TeachingHit[] = [];
+  for (const row of data) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as { summary?: unknown; key_claim?: unknown; content?: unknown; sermons?: { title?: unknown; slug?: unknown } | { title?: unknown; slug?: unknown }[] };
+    const sermon = Array.isArray(record.sermons) ? record.sermons[0] : record.sermons;
+    const title = typeof sermon?.title === "string" ? sermon.title.trim() : "";
+    const excerpt = excerptFromUnit(record);
+    if (!title || !excerpt) continue;
+    hits.push({ kind: "sermon", title, author: null, date: null, excerpt });
+  }
+  return hits;
+}
+
+export function parseBookUnitRows(data: unknown): TeachingHit[] {
+  if (!Array.isArray(data)) return [];
+  const hits: TeachingHit[] = [];
+  for (const row of data) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as { summary?: unknown; key_claim?: unknown; content?: unknown; book_works?: { title?: unknown; author?: unknown } | { title?: unknown; author?: unknown }[] };
+    const work = Array.isArray(record.book_works) ? record.book_works[0] : record.book_works;
+    const title = typeof work?.title === "string" ? work.title.trim() : "";
+    const excerpt = excerptFromUnit(record);
+    if (!title || !excerpt) continue;
+    hits.push({
+      kind: "book",
+      title,
+      author: typeof work?.author === "string" ? work.author : null,
+      date: null,
+      excerpt,
+    });
+  }
+  return hits;
+}
+
 async function readJson(response: Response): Promise<unknown> {
   try {
     return await response.json();
@@ -189,6 +262,7 @@ export class SupabasePastoralData implements PastoralData {
   env: Env;
   fetchImpl: typeof fetch;
   churchId: string | null;
+  private providencePublicId: string | null | undefined;
 
   constructor(env: Env, fetchImpl: typeof fetch, churchId: string | null = null) {
     this.env = env;
@@ -325,14 +399,45 @@ export class SupabasePastoralData implements PastoralData {
   async searchTeaching(query: string): Promise<TeachingHit[]> {
     const text = query.trim().slice(0, 500);
     if (!text) return [];
-    // Sermons and books start together. If sermons arrive first, books only get a short extra wait
-    // so one slow source cannot hold the call at the old 8-second timeout.
-    const sermonsWork = this.sermons(text);
-    const booksWork = this.books(text);
-    const sermons = await settleHits(sermonsWork, SEARCH_TIMEOUT_MS);
-    const bookWait = sermons.length ? 400 : SEARCH_TIMEOUT_MS;
-    const books = await settleHits(booksWork, bookWait);
-    return trimHits([...sermons, ...books]);
+    // Full-text search on Providence sermon units and the Watson, Gouge, and Baxter
+    // books. The embedding RPC is too slow for the live line (often 6 to 8 seconds).
+    const churchId = await this.providencePublicChurchId();
+    const [sermons, books] = await Promise.all([
+      churchId ? settleHits(this.ftsUnits(text, churchId, "wfts"), SEARCH_TIMEOUT_MS) : Promise.resolve([] as TeachingHit[]),
+      settleHits(this.ftsBooks(text, "wfts"), SEARCH_TIMEOUT_MS),
+    ]);
+    const hits = trimHits([...sermons, ...books]);
+    if (hits.length) return hits;
+    const [sermonsLoose, booksLoose] = await Promise.all([
+      churchId ? settleHits(this.ftsUnits(text, churchId, "fts"), 800) : Promise.resolve([] as TeachingHit[]),
+      settleHits(this.ftsBooks(text, "fts"), 800),
+    ]);
+    return trimHits([...sermonsLoose, ...booksLoose]);
+  }
+
+  private async providencePublicChurchId(): Promise<string | null> {
+    if (this.providencePublicId !== undefined) return this.providencePublicId;
+    try {
+      const rows = (await this.request(
+        "public",
+        `/rest/v1/churches?slug=eq.${encodeURIComponent(PROVIDENCE_CHURCH_SLUG)}&select=id&limit=1`,
+        { signal: AbortSignal.timeout(1_200) },
+      )) as { id?: string }[] | null;
+      this.providencePublicId = rows?.[0]?.id?.trim() || null;
+    } catch {
+      this.providencePublicId = null;
+    }
+    return this.providencePublicId;
+  }
+
+  private async ftsUnits(query: string, churchId: string, mode: "wfts" | "fts"): Promise<TeachingHit[]> {
+    const request = unitSearchRequest(this.env, query, churchId, mode);
+    return parseUnitRows(await this.fetchRpc(request));
+  }
+
+  private async ftsBooks(query: string, mode: "wfts" | "fts"): Promise<TeachingHit[]> {
+    const request = bookUnitSearchRequest(this.env, query, mode);
+    return parseBookUnitRows(await this.fetchRpc(request));
   }
 
   async recordCall(record: CallRecordInput): Promise<void> {
