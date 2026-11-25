@@ -11,7 +11,7 @@ import { handleAgent, handleRelay, MENU_COPY, relaySignatureOk } from "../call/s
 import { classifyMessage, safeRecordingUrl } from "../call/src/agent/message.ts";
 import { sampleLookup, samplePrayer } from "../call/src/agent/sample.ts";
 import { spokenText, TokenBuffer } from "../call/src/agent/speak.ts";
-import { bookSearchRequest, bookUnitSearchRequest, cachedEmbedding, cacheKeyForQuery, clearEmbeddingCache, DataError, parseBookUnitRows, parseUnitRows, rememberEmbedding, sermonSearchRequest, SupabasePastoralData, trimHits, unitSearchRequest, voyageRequest } from "../call/src/agent/supabase.ts";
+import { bookSearchRequest, cachedEmbedding, cacheKeyForQuery, clearEmbeddingCache, DataError, isAllowedTeachingRpc, isPublicTeachingPreacher, librarySemanticRequest, libraryTextRequest, matchSermonUnitsRequest, parseLibraryRows, parseMatchSermonRows, rememberEmbedding, sermonSearchRequest, SupabasePastoralData, trimHits, voyageRequest } from "../call/src/agent/supabase.ts";
 import { runTool } from "../call/src/agent/tools.ts";
 import { unknownCaller } from "../call/src/agent/types.ts";
 import worker from "../call/src/index.ts";
@@ -547,40 +547,59 @@ describe("teaching requests", () => {
     assert.equal(cacheKeyForQuery("  Total   Depravity "), "total depravity");
   });
 
-  test("live teaching search uses Providence full-text units, not the slow sermon RPC", async () => {
+  test("live teaching search uses allowlisted library and sermon RPCs, not open table reads", async () => {
+    clearEmbeddingCache();
     const urls = [];
-    const data = new SupabasePastoralData({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, async (url) => {
+    const data = new SupabasePastoralData({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k", VOYAGE_API_KEY: "v" }, async (url, init) => {
       urls.push(String(url));
       const u = String(url);
-      if (u.includes("/churches?")) return Response.json([{ id: "church-1" }]);
-      if (u.includes("/units?")) {
+      if (u.includes("voyageai")) {
+        return Response.json({ data: [{ embedding: [0.1, 0.2, 0.3] }] });
+      }
+      if (u.endsWith("/rpc/search_library_text")) {
+        return Response.json([{ work: "Themelios", subject: "Will Total Depravity Fall from Grace?", snippet: "Total depravity means every faculty is touched by sin.", content: "longer" }]);
+      }
+      if (u.endsWith("/rpc/semantic_search")) {
+        return Response.json([]);
+      }
+      if (u.endsWith("/rpc/match_sermon_units")) {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        assert.match(body.query_embedding, /^\[0\.1,0\.2,0\.3\]$/);
+        assert.equal(body.match_count, 3);
         return Response.json([
-          { summary: "Admit total depravity and drink deeply of Christ's free grace.", sermons: { title: "Good Wine & the Grace of God" } },
+          { sermon_title: "When Depravity Meets Divinity", preacher_name: "Chris Oswald", summary: "Total depravity is formally defined.", publish_hold: false },
+          { sermon_title: "A hold sermon", preacher_name: "Chris Oswald", summary: "Should be dropped.", publish_hold: true },
+          { sermon_title: "Unknown pulpit", preacher_name: "Someone Else", summary: "Should be dropped." },
         ]);
       }
-      if (u.includes("/book_units?")) return Response.json([]);
-      return new Response("unexpected", { status: 500 });
+      return new Response("unexpected " + u, { status: 500 });
     });
     const hits = await data.searchTeaching("total depravity");
-    assert.equal(hits.length, 1);
-    assert.equal(hits[0].kind, "sermon");
-    assert.equal(hits[0].title, "Good Wine & the Grace of God");
-    assert.match(hits[0].excerpt, /total depravity/);
-    assert.ok(urls.some((u) => u.includes("/rest/v1/units?") && u.includes("content_tsv=wfts.") && u.includes("church_id=eq.church-1")));
-    assert.ok(urls.some((u) => u.includes("/rest/v1/book_units?") && u.includes("content_tsv=wfts.")));
-    assert.ok(!urls.some((u) => u.includes("/rpc/bot_search_sermons") || u.includes("voyageai")));
-    const unit = unitSearchRequest({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, "total depravity", "church-1");
-    assert.match(unit.url, /\/rest\/v1\/units\?/);
-    assert.match(unit.url, /content_tsv=wfts\.total(%20|\+)depravity/);
-    assert.match(unit.url, /sermons\.church_id=eq\.church-1/);
-    const book = bookUnitSearchRequest({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, "election");
-    assert.match(book.url, /\/rest\/v1\/book_units\?/);
-    assert.match(book.url, /book_works\(title,author\)/);
-    const parsed = parseUnitRows([{ summary: "A claim.", sermons: { title: "A Sermon" } }]);
-    assert.equal(parsed[0].title, "A Sermon");
-    const books = parseBookUnitRows([{ summary: "A book claim.", book_works: { title: "The Reformed Pastor", author: "Richard Baxter" } }]);
-    assert.equal(books[0].title, "The Reformed Pastor");
-    assert.equal(books[0].author, "Richard Baxter");
+    assert.equal(hits.length, 2);
+    assert.equal(hits[0].title, "When Depravity Meets Divinity");
+    assert.equal(hits[0].author, "Chris Oswald");
+    assert.equal(hits[1].title, "Will Total Depravity Fall from Grace?");
+    assert.ok(urls.some((u) => u.endsWith("/rpc/search_library_text")));
+    assert.ok(urls.some((u) => u.endsWith("/rpc/semantic_search")));
+    assert.ok(urls.some((u) => u.endsWith("/rpc/match_sermon_units")));
+    assert.ok(urls.some((u) => u.includes("voyageai")));
+    assert.ok(!urls.some((u) => u.includes("/rest/v1/units?") || u.includes("/rest/v1/sermons?") || u.includes("/rpc/bot_search_sermons")));
+    const library = libraryTextRequest({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, "total depravity");
+    assert.match(library.url, /\/rpc\/search_library_text$/);
+    const semantic = librarySemanticRequest({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, "election");
+    assert.match(semantic.url, /\/rpc\/semantic_search$/);
+    assert.equal(JSON.parse(semantic.init.body).p_source, "library");
+    const match = matchSermonUnitsRequest({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, [1, 2]);
+    assert.match(match.url, /\/rpc\/match_sermon_units$/);
+    assert.ok(isAllowedTeachingRpc(match.url));
+    assert.ok(!isAllowedTeachingRpc("https://db.example/rest/v1/units?select=*"));
+    const parsed = parseLibraryRows([{ work: "Themelios", subject: "An article", snippet: "A claim." }]);
+    assert.equal(parsed[0].title, "An article");
+    const sermons = parseMatchSermonRows([{ sermon_title: "When Depravity Meets Divinity", preacher_name: "Chris Oswald", summary: "A claim." }]);
+    assert.equal(sermons[0].title, "When Depravity Meets Divinity");
+    assert.equal(sermons[0].author, "Chris Oswald");
+    assert.ok(isPublicTeachingPreacher("Chris Oswald"));
+    assert.ok(!isPublicTeachingPreacher("Someone Else"));
   });
 
   test("when the archive is empty, a standard doctrine is still answered live", async () => {
