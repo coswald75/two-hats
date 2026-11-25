@@ -2563,6 +2563,23 @@ describe("with Supabase secrets", () => {
         await new Promise((resolve) => feed.close(resolve));
       }
     });
+
+    test("the demo board can use the sample calendar without fetching a live feed", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const saved = await sam.post("/api/connectors/ical/connect", { feed_url: `${base}/api/demo/sample-calendar.ics` });
+      const raw = await saved.text();
+      assert.equal(saved.status, 200, raw);
+      const body = JSON.parse(raw);
+      assert.equal(body.connected, true);
+      assert.equal(body.feed_tail, "demo");
+      const week = await (await sam.get("/api/this-week/calendar?week_start=2026-11-23")).json();
+      assert.equal(week.sample, false);
+      assert.deepEqual(week.sources.map((s) => s.provider), ["ical"]);
+      const titles = week.days.flatMap((d) => d.events.map((e) => e.title));
+      assert.ok(titles.includes("Midweek gathering"));
+      assert.ok(titles.includes("Sunday worship"));
+      assert.equal((await sam.post("/api/connectors/ical/disconnect", {})).status, 200);
+    });
   });
 
   test("only a leader gets the men's page links, for his Team cards and roster tiles", async () => {
