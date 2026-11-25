@@ -12,6 +12,8 @@ import { ELDER_PROFILES, FOCUS_AREAS, STALE_AFTER_DAYS, ageOn, childPrayer, curr
 import { ISSUE_LABELS, LIBRARY_ROWS, LIBRARY_SUMMARY, SEGMENT_LIBRARY, matchesForRow, placedSegment, sourceLabel, tagsFromAnswers } from "../packages/shared/src/segment-library.ts";
 import { approvalEditsSchema, draftEditsSchema, newItemShape, plannerActionSchema } from "../packages/shared/src/schemas.ts";
 import { DEMO_CHURCH_ID, DEMO_LEADER_ID, seedBoardDemo, seedDemo, seedFor } from "../packages/shared/src/seed.ts";
+import { activityPath, parseActivityPath } from "../packages/shared/src/team.ts";
+import { buildActivity } from "../packages/shared/src/activity.ts";
 import { buildBoard } from "../packages/shared/src/views.ts";
 
 const ACTOR = DEMO_LEADER_ID;
@@ -1144,4 +1146,48 @@ test("a check-in dates only what changed, and keeps a child's unchanged details"
   assert.equal(DEMO_HOUSEHOLD.areas.neighbors, undefined, "the sample isn't changed");
   assert.deepEqual(householdView(next, now).areas.map((a) => a.area), FOCUS_AREAS.map((a) => a.area));
   assert.equal(new Set(MAN_TOOLS).size, 7);
+});
+
+
+test("an activity path is the home path plus /activity", () => {
+  assert.deepEqual(parseActivityPath("/grace/dturner/activity"), { church: "grace", handle: "dturner" });
+  assert.deepEqual(parseActivityPath("/grace/dturner/activity/"), { church: "grace", handle: "dturner" });
+  assert.equal(activityPath("grace", "dturner"), "/grace/dturner/activity");
+  for (const path of ["/grace/dturner", "/grace/dturner/page", "/grace/dturner/activity/x", "/Grace/dturner/activity"]) {
+    assert.equal(parseActivityPath(path), null, path);
+  }
+});
+
+test("activity never includes answer bodies or scores, and still counts unshared practice", () => {
+  const now = new Date("2026-11-25T17:00:00Z");
+  const activity = buildActivity({
+    person_id: "00000000-0000-4000-8000-000000000011",
+    name: "Sam Taylor",
+    initials: "ST",
+    teams: ["Elders"],
+    path: "/demo/staylor",
+    timezone: "America/Chicago",
+    now,
+    last_on_page: "2026-11-24T18:00:00Z",
+    assignments: { person_id: "", open_this_week: 1, done_this_week: 2, done_30d: 2, replies_30d: 0, last_at: "2026-11-20T18:00:00Z" },
+    calls: { person_id: "", calls: 1, last_call: "2026-11-18T18:00:00Z", texts: 0, photos: 0, last_text: null },
+    study: { person_id: "", current_week: 3, weeks_done: [1, 2], last_week_at: "2026-11-10T18:00:00Z", answers_written: 2, answers_shared: 0, last_answer_at: "2026-11-12T18:00:00Z" },
+    wall: { person_id: "", cheers: 0, prayers: 0, wins: 0, last_at: null },
+    care: { person_id: "", people: 0, last_at: null },
+    usage: [
+      { person_id: "", tool: "His page", at: "2026-11-24T18:00:00Z" },
+      { person_id: "", tool: "Self-check", at: "2026-11-08T18:00:00Z", detail: "must never appear" },
+    ],
+  });
+  const answers = activity.used.find((u) => u.tool === "Practice answers");
+  assert.ok(answers);
+  assert.equal(answers.private, true);
+  assert.match(answers.note, /private/);
+  assert.equal(answers.count_label, "2 written, 0 shared");
+  const check = activity.used.find((u) => u.tool === "Self-check");
+  assert.ok(check);
+  assert.equal(check.count_label, "Completed, not shared");
+  assert.equal(JSON.stringify(activity).includes("must never appear"), false);
+  assert.equal(activity.unused.some((u) => u.tool === "Self-check"), false);
+  assert.equal(JSON.stringify(activity).includes("\u2014"), false);
 });

@@ -6,6 +6,7 @@ import type { Env } from "../env.ts";
 import { expandVerses } from "../esv.ts";
 import { createCallerMailer, fixedRecipient, sendReport, type Mailer } from "../mail.ts";
 import { logEvent } from "./log.ts";
+import { recordCallerUsage } from "./usage.ts";
 import type { CallerRecord, PastoralData, PersonBrief } from "./types.ts";
 
 export const REPORT_KINDS = ["study", "meeting_prep", "driver_plan", "summary"] as const;
@@ -124,6 +125,8 @@ export async function writeAndSendReport(request: ReportRequest, deps: ReportDep
     const body = await expandVerses(written, deps.env.ESV_API_KEY, deps.fetchImpl);
     await sendReport(mailer, to, { subject, callerName: deps.caller.name, body });
     logEvent("report_sent", { kind: request.kind });
+    const tool = request.kind === "driver_plan" ? "DRIVER plans" : "Emailed reports";
+    await recordCallerUsage(deps.env, deps.caller.churchId, deps.caller.personId, tool, request.kind, deps.fetchImpl);
     return true;
   } catch (error) {
     logEvent("report_failed", { reason: error instanceof Error ? error.message.slice(0, 40) : "unknown" });

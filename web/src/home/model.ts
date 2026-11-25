@@ -187,6 +187,7 @@ export const home = {
   load: (path: string) => call<HomeData>(`/api/team/home?path=${encodeURIComponent(path)}`),
   content: () => (contentPromise ??= call<Content>("/api/team/content").catch((e) => { contentPromise = null; throw e; })),
   note: (item_id: string, kind: "seen" | "done" | "undone" | "reply", body?: string) => call<{ ok: true }>("/api/team/note", { item_id, kind, body }),
+  played: (item_id: string) => call<{ ok: true }>("/api/team/played", { item_id }),
   post: (kind: Post["kind"], body: string, about_person_id: string | null, pastor_only: boolean) => call<{ ok: true }>("/api/team/wall", { kind, body, about_person_id, pastor_only }),
   pray: (post_id: string, on: boolean) => call<{ ok: true }>("/api/team/wall/pray", { post_id, on }),
   hide: (post_id: string) => call<{ ok: true }>("/api/team/wall/hide", { post_id }),
@@ -252,6 +253,15 @@ export const minutes = (seconds: number) => `${Math.max(1, Math.round(seconds / 
 export function nowPlaying(title: string) {
   if (!("mediaSession" in navigator)) return;
   navigator.mediaSession.metadata = new MediaMetadata({ title, artist: "Two Hats", album: "For the drive", artwork: [{ src: "/icon-512.png", sizes: "512x512", type: "image/png" }] });
+}
+
+const heardIds = new Set<string>();
+/** Record one web-player listen per clip per visit, and set the lock-screen title. */
+export function heard(id: string, title: string) {
+  nowPlaying(title);
+  if (heardIds.has(id)) return;
+  heardIds.add(id);
+  home.played(id).catch(() => {});
 }
 
 // ---------- The week's rhythm: a coach, not a library ----------

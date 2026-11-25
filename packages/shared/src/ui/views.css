@@ -442,3 +442,19 @@ textarea:focus-visible {
 .person.linked:has(.person-link:focus-visible) { outline: 3px solid #1f5f6b; outline-offset: 2px; }
 .person.linked details, .person.linked summary { position: relative; z-index: 1; }
 .person-open { margin: 8px 0 0; font-size: 0.85rem; font-weight: 600; color: #1f5f6b; }
+
+.person-pick { display: inline; margin: 0; padding: 0; border: 0; background: none; font: inherit; font-weight: inherit; text-align: left; cursor: pointer; }
+.sheet-back { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(34, 39, 43, 0.38); }
+.sheet { width: 100%; max-width: 440px; padding: 28px 28px 22px; background: var(--th-surface, #fffdf9); border: 1px solid var(--th-rule, #e8e2d4); border-radius: 16px; box-shadow: 0 16px 40px rgba(15, 66, 88, 0.14); }
+.sheet .who { margin: 0; font-family: var(--th-serif, Georgia, serif); font-size: 26px; line-height: 32px; font-weight: 600; }
+.sheet .meta { margin: 6px 0 18px; color: var(--th-text-3, #5d6670); font-size: 14px; line-height: 20px; }
+.choices { display: flex; flex-direction: column; gap: 10px; }
+.choice { display: block; padding: 16px 18px; border: 1px solid var(--th-rule, #e8e2d4); border-radius: 12px; background: var(--th-paper, #fbf8f1); text-decoration: none; color: inherit; }
+.choice:hover { border-color: var(--th-teal, #14546f); background: var(--th-tint, #e6eff2); }
+.choice strong { display: block; margin: 0 0 4px; font-size: 16px; line-height: 22px; color: var(--th-teal-dark, #0f4258); }
+.choice span { display: block; color: var(--th-text-2, #3b434b); font-size: 14px; line-height: 20px; }
+.sheet .cancel { display: block; width: 100%; margin-top: 14px; min-height: 44px; border: 0; background: none; color: var(--th-text-3, #5d6670); font: 600 14px/20px Inter, sans-serif; cursor: pointer; }
+@media (max-width: 760px) {
+  .sheet-back { align-items: flex-end; padding: 0; }
+  .sheet { max-width: none; border-radius: 16px 16px 0 0; padding: 24px 20px calc(20px + env(safe-area-inset-bottom)); }
+}

@@ -3,6 +3,7 @@ import type { PlannerAction, PlannerView } from "@two-hats/shared/planner";
 import type { CallAnnouncement } from "@two-hats/shared/call-announcement";
 import type { AaBotView, WebBotView } from "@two-hats/shared/bot-settings";
 import type { Audience, BoardData, DraftEdits } from "@two-hats/shared/types";
+import type { ManActivity } from "@two-hats/shared/activity";
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -74,6 +75,7 @@ export const api = {
   teamSignOut: () => call("/api/team/sign-out", {}),
   teamMe: () => call<TeamMe>("/api/team/me"),
   teamPaths: () => call<{ paths: Record<string, string> }>("/api/team/paths"),
+  activity: (path: string) => call<ManActivity>(`/api/team/activity?path=${encodeURIComponent(path)}`),
   teamPage: (path: string) => call<TeamPage>(`/api/team/page?path=${encodeURIComponent(path)}`),
   prepKing: (ask: { passage: string; sunday?: string; notes?: string }) => call<{ sent: true }>("/api/team/prep-king", ask),
   teamChat: (messages: ChatTurn[]) => call<{ reply: string }>("/api/team/chat", { messages }),

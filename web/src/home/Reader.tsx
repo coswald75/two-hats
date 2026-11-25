@@ -1,7 +1,7 @@
 // A lesson, full screen, in big serif type. "Read it to me" uses the phone's own voice, one paragraph at
 // a time, so a man can listen on the drive until the recorded version is ready.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { audioSrc, nowPlaying, type AudioMeta, type Lesson } from "./model";
+import { audioSrc, heard, type AudioMeta, type Lesson } from "./model";
 
 const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
 
@@ -78,7 +78,7 @@ export function Reader({ lesson, audio, onClose }: { lesson: Lesson; audio: Audi
       </div>
       {audio && (
         <footer class="hb-player">
-          <audio controls autoPlay={false} preload="none" src={audioSrc(audio.id)} onPlay={() => nowPlaying(lesson.title)} aria-label={`Listen: ${lesson.title}`} />
+          <audio controls autoPlay={false} preload="none" src={audioSrc(audio.id)} onPlay={() => heard(audio.id, lesson.title)} aria-label={`Listen: ${lesson.title}`} />
           <p class="hb-muted small">Recorded audio. It keeps playing with the screen locked.</p>
         </footer>
       )}

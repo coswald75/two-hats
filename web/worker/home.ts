@@ -3,6 +3,7 @@
 // service client, scoped to the viewer's church; a man only ever writes rows as himself.
 import { serviceClient, type ServiceClient } from "@two-hats/shared/supabase";
 import { TeamRefusal, type TeamEnv, type TeamMan, type Viewer } from "./team";
+import { recordPageVisit } from "./activity";
 import curriculum from "./content/curriculum.json";
 
 export interface HomeEnv extends TeamEnv {
@@ -180,6 +181,7 @@ export async function homeView(env: HomeEnv, viewer: Viewer, page: TeamMan) {
   if (own) {
     const { error } = await db.from("team_profiles").upsert({ church_id: r.church_id, person_id: self, last_seen_at: new Date().toISOString() }, { onConflict: "church_id,person_id" });
     if (error) console.error("last seen failed", error.code);
+    await recordPageVisit(env, r.church_id, self);
   }
   const [profs, items, marks] = await Promise.all([profiles(db, r.church_id), itemsFor(db, r.church_id, page.person_id), marksOf(db, r.church_id, page.person_id)]);
   const events = await eventsOf(db, r.church_id, page.person_id, items.map((i) => i.id));

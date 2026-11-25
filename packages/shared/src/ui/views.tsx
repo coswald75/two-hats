@@ -240,26 +240,63 @@ function ToolsAccessed({ uses }: { uses: ToolAccess[] }) {
   );
 }
 
-function TeamCard({ person, href }: { person: TeamMemberView; href?: string }) {
+function TeamCard({ person, href, activityHref, onPick }: { person: TeamMemberView; href?: string; activityHref?: string; onPick?: (person: TeamMemberView, href?: string, activityHref?: string) => void }) {
+  const choosable = !!(href && activityHref && onPick);
   return (
-    <li class={href ? "person linked" : "person"}>
+    <li class={href || choosable ? "person linked" : "person"}>
       <Avatar person={person} />
       <div>
-        {/* The name's link stretches over the whole card, so the card is one big tap target. */}
-        <h3>{href ? <a class="person-link" href={href} aria-label={`Open ${person.name}'s page`}>{person.name}</a> : person.name}</h3>
+        {/* The name's control stretches over the whole card, so the card is one big tap target. */}
+        <h3>{
+          choosable
+            ? <button type="button" class="person-link person-pick" onClick={() => onPick!(person, href, activityHref)} aria-label={`Open ${person.name}'s page or activity`}>{person.name}</button>
+            : href
+              ? <a class="person-link" href={href} aria-label={`Open ${person.name}'s page`}>{person.name}</a>
+              : person.name
+        }</h3>
         <p class="details">{person.teams.join(", ") || "No team"}</p>
         <p class="details">{person.open_items} open · {person.done_this_week} done this week</p>
         <ToolsAccessed uses={person.tools_accessed ?? []} />
         {person.signal && <span class="chip">{person.signal}</span>}
-        {href && <p class="person-open" aria-hidden="true">Open his page ›</p>}
+        {choosable && <p class="person-open" aria-hidden="true">His page or activity ›</p>}
+        {!choosable && href && <p class="person-open" aria-hidden="true">Open his page ›</p>}
       </div>
     </li>
   );
 }
 
-export function TeamView({ board, homeLinks }: { board: BoardData; homeLinks?: Record<string, string> }) {
+export function TeamView({ board, homeLinks, activityLinks, onGo }: { board: BoardData; homeLinks?: Record<string, string>; activityLinks?: Record<string, string>; onGo?: (path: string) => void }) {
+  const [picked, setPicked] = useState<{ person: TeamMemberView; href: string; activityHref: string } | null>(null);
   if (board.team.length === 0) return <p class="empty">No men on the team yet.</p>;
-  return <ul class="people">{board.team.map((p) => <TeamCard person={p} href={homeLinks?.[p.person_id]} key={p.person_id} />)}</ul>;
+  const onPick = onGo && homeLinks && activityLinks
+    ? (person: TeamMemberView, href?: string, activityHref?: string) => {
+        if (href && activityHref) setPicked({ person, href, activityHref });
+      }
+    : undefined;
+  return (
+    <>
+      <ul class="people">{board.team.map((p) => <TeamCard person={p} href={homeLinks?.[p.person_id]} activityHref={activityLinks?.[p.person_id]} onPick={onPick} key={p.person_id} />)}</ul>
+      {picked && (
+        <div class="sheet-back" role="dialog" aria-modal="true" aria-labelledby="team-pick-title" onClick={(e) => { if (e.target === e.currentTarget) setPicked(null); }}>
+          <div class="sheet">
+            <p class="who" id="team-pick-title">{picked.person.name}</p>
+            <p class="meta">{picked.person.teams.join(", ") || "No team"}{picked.person.last_active ? ` · last active ${centralTime(picked.person.last_active)}` : ""}</p>
+            <div class="choices">
+              <a class="choice" href={picked.href} aria-label="His page">
+                <strong>His page</strong>
+                <span>The home base he sees: Today, Study, Brothers, and Tools.</span>
+              </a>
+              <a class="choice" href={picked.activityHref} aria-label="Activity">
+                <strong>Activity</strong>
+                <span>What he's been using, and what he hasn't tried yet.</span>
+              </a>
+            </div>
+            <button class="cancel" type="button" onClick={() => setPicked(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 export function DraftsView({ board, actions }: { board: BoardData; actions: DraftActions }) {
@@ -409,8 +446,8 @@ export function cardTabs(board: BoardData): [Tab, string][] {
   ];
 }
 
-export function TabView({ tab, board, actions, homeLinks }: { tab: Tab; board: BoardData; actions: DraftActions; homeLinks?: Record<string, string> }) {
-  if (tab === "team") return <TeamView board={board} homeLinks={homeLinks} />;
+export function TabView({ tab, board, actions, homeLinks, activityLinks, onGo }: { tab: Tab; board: BoardData; actions: DraftActions; homeLinks?: Record<string, string>; activityLinks?: Record<string, string>; onGo?: (path: string) => void }) {
+  if (tab === "team") return <TeamView board={board} homeLinks={homeLinks} activityLinks={activityLinks} onGo={onGo} />;
   if (tab === "drafts") return <DraftsView board={board} actions={actions} />;
   if (tab === "podcasts") return <PodcastsView board={board} />;
   if (tab === "pathway") return <PathwayView board={board} />;

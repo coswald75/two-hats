@@ -151,7 +151,10 @@ export function buildBoard(db: ChurchData, weekOf?: string): BoardData {
     .filter((p) => p.role === "member")
     .map((person) => {
       const mine = thisWeek.flatMap((i) => i.progress.filter((r) => r.person_id === person.id));
-      const lastActive = db.events.filter((e) => e.person_id === person.id).map((e) => e.at).sort().at(-1) ?? null;
+      const lastActive = [
+        ...db.events.filter((e) => e.person_id === person.id).map((e) => e.at),
+        ...(db.tool_uses ?? []).filter((u) => u.person_id === person.id).map((u) => u.at),
+      ].sort().at(-1) ?? null;
       const quietDays = lastActive ? Math.floor((Date.now() - Date.parse(lastActive)) / DAY) : null;
       return {
         person_id: person.id,

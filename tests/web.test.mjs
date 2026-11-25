@@ -2911,9 +2911,11 @@ describe("with Supabase secrets", () => {
         await lp.getByRole("heading", { name: /Dave/ }).first().waitFor();
         assert.equal(await lp.getByRole("button", { name: "Sign in here" }).count(), 0, "no leader hint for a leader");
         await lp.goto("/team");
-        await lp.getByRole("link", { name: "Open Dave Turner's page" }).first().waitFor();
+        await lp.getByRole("button", { name: "Open Dave Turner's page or activity" }).first().waitFor();
+        await lp.getByRole("button", { name: "Open Dave Turner's page or activity" }).first().click();
+        await lp.getByRole("dialog", { name: "Dave Turner" }).waitFor();
         await lp.screenshot({ path: `${OUT}board-team-links.png`, fullPage: true });
-        await lp.getByRole("link", { name: "Open Dave Turner's page" }).first().click();
+        await lp.getByRole("link", { name: "His page", exact: true }).click();
         await lp.waitForURL(/\/grace\/dturner/);
         await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Today" }).click();
         await page.reload();
@@ -2921,6 +2923,50 @@ describe("with Supabase secrets", () => {
       } finally {
         await browser.close();
       }
+    });
+  });
+
+  describe("Activity", () => {
+    test("only the pastor can see a man's activity, and private answers never include the body", async () => {
+      const dave = client(base);
+      assert.equal((await dave.post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
+      assert.equal((await dave.get("/api/team/activity?path=/grace/dturner")).status, 403);
+      assert.equal((await dave.get("/api/team/activity?path=/grace/dturner/activity")).status, 403);
+      assert.equal((await dave.get("/api/team/home?path=/grace/dturner")).status, 200);
+      const { who: sam } = await signInAs(SAM_USER);
+      const seen = await (await sam.get("/api/team/activity?path=/grace/dturner/activity")).json();
+      assert.equal(seen.name, "Dave Turner");
+      assert.equal(seen.path, "/grace/dturner");
+      assert.ok(seen.used.some((u) => u.tool === "His page"));
+      assert.equal(JSON.stringify(seen).includes("@"), false, "no emails");
+      assert.equal(/55501/.test(JSON.stringify(seen)), false, "no phone numbers");
+      assert.equal(JSON.stringify(seen).includes("Sovereign Grace"), false);
+      assert.equal(JSON.stringify(seen).includes("\u2014"), false);
+      await fake.db.exec(`insert into twohats.study_marks (church_id, person_id, key, status, body, shared, updated_at) values
+        ('${DEMO_CHURCH}', '${DAVE}', 'answer:3', 'answer', 'A private practice answer about a hard text.', false, now())`);
+      const after = await (await sam.get("/api/team/activity?path=/grace/dturner")).json();
+      const answers = after.used.find((u) => u.tool === "Practice answers");
+      assert.ok(answers);
+      assert.match(answers.count_label, /written/);
+      assert.equal(JSON.stringify(after).includes("A private practice answer about a hard text."), false);
+      assert.equal((await dave.post("/api/team/played", { item_id: "week-1-theology" })).status, 200);
+      const played = await (await sam.get("/api/team/activity?path=/grace/dturner")).json();
+      assert.ok(played.used.some((u) => u.tool === "Podcasts"));
+    });
+
+    test("a Prep King request is counted without storing the passage", async () => {
+      // Dave already sent two requests earlier in this suite, so this doesn't post again.
+      const { who: sam } = await signInAs(SAM_USER);
+      const activity = await (await sam.get("/api/team/activity?path=/grace/dturner")).json();
+      const prep = activity.used.find((u) => u.tool === "Prep King");
+      assert.ok(prep);
+      const raw = JSON.stringify(activity);
+      assert.equal(raw.includes("Psalm 23"), false);
+      assert.equal(raw.includes("Romans 8:28-39"), false);
+      assert.equal(raw.includes("Advent series"), false);
+      const stored = await rows("select detail from twohats.usage_events where person_id = $1 and tool = $2", [DAVE, "Prep King"]);
+      assert.ok(stored.length >= 2);
+      assert.ok(stored.every((r) => !r.detail));
     });
   });
 
