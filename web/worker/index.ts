@@ -15,6 +15,7 @@ import {
   leaderProps,
   manPasscodeMatches,
   manSignInOpen,
+  demoChurchId,
   mockLeaderProps,
   mockManProps,
   normalizeEmail,
@@ -43,7 +44,7 @@ import { z } from "zod";
 import type { CrmPerson as PcoPerson } from "../src/onboarding/crm";
 import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/onboarding/planning-center";
 import { endManSession, endMemberSession, endSession, readManSession, readMemberSession, readSession, startManSession, startMemberSession, startSession } from "./session";
-import { ConnectorError, connectorList, disconnect, finishConnect, isProvider, startConnect, weekEvents, type ConnectorEnv } from "./connectors";
+import { ConnectorError, connectorList, disconnect, finishConnect, isProvider, startConnect, thisWeekCalendar, weekEvents, type ConnectorEnv } from "./connectors";
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
 import { AUDIO, feedFor, feedRoute, newFeed, stopFeed, streamAudio, type AudioEnv } from "./audio";
 import { actorId, archiveNote, CONTENT, discardDraft, editProfile, feedOwner, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
@@ -391,6 +392,14 @@ async function route(request: Request, env: Env) {
   const props = await requireLeader(request, env);
   const connector = pathname.match(/^\/api\/connectors(?:\/([a-z-]+)\/(connect|disconnect|events))?$/);
   if (connector) return connectorRoute(request, env, url, props, connector[1], connector[2]);
+  if (pathname === "/api/this-week/calendar" && request.method === "GET") {
+    try {
+      return json(await thisWeekCalendar(env, props, url.searchParams.get("week_start") ?? "", { sampleChurchIds: [demoChurchId(env), DEMO_CHURCH_ID] }));
+    } catch (error) {
+      if (error instanceof ConnectorError) throw new Refusal(error.status, error.message);
+      throw error;
+    }
+  }
   const actions = operations(storeFor(env, props.church_id), props);
 
   if (pathname === "/api/onboarding/config" && request.method === "GET") return json({ pco_client_id: pcoClientId(env) });

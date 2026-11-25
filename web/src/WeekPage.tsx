@@ -1,8 +1,11 @@
 // The board's This Week, design v1: what needs the pastor, three numbers, what's gone out with each
-// man's tick, and the call line announcement in the side column.
+// man's tick, the week's calendar (Google and Planning Center), and the call line announcement in the
+// side column.
 import { TYPE_LABEL } from "@two-hats/shared/ui/views";
 import type { BoardData } from "@two-hats/shared/types";
+import { useEffect, useState } from "preact/hooks";
 import { CallLine } from "./CallLine";
+import { weekCalendar, type WeekCalendar } from "./api";
 import "./board-v1.css";
 
 const dueDay = (iso: string, timezone: string) =>
@@ -31,6 +34,62 @@ export function WeekStats({ board }: { board: BoardData }) {
       {stat(`${done} of ${assigned}`, "done")}
       {stat(drafts, drafts === 1 ? "draft waiting" : "drafts waiting")}
     </div>
+  );
+}
+
+const TAG: Record<string, [string, string]> = { "google-calendar": ["Google", "g"], "planning-center": ["Planning Center", "p"] };
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
+
+/** The week's events from the church's connected calendars. Loads after the board, so items come first. */
+export function CalendarWeek({ weekOf, go }: { weekOf: string; go: (path: string) => void }) {
+  const [cal, setCal] = useState<WeekCalendar | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setFailed(false);
+    weekCalendar(weekOf).then((c) => live && setCal(c)).catch(() => live && setFailed(true));
+    return () => { live = false; };
+  }, [weekOf]);
+  const toConnectors = (e: Event) => { e.preventDefault(); go("/connectors"); };
+  const ok = cal?.sources.filter((s) => s.status === "ok") ?? [];
+  const names = ok.map((s) => s.name).join(" and ");
+  return (
+    <section class="cal" aria-labelledby="cal-h">
+      <div class="cal-head">
+        <h2 id="cal-h" class="wk-h2">On the calendar</h2>
+        {cal && ok.length > 0 && <span class="cal-src">{cal.sample ? `Sample events · ${names}` : `${names} · updated ${clock(cal.updated_at)}`}</span>}
+      </div>
+      {!cal && !failed && <p class="cal-quiet">Checking the calendars…</p>}
+      {failed && <p class="cal-quiet">Couldn't load the calendars just now.</p>}
+      {cal && cal.sources.length === 0 && (
+        <p class="cal-quiet">Connect Google Calendar or Planning Center to see the week's events here. <a href="/connectors" onClick={toConnectors}>Connect a calendar</a></p>
+      )}
+      {cal?.sources.filter((s) => s.status === "reconnect").map((s) => (
+        <p class="cal-quiet" key={s.provider}>{s.name} needs reconnecting. <a href="/connectors" onClick={toConnectors}>Reconnect</a></p>
+      ))}
+      {cal && ok.length > 0 && (
+        <ul class="cal-days">
+          {cal.days.map((d) => (
+            <li class={d.date === cal.today ? "cal-day today" : d.date < cal.today ? "cal-day past" : "cal-day"} key={d.date}>
+              <p class="cal-date">{d.label}{d.date === cal.today && <small>Today</small>}</p>
+              {d.events.length === 0 ? (
+                <p class="cal-none">Nothing scheduled</p>
+              ) : (
+                <ul class="cal-ev">
+                  {d.events.map((e, i) => (
+                    <li key={i}>
+                      <span class="cal-time">{e.time ?? "All day"}</span>
+                      <span class="cal-title">{e.title}</span>
+                      <span class="cal-tags">{e.sources.map((p) => <span class={`tag ${TAG[p]?.[1] ?? ""}`} key={p}>{TAG[p]?.[0] ?? p}</span>)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -74,6 +133,7 @@ export function WeekPage({ board, go }: { board: BoardData; go: (path: string) =
               })}
             </ul>
           )}
+          <CalendarWeek weekOf={board.week_of} go={go} />
         </section>
         <aside class="wk-side" aria-label="This week's side notes">
           <CallLine />

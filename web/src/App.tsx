@@ -27,14 +27,20 @@ const PAGES: { tab: Tab; path: string; label: string; intro: string; icon: Compo
   { tab: "team", path: "/team", label: "Team", intro: "Each man at a glance, and who may need a call.", icon: icon(<><circle cx="9" cy="8" r="3.5" /><path d="M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.900 6 5.500M16 5a3.500 3.500 0 0 1 0 6.500M18 15c1.600.8 2.600 2.500 3 5" /></>) },
   { tab: "drafts", path: "/drafts", label: "Drafts", intro: "Nothing reaches the men until you approve it here.", icon: icon(<><path d="M5 20l1-4L16.500 5.500a2 2 0 0 1 3 3L9 19z" /><path d="M14.500 7.500l3 3" /></>) },
   { tab: "podcasts", path: "/podcasts", label: "Podcasts", intro: "Episodes for the men to hear on the way to work.", icon: icon(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>) },
-  { tab: "pathway", path: "/pathway", label: "Pathway", intro: "Each man's road toward ordination.", icon: icon(<><path d="M6 21c0-5 12-4 12-9s-8-4-8-8" /><circle cx="10" cy="4" r="1" /><circle cx="6" cy="21" r="1" /></>) },
 ];
 
 /** The kickoff has its own address, and sits under the Podcasts tab. */
 const pageFor = (pathname: string) => PAGES.find((p) => p.path === (pathname === KICKOFF_PATH ? "/podcasts" : pathname)) ?? PAGES[0]!;
 
+/** Pathway left the board's sidebar (the men's own Study and the Lead tab hold the real progress); old links land on This Week. */
+const RETIRED: Record<string, string> = { "/pathway": "/this-week" };
+
 function usePage() {
-  const [pathname, setPathname] = useState(window.location.pathname);
+  const [pathname, setPathname] = useState(() => {
+    const to = RETIRED[window.location.pathname];
+    if (to) window.history.replaceState(null, "", to);
+    return window.location.pathname;
+  });
   useEffect(() => {
     const follow = () => setPathname(window.location.pathname);
     window.addEventListener("popstate", follow);

@@ -403,6 +403,18 @@ describe("on mock data", () => {
       await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
       await page.getByText("The Lord is my shepherd").first().waitFor();
       await page.getByText(/items? this week/).waitFor();
+      // The demo church's calendar is made up: a row per day, Monday to Sunday, one line per event.
+      const cal = page.getByRole("region", { name: "On the calendar" });
+      await cal.getByText("Sample events · Google Calendar and Planning Center").waitFor();
+      assert.equal(await cal.locator(".cal-day").count(), 7);
+      assert.match(await cal.locator(".cal-date").first().textContent(), /^Mon, /);
+      assert.match(await cal.locator(".cal-date").last().textContent(), /^Sun, /);
+      // On both calendars, shown once with both tags.
+      const breakfast = cal.locator(".cal-ev li", { hasText: /Men's prayer breakfast/i });
+      assert.equal(await breakfast.count(), 1);
+      assert.deepEqual(await breakfast.locator(".tag").allTextContents(), ["Google", "Planning Center"]);
+      await cal.getByText("6:00 AM").first().waitFor();
+      assert.equal(await cal.locator(".cal-day.today").count(), 1, "today is marked");
       await page.screenshot({ path: `${OUT}this-week.png` });
 
       await nav(page, "Team").click();
@@ -422,13 +434,14 @@ describe("on mock data", () => {
       await page.getByText(/played by 3 of 4/).waitFor();
       await page.screenshot({ path: `${OUT}podcasts.png` });
 
-      await nav(page, "Pathway").click();
-      await page.getByText("A placeholder, with sample data.").waitFor();
-      assert.equal(await page.locator(".pathway-card").count(), 4);
-      await page.getByText("94%").waitFor();
-      await page.getByText("Candidate", { exact: true }).waitFor();
-      await page.getByText("Preach the candidate sermon").waitFor();
-      await page.screenshot({ path: `${OUT}pathway.png` });
+      // Pathway left the sidebar; an old link lands on This Week.
+      assert.equal(await nav(page, "Pathway").count(), 0);
+      await page.goto(new URL("/pathway", page.url()).href);
+      await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+      assert.match(page.url(), /\/this-week$/);
+      await nav(page, "Podcasts").click();
+      await page.locator(".episode").first().waitFor();
+      await nav(page, "Drafts").click();
 
       await page.goBack();
       await page.getByRole("heading", { name: "Podcasts", level: 1 }).waitFor();
@@ -544,7 +557,7 @@ describe("on mock data", () => {
       const { page, context, problems } = await open({ width: 390, height: 844 });
       await page.screenshot({ path: `${OUT}phone-sign-in.png` });
       await signInOnPage(page);
-      for (const [name, file] of [["This Week", "phone-week"], ["Drafts", "phone-drafts"], ["Podcasts", "phone-podcasts"], ["Pathway", "phone-pathway"], ["Team", "phone-team"]]) {
+      for (const [name, file] of [["This Week", "phone-week"], ["Drafts", "phone-drafts"], ["Podcasts", "phone-podcasts"], ["Team", "phone-team"]]) {
         await nav(page, name).click();
         await page.getByRole("heading", { name, level: 1 }).waitFor();
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -1957,6 +1970,8 @@ describe("with Supabase secrets", () => {
     const tokenCalls = [];
     const apiAgents = [];
     let pcoOnlyBasic = false;
+    let pcoDown = false;
+    let googleAdvent = false;
     let cx;
     const WEEK = "2026-11-30";
     before(async () => {
@@ -2011,10 +2026,13 @@ describe("with Supabase secrets", () => {
               { summary: "Elders meeting", status: "confirmed", start: { dateTime: "2026-12-03T19:00:00-06:00" } },
               { summary: "Called off", status: "cancelled", start: { dateTime: "2026-12-04T19:00:00-06:00" } },
               { summary: "Church work day", status: "confirmed", start: { date: "2026-12-05" } },
+              // The same Sunday service as Planning Center's, when a test wants both calendars to hold it.
+              ...(googleAdvent ? [{ summary: "Advent Sunday!", status: "confirmed", start: { dateTime: "2026-12-06T10:00:00-06:00" } }] : []),
             ] });
           }
           if (url.pathname === "/people/v2/me") return send(200, { data: { attributes: { name: "Sam Leader" } } });
           if (url.pathname === "/calendar/v2/event_instances") {
+            if (pcoDown) return send(401, { error: "revoked" });
             return send(200, {
               data: [{ attributes: { starts_at: "2026-12-06T16:00:00Z", all_day_event: false }, relationships: { event: { data: { id: "e1" } } } }],
               included: [{ type: "Event", id: "e1", attributes: { name: "Advent Sunday" } }],
@@ -2199,6 +2217,70 @@ describe("with Supabase secrets", () => {
       } finally {
         await browser.close();
       }
+    });
+
+    test("This Week's calendar: both calendars, one line per event, cached, and a quiet reconnect when one can't be read", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const connect = async (p) => {
+        const auth = await connectFlow(sam, p);
+        assert.equal((await sam.get(`/connectors/callback/${p}?code=good-code&state=${auth.searchParams.get("state")}`)).headers.get("location"), `/connectors?connected=${p}`);
+      };
+      await connect("google-calendar");
+      await connect("planning-center");
+      googleAdvent = true;
+      after(() => { googleAdvent = false; });
+      const read = async () => {
+        const r = await sam.get(`/api/this-week/calendar?week_start=${WEEK}`);
+        assert.equal(r.status, 200);
+        const text = await r.text();
+        for (const t of issued) assert.equal(text.includes(t), false, "no token sent to the browser");
+        return JSON.parse(text);
+      };
+      const before = apiAgents.length;
+      const cal = await read();
+      assert.equal(cal.sample, false);
+      assert.deepEqual(cal.days.map((d) => d.date), ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"]);
+      assert.equal(cal.days[0].label, "Mon, Nov 30");
+      assert.deepEqual(cal.sources.map((s) => [s.provider, s.status]), [["google-calendar", "ok"], ["planning-center", "ok"]]);
+      assert.deepEqual(cal.days[3].events, [{ time: "7:00 PM", title: "Elders meeting", sources: ["google-calendar"] }]);
+      assert.deepEqual(cal.days[5].events, [{ time: null, title: "Church work day", sources: ["google-calendar"] }]);
+      // "Advent Sunday!" in Google and "Advent Sunday" in Planning Center at the same minute: one line, both tags.
+      assert.equal(cal.days[6].events.length, 1);
+      assert.deepEqual(cal.days[6].events[0].sources, ["google-calendar", "planning-center"]);
+      assert.equal(cal.days[6].events[0].time, "10:00 AM");
+      const calls = apiAgents.length - before;
+      assert.ok(calls >= 2, "both calendars were read");
+      // Cached: the second look reads neither calendar.
+      assert.deepEqual(await read(), { ...cal, today: cal.today });
+      assert.equal(apiAgents.length - before, calls);
+
+      // Disconnecting drops the cache at once; a calendar that can't be read says reconnect, and isn't cached.
+      assert.equal((await sam.post("/api/connectors/google-calendar/disconnect", {})).status, 200);
+      pcoDown = true;
+      try {
+        const down = await read();
+        assert.deepEqual(down.sources.map((s) => [s.provider, s.status]), [["planning-center", "reconnect"]]);
+        assert.ok(down.days.every((d) => d.events.length === 0));
+        const n = apiAgents.length;
+        await read();
+        assert.ok(apiAgents.length > n, "a failed read is tried again");
+      } finally {
+        pcoDown = false;
+      }
+      const back = await read();
+      assert.deepEqual(back.sources.map((s) => [s.provider, s.status]), [["planning-center", "ok"]]);
+      assert.equal(back.days[6].events[0].title, "Advent Sunday");
+      await connect("google-calendar");
+      assert.equal((await read()).sources.length, 2, "connecting drops the cache too");
+      googleAdvent = false;
+
+      assert.equal((await sam.get("/api/this-week/calendar?week_start=nope")).status, 400);
+      assert.equal((await client(base).get(`/api/this-week/calendar?week_start=${WEEK}`)).status, 401);
+      // Another church with nothing connected gets an empty week, not Sam's events.
+      const { who: lee } = await signInAs(OTHER_USER);
+      const empty = await (await lee.get(`/api/this-week/calendar?week_start=${WEEK}`)).json();
+      assert.deepEqual(empty.sources, []);
+      assert.ok(empty.days.every((d) => d.events.length === 0));
     });
 
     test("the page and the import button, on a desk and a phone; then disconnect", async () => {
