@@ -2,6 +2,7 @@
 // storage until the call ends, then it is deleted. call_logs gets a one-line record only.
 import { normalizePhone } from "../directory.ts";
 import type { Env } from "../env.ts";
+import { createChurchInfo } from "./church.ts";
 import { Conversation, callSummary, type RelayInbound, type Snapshot } from "./conversation.ts";
 import { createPastoralData } from "./data.ts";
 import { streamAgentTurn } from "./llm.ts";
@@ -90,8 +91,10 @@ export class CallSession implements DurableObject {
     const data = createPastoralData(this.env);
     return new Conversation({
       data,
-      stream: (system, messages, onText, signal) => streamAgentTurn(this.env, system, messages, { onText, signal }),
-      runTool: (name, input, caller, pinOk) => runTool(name, input, { env: this.env, caller, pinOk, data, defer: (work) => this.ctx.waitUntil(work) }),
+      stream: (system, messages, onText, signal, speed) => streamAgentTurn(this.env, system, messages, { onText, signal, speed }),
+      runTool: (name, input, caller, pinOk, extras) =>
+        runTool(name, input, { env: this.env, caller, pinOk, data, defer: (work) => this.ctx.waitUntil(work), facts: extras?.facts, already: extras?.already }),
+      prefetch: (churchId) => createChurchInfo(this.env).prefetch(churchId),
     });
   }
 

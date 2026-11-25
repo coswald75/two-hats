@@ -85,14 +85,58 @@ export function bookSearchRequest(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGEN
     init: {
       method: "POST",
       headers: headers(env.SUPABASE_AGENT_KEY ?? "", "public"),
-      body: JSON.stringify({ query_text: query, match_count: 1, work_filter: null, author_filter: author }),
+      body: JSON.stringify({ query_text: query, match_count: author ? 1 : 2, work_filter: null, author_filter: author || null }),
     },
   };
 }
 
-function clip(text: string): string {
+export const SEARCH_TIMEOUT_MS = 1_500;
+export const SEARCH_MAX_HITS = 3;
+export const SEARCH_EXCERPT = 160;
+
+const embeddingCache = new Map<string, number[]>();
+const MAX_EMBED_CACHE = 80;
+
+export function cacheKeyForQuery(query: string): string {
+  return query.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 200);
+}
+
+export function cachedEmbedding(query: string): number[] | null {
+  return embeddingCache.get(cacheKeyForQuery(query)) ?? null;
+}
+
+export function rememberEmbedding(query: string, embedding: number[]): void {
+  const key = cacheKeyForQuery(query);
+  if (!key || !embedding.length) return;
+  if (embeddingCache.size >= MAX_EMBED_CACHE) {
+    const first = embeddingCache.keys().next().value;
+    if (first) embeddingCache.delete(first);
+  }
+  embeddingCache.set(key, embedding);
+}
+
+export function clearEmbeddingCache(): void {
+  embeddingCache.clear();
+}
+
+export function clip(text: string, max = SEARCH_EXCERPT): string {
   const clean = spokenText(text).replace(/\s+/g, " ").trim();
-  return clean.length > 280 ? `${clean.slice(0, 277)}...` : clean;
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, Math.max(0, max - 3))}...`;
+}
+
+export function trimHits(hits: TeachingHit[], limit = SEARCH_MAX_HITS): TeachingHit[] {
+  const seen = new Set<string>();
+  const out: TeachingHit[] = [];
+  for (const hit of hits) {
+    const excerpt = clip(hit.excerpt);
+    const key = `${hit.kind}:${hit.title}:${excerpt}`.toLowerCase();
+    if (seen.has(key) || !excerpt) continue;
+    seen.add(key);
+    out.push({ ...hit, excerpt });
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 export function parseSermonRows(data: unknown): TeachingHit[] {
@@ -281,8 +325,14 @@ export class SupabasePastoralData implements PastoralData {
   async searchTeaching(query: string): Promise<TeachingHit[]> {
     const text = query.trim().slice(0, 500);
     if (!text) return [];
-    const [sermons, books] = await Promise.all([this.sermons(text), this.books(text)]);
-    return [...sermons, ...books];
+    // Sermons and books start together. If sermons arrive first, books only get a short extra wait
+    // so one slow source cannot hold the call at the old 8-second timeout.
+    const sermonsWork = this.sermons(text);
+    const booksWork = this.books(text);
+    const sermons = await settleHits(sermonsWork, SEARCH_TIMEOUT_MS);
+    const bookWait = sermons.length ? 400 : SEARCH_TIMEOUT_MS;
+    const books = await settleHits(booksWork, bookWait);
+    return trimHits([...sermons, ...books]);
   }
 
   async recordCall(record: CallRecordInput): Promise<void> {
@@ -341,41 +391,55 @@ export class SupabasePastoralData implements PastoralData {
   private async sermons(query: string): Promise<TeachingHit[]> {
     const key = this.env.VOYAGE_API_KEY?.trim();
     if (!key) return [];
-    const voyage = voyageRequest(key, query);
-    let embedded: Response;
-    try {
-      embedded = await this.fetchImpl(voyage.url, { ...voyage.init, signal: AbortSignal.timeout(8_000) });
-    } catch {
-      throw new DataError(0, "voyage_unreachable");
+    let embedding = cachedEmbedding(query);
+    if (!embedding) {
+      const voyage = voyageRequest(key, query);
+      let embedded: Response;
+      try {
+        embedded = await this.fetchImpl(voyage.url, { ...voyage.init, signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS) });
+      } catch {
+        throw new DataError(0, "voyage_unreachable");
+      }
+      if (!embedded.ok) throw new DataError(embedded.status, `voyage_http_${embedded.status}`);
+      const body = (await readJson(embedded)) as { data?: { embedding?: number[] }[] } | null;
+      embedding = body?.data?.[0]?.embedding ?? [];
+      if (!embedding.length) throw new DataError(0, "voyage_empty");
+      rememberEmbedding(query, embedding);
     }
-    if (!embedded.ok) throw new DataError(embedded.status, `voyage_http_${embedded.status}`);
-    const body = (await readJson(embedded)) as { data?: { embedding?: number[] }[] } | null;
-    const embedding = body?.data?.[0]?.embedding;
-    if (!embedding?.length) throw new DataError(0, "voyage_empty");
     const request = sermonSearchRequest(this.env, query, embedding);
     const rows = await this.fetchRpc(request);
     return parseSermonRows(rows);
   }
 
   private async books(query: string): Promise<TeachingHit[]> {
-    const batches = await Promise.all(
-      BOOK_AUTHORS.map(async (author) => {
-        const request = bookSearchRequest(this.env, query, author);
-        return parseBookRows(await this.fetchRpc(request));
-      }),
-    );
-    return batches.flat();
+    // One book RPC for all three authors, instead of three embeddings that can each sit until timeout.
+    const request = bookSearchRequest(this.env, query, "");
+    return parseBookRows(await this.fetchRpc(request));
   }
 
   private async fetchRpc(request: { url: string; init: RequestInit }): Promise<unknown> {
     let response: Response;
     try {
-      response = await this.fetchImpl(request.url, { ...request.init, signal: AbortSignal.timeout(8_000) });
+      response = await this.fetchImpl(request.url, { ...request.init, signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS) });
     } catch {
       throw new DataError(0, "supabase_unreachable");
     }
     if (!response.ok) throw new DataError(response.status, `supabase_http_${response.status}`);
     return readJson(response);
+  }
+}
+
+async function settleHits(work: Promise<TeachingHit[]>, ms: number): Promise<TeachingHit[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work.catch(() => [] as TeachingHit[]),
+      new Promise<TeachingHit[]>((resolve) => {
+        timer = setTimeout(() => resolve([]), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 

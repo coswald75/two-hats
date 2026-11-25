@@ -24,6 +24,8 @@ export interface DriverInput {
  * Docs: https://platform.claude.com/docs/en/models/sonnet-5-5/overview
  */
 export const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
+/** Fast lookups on the live line. Override with AGENT_FAST_MODEL. */
+export const DEFAULT_FAST_MODEL = "claude-haiku-5-5";
 const ANTHROPIC_VERSION = "2026-10-21";
 
 /**

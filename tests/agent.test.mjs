@@ -2,16 +2,16 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { describe, test } from "node:test";
-import { Conversation } from "../call/src/agent/conversation.ts";
+import { Conversation, toolFiller } from "../call/src/agent/conversation.ts";
 import { FallbackPastoralData, SamplePastoralData } from "../call/src/agent/data.ts";
 import { agentAnthropicRequest, agentModel, streamAgentTurn } from "../call/src/agent/llm.ts";
 import { hashPin } from "../call/src/agent/pin.ts";
-import { agentSystemPrompt } from "../call/src/agent/prompt.ts";
+import { agentSystemPrompt, isTeachingSpeech } from "../call/src/agent/prompt.ts";
 import { handleAgent, handleRelay, MENU_COPY, relaySignatureOk } from "../call/src/agent/route.ts";
 import { classifyMessage, safeRecordingUrl } from "../call/src/agent/message.ts";
 import { sampleLookup, samplePrayer } from "../call/src/agent/sample.ts";
 import { spokenText, TokenBuffer } from "../call/src/agent/speak.ts";
-import { bookSearchRequest, DataError, sermonSearchRequest, SupabasePastoralData, voyageRequest } from "../call/src/agent/supabase.ts";
+import { bookSearchRequest, cachedEmbedding, cacheKeyForQuery, clearEmbeddingCache, DataError, rememberEmbedding, sermonSearchRequest, SupabasePastoralData, trimHits, voyageRequest } from "../call/src/agent/supabase.ts";
 import { runTool } from "../call/src/agent/tools.ts";
 import { unknownCaller } from "../call/src/agent/types.ts";
 import worker from "../call/src/index.ts";
@@ -531,6 +531,20 @@ describe("teaching requests", () => {
       assert.equal(book.url, "https://db.example/rest/v1/rpc/book_semantic_search_text");
       assert.equal(JSON.parse(book.init.body).author_filter, author);
     }
+    const unfiltered = bookSearchRequest(cfg, "conscience", "");
+    assert.equal(JSON.parse(unfiltered.init.body).author_filter, null);
+    assert.equal(JSON.parse(unfiltered.init.body).match_count, 2);
+  });
+
+  test("teaching hits are trimmed to three short excerpts, and embeddings are cached", () => {
+    clearEmbeddingCache();
+    const hits = [1, 2, 3, 4].map((i) => ({ kind: "sermon", title: `Talk ${i}`, author: null, date: null, excerpt: "A".repeat(200) }));
+    const out = trimHits(hits);
+    assert.equal(out.length, 3);
+    assert.ok(out.every((hit) => hit.excerpt.length <= 160));
+    rememberEmbedding("Total Depravity", [1, 2, 3]);
+    assert.deepEqual(cachedEmbedding("total   depravity"), [1, 2, 3]);
+    assert.equal(cacheKeyForQuery("  Total   Depravity "), "total depravity");
   });
 });
 
@@ -544,6 +558,13 @@ describe("streaming", () => {
     assert.equal(body.output_config.effort, "low");
     assert.equal(body.temperature, undefined);
     assert.equal(request.init.headers["anthropic-version"], "2026-10-21");
+    assert.equal(body.system[0].type, "text");
+    assert.equal(body.system[0].text, "Be brief.");
+    assert.deepEqual(body.system[0].cache_control, { type: "ephemeral" });
+    assert.deepEqual(body.tools.at(-1).cache_control, { type: "ephemeral" });
+    assert.equal(body.tools[0].cache_control, undefined);
+    assert.equal(agentModel({}, "anthropic", "fast"), "claude-haiku-5-5");
+    assert.equal(agentModel({}, "anthropic", "default"), "claude-sonnet-5-5");
 
     const sse = [
       'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello there."}}',
@@ -635,6 +656,133 @@ describe("streaming", () => {
     assert.equal(last.role, "assistant");
     assert.equal(last.content, heard.slice(0, 12));
     assert.doesNotMatch(last.content, /Do not say/);
+  });
+
+  test("a failed fast model call falls back to Sonnet", async () => {
+    const models = [];
+    const sse = [
+      'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Sunday at 10."}}',
+      "",
+      'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}',
+      "",
+    ].join("\n");
+    const result = await streamAgentTurn({ ANTHROPIC_API_KEY: "key" }, "sys", [{ role: "user", content: "hi" }], { onText() {}, speed: "fast" }, async (_url, init) => {
+      const body = JSON.parse(init.body);
+      models.push(body.model);
+      if (body.model === "claude-haiku-5-5") return new Response("no", { status: 500 });
+      return new Response(sse, { status: 200 });
+    });
+    assert.deepEqual(models, ["claude-haiku-5-5", "claude-sonnet-5-5"]);
+    assert.equal(result.text, "Sunday at 10.");
+  });
+
+  test("a late first token on the fast model falls back to Sonnet", async () => {
+    const models = [];
+    const sse = [
+      'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Sunday at 10."}}',
+      "",
+      'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}',
+      "",
+    ].join("\n");
+    const result = await streamAgentTurn({ ANTHROPIC_API_KEY: "key" }, "sys", [{ role: "user", content: "hi" }], { onText() {}, speed: "fast" }, async (_url, init) => {
+      const body = JSON.parse(init.body);
+      models.push(body.model);
+      if (body.model === "claude-haiku-5-5") {
+        return await new Promise((_, reject) => {
+          const timer = setTimeout(() => reject(new Error("should have been aborted")), 3_000);
+          init.signal.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(new DOMException("The operation was aborted", "AbortError"));
+          });
+        });
+      }
+      return new Response(sse, { status: 200 });
+    });
+    assert.deepEqual(models, ["claude-haiku-5-5", "claude-sonnet-5-5"]);
+    assert.equal(result.text, "Sunday at 10.");
+  });
+
+  test("a tool lookup speaks a short filler that is not added to the transcript", async () => {
+    const convo = new Conversation({
+      data: sampleData(),
+      async stream(_system, messages, onText) {
+        const last = messages.at(-1);
+        if (typeof last?.content === "string") {
+          return { text: "", toolCalls: [{ id: "toolu_1", name: "church_schedule", input: {} }], stop: "tool_use" };
+        }
+        onText("Wednesday at 7, the men's meeting.");
+        return { text: "Wednesday at 7, the men's meeting.", toolCalls: [], stop: "end" };
+      },
+      async runTool() {
+        return "Wednesday 7 PM, Men's meeting.";
+      },
+    });
+    const sent = [];
+    await convo.handle(
+      { type: "setup", from: "+19135550999", customParameters: { opening: "What's on the calendar?" } },
+      { text: (token, last) => sent.push({ token, last }) },
+      new AbortController().signal,
+    );
+    const spoken = sent.map((item) => item.token).join("");
+    assert.match(spoken, /Let me pull that up\.|One moment\.|I'll check\.|Give me a second\.|Looking that up now\./);
+    assert.match(spoken, /men's meeting/i);
+    assert.doesNotMatch(JSON.stringify(convo.messages), /Let me pull that up|One moment|I'll check|Give me a second|Looking that up now/);
+    assert.equal(typeof toolFiller(0), "string");
+  });
+
+  test("facts loaded at connect are in the voice prompt", async () => {
+    let system = "";
+    let speed;
+    const convo = new Conversation({
+      data: sampleData(),
+      prefetch: async () => ({ calendar: "Wednesday 7 PM, Men's meeting.", serviceTimes: "Sunday at 10 AM." }),
+      async stream(sys, _messages, onText, _signal, used) {
+        system = sys;
+        speed = used;
+        onText("Wednesday at 7, the men's meeting.");
+        return { text: "Wednesday at 7, the men's meeting.", toolCalls: [], stop: "end" };
+      },
+      async runTool() {
+        return "";
+      },
+    });
+    await convo.handle(
+      { type: "setup", from: "+19135550999", customParameters: { opening: "What's on the calendar this week?" } },
+      { text() {} },
+      new AbortController().signal,
+    );
+    assert.match(system, /Already on file/);
+    assert.match(system, /Men's meeting/);
+    assert.match(system, /Sunday at 10 AM/);
+    assert.equal(speed, "fast");
+    assert.match(convo.facts.calendar, /Men's meeting/);
+  });
+
+  test("teaching questions use Sonnet, and calendar questions do not count as teaching", async () => {
+    const speeds = [];
+    const convo = new Conversation({
+      data: sampleData(),
+      async stream(_system, _messages, onText, _signal, speed) {
+        speeds.push(speed);
+        onText("Total depravity means we need grace.");
+        return { text: "Total depravity means we need grace.", toolCalls: [], stop: "end" };
+      },
+      async runTool() {
+        return "";
+      },
+    });
+    await convo.handle(
+      { type: "prompt", voicePrompt: "Tell me about total depravity.", last: true },
+      { text() {} },
+      new AbortController().signal,
+    );
+    assert.deepEqual(speeds, ["default"]);
+    assert.equal(isTeachingSpeech("tell me about total depravity"), true);
+    assert.equal(isTeachingSpeech("Can I get a John 15 outline?"), true);
+    assert.equal(isTeachingSpeech("What's on the calendar this week?"), false);
+    assert.equal(isTeachingSpeech("tell me about the calendar"), false);
+    assert.equal(isTeachingSpeech("thanks"), false);
+    assert.equal(isTeachingSpeech("What time is Sunday service?"), false);
   });
 });
 

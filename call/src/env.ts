@@ -15,6 +15,8 @@ export interface Env {
   ESV_API_KEY?: string;
   /** Live assistant model. Default claude-sonnet-5-5. The DRIVER plan still uses ANTHROPIC_MODEL. */
   AGENT_MODEL?: string;
+  /** Fast model for simple live lookups. Default claude-haiku-5-5. Falls back to AGENT_MODEL after about one second. */
+  AGENT_FAST_MODEL?: string;
   /** PostgREST origin, like https://<ref>.supabase.co. No trailing path. */
   SUPABASE_URL?: string;
   /** Server key for PostgREST. service role or another key that can read twohats and call the sermon RPCs. */

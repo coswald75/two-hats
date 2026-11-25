@@ -25,7 +25,7 @@ export const AGENT_TOOL_SCHEMAS: ToolSchema[] = [
   },
   {
     name: "church_info",
-    description: "The church's approved facts from ProvBot: service times, location, what to expect, kids, beliefs, ministries, community groups, giving, leadership, contact. Call this before answering any question about the church itself.",
+    description: "One church fact from ProvBot, only the topic he asked about: service times, location, what to expect, kids, beliefs, ministries, groups, giving, leadership, or contact. Do not call this more than once.",
     input_schema: { type: "object", properties: { topic: { type: "string", description: "What he is asking about, like service times or kids." } }, required: ["topic"] },
   },
   {
@@ -120,7 +120,7 @@ export const EXAM_TOOL_SCHEMAS: ToolSchema[] = [
 const EXAM_TOOLS: ToolName[] = ["exam_question", "save_exam_attempt"];
 
 /** The live phone line keeps to quick lookups, plus exam practice. Everything bigger becomes an emailed report. */
-export const VOICE_TOOL_NAMES: ToolName[] = ["church_schedule", "church_info", "contact_info", "upcoming_dates", "email_report", ...EXAM_TOOLS];
+export const VOICE_TOOL_NAMES: ToolName[] = ["church_schedule", "church_info", "contact_info", "upcoming_dates", "search_teaching", "email_report", ...EXAM_TOOLS];
 export const VOICE_TOOL_SCHEMAS: ToolSchema[] = [...AGENT_TOOL_SCHEMAS.filter((tool) => VOICE_TOOL_NAMES.includes(tool.name)), ...EXAM_TOOL_SCHEMAS];
 
 export interface ToolContext {
@@ -137,6 +137,10 @@ export interface ToolContext {
   defer?: (work: Promise<unknown>) => void;
   /** Texts ignore the live-call topic switches. */
   channel?: "voice" | "sms";
+  /** Calendar and service times loaded when the call connected. */
+  facts?: import("./church.ts").CallFacts | null;
+  /** Tools already used on this turn, so church_info is not fetched twice. */
+  already?: Set<string>;
 }
 
 export function gateTool(name: ToolName, caller: CallerRecord, pinOk: boolean): string | null {
@@ -193,8 +197,22 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
   try {
     if (name === "search_teaching") return await searchTeaching(String(input.query ?? ""), ctx);
     const church = ctx.church ?? createChurchInfo(ctx.env, fetchImpl);
-    if (name === "church_info") return await church.churchInfo();
-    if (name === "church_schedule") return await church.schedule(ctx.caller.churchId);
+    if (name === "church_info") {
+      if (ctx.already?.has("church_info")) {
+        return "You already have that church fact from earlier in this call. Answer from it. Do not call church_info again.";
+      }
+      const topic = String(input.topic ?? "");
+      if (ctx.facts?.serviceTimes && /service|sunday|worship|time/i.test(topic || "service")) {
+        return `Service times: ${ctx.facts.serviceTimes}`;
+      }
+      return await church.churchInfo(topic);
+    }
+    if (name === "church_schedule") {
+      if (ctx.facts?.calendar) {
+        return `Read the church calendar to him, in one or two sentences, at most four items: ${ctx.facts.calendar}`;
+      }
+      return await church.schedule(ctx.caller.churchId);
+    }
     if (name === "recent_sermons") return await church.recentSermons(Number(input.limit ?? 5));
     if (name === "teaching_topic") return await church.topic(String(input.topic ?? ""));
     if (name === "pastor_availability") return await church.openSlots(Number(input.days ?? 14));
