@@ -143,6 +143,16 @@ export interface ConnectorView {
   connected_at: string | null;
   missing: string[];
 }
+export interface WeekCalendar {
+  week_start: string;
+  today: string;
+  days: { date: string; label: string; events: { time: string | null; title: string; sources: ConnectorProvider[] }[] }[];
+  sources: { provider: ConnectorProvider; name: string; status: "ok" | "reconnect" }[];
+  updated_at: string;
+  sample: boolean;
+}
+export const weekCalendar = (week_start: string) => call<WeekCalendar>(`/api/this-week/calendar?week_start=${encodeURIComponent(week_start)}`);
+
 export const connectorApi = {
   list: () => call<{ connectors: ConnectorView[] }>("/api/connectors"),
   connect: (p: ConnectorProvider) => call<{ url: string }>(`/api/connectors/${p}/connect`, {}),

@@ -1,7 +1,7 @@
 // Connectors: the church's Google Calendar and Planning Center, connected once by a leader on the board.
 // OAuth authorization code with PKCE. Tokens are encrypted (AES-GCM, CONNECTOR_KEY) and kept server
 // side per church in twohats.connectors; they never go to the browser and are never logged. The only
-// thing read today is a week's events, for the Podcast Planning dates box.
+// thing read is a week's events: for the Podcast Planning dates box and This Week's calendar.
 import { serviceClient, supabaseConfigured } from "@two-hats/shared/supabase";
 import type { Props } from "@two-hats/shared/identity";
 
@@ -267,6 +267,7 @@ export async function finishConnect(env: ConnectorEnv, props: Props | null, p: P
       .from("connectors")
       .upsert({ church_id: saved.church_id, provider: p, account_label: label, token_sealed, connected_at: new Date().toISOString(), connected_by: UUID.test(saved.person_id ?? "") ? saved.person_id : null }, { onConflict: "church_id,provider" });
     if (error) throw new Error(`Connector save failed (${error.code}: ${clip(error.message)}).`);
+    await bumpCalendar(env, saved.church_id);
     return back(`connected=${p}`);
   } catch (error) {
     // Which step failed, and the error's own words (no tokens are in them).
@@ -278,6 +279,7 @@ export async function finishConnect(env: ConnectorEnv, props: Props | null, p: P
 export async function disconnect(env: ConnectorEnv, props: Props, p: Provider) {
   const { error } = await serviceClient(env).from("connectors").delete().eq("church_id", props.church_id).eq("provider", p);
   if (error) throw new Error(`Connector delete failed (${error.code}).`);
+  await bumpCalendar(env, props.church_id);
   return { disconnected: true };
 }
 
@@ -312,19 +314,21 @@ const when = (iso: string, allDay: boolean) =>
     ? new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })
     : new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: TZ });
 
-export async function weekEvents(env: ConnectorEnv, props: Props, p: Provider, weekStart: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) throw new ConnectorError(400, "Pick a week.");
-  const token = await accessToken(env, props.church_id, p);
+/** One event as read from a calendar: a start (an instant, or a date for all-day) and a title. */
+export interface CalEvent { start: string; all_day: boolean; title: string }
+
+async function readEvents(env: ConnectorEnv, churchId: string, p: Provider, weekStart: string): Promise<CalEvent[]> {
+  const token = await accessToken(env, churchId, p);
   const from = chicagoMidnight(weekStart).toISOString();
   const to = chicagoMidnight(addDays(weekStart, 7)).toISOString();
-  const lines: string[] = [];
+  const events: CalEvent[] = [];
   if (p === "google-calendar") {
     const q = new URLSearchParams({ timeMin: from, timeMax: to, singleEvents: "true", orderBy: "startTime", maxResults: "50" });
     const data = (await apiJson(`${urls(env, p).api}/calendar/v3/calendars/primary/events?${q}`, token, p)) as { items?: { summary?: string; start?: { dateTime?: string; date?: string }; status?: string }[] };
     for (const e of data.items ?? []) {
-      if (e.status === "cancelled" || !e.summary) continue;
+      if (e.status === "cancelled" || !e.summary?.trim()) continue;
       const start = e.start?.dateTime ?? e.start?.date;
-      if (start) lines.push(`${when(start, !e.start?.dateTime)}: ${e.summary.trim().slice(0, 200)}`);
+      if (start) events.push({ start, all_day: !e.start?.dateTime, title: e.summary.trim().slice(0, 200) });
     }
   } else {
     const q = `where[starts_at][gte]=${encodeURIComponent(from)}&where[starts_at][lt]=${encodeURIComponent(to)}&include=event&order=starts_at&per_page=50`;
@@ -336,12 +340,132 @@ export async function weekEvents(env: ConnectorEnv, props: Props, p: Provider, w
     for (const e of data.data ?? []) {
       const name = names.get(e.relationships?.event?.data?.id)?.trim();
       const start = e.attributes?.starts_at;
-      if (name && start) lines.push(`${when(start, !!e.attributes?.all_day_event)}: ${name.slice(0, 200)}`);
+      if (name && start) events.push({ start, all_day: !!e.attributes?.all_day_event, title: name.slice(0, 200) });
     }
   }
+  return events;
+}
+
+export async function weekEvents(env: ConnectorEnv, props: Props, p: Provider, weekStart: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) throw new ConnectorError(400, "Pick a week.");
+  const events = await readEvents(env, props.church_id, p, weekStart);
   return {
-    lines,
+    lines: events.map((e) => `${when(e.start, e.all_day)}: ${e.title}`),
     // Planning Center's API has no prayer list to read; prayer requests stay typed in.
     note: p === "planning-center" ? "Events only. Planning Center has no prayer list we can read, so add prayer requests yourself." : null,
   };
+}
+
+// ---------- This Week's calendar ----------
+
+export interface WeekEvent { time: string | null; title: string; sources: Provider[] }
+export interface WeekCalendar {
+  week_start: string;
+  today: string;
+  days: { date: string; label: string; events: WeekEvent[] }[];
+  /** Connected calendars only. "reconnect" when one couldn't be read. */
+  sources: { provider: Provider; name: string; status: "ok" | "reconnect" }[];
+  updated_at: string;
+  sample: boolean;
+}
+
+const CACHE_SECONDS = 15 * 60;
+const genKey = (churchId: string) => `th:cal-gen:${churchId}`;
+const calKey = (churchId: string, gen: string, weekStart: string) => `th:cal:${churchId}:${gen}:${weekStart}`;
+/** Connecting or disconnecting starts a new generation, so the cached week is dropped at once. */
+async function bumpCalendar(env: ConnectorEnv, churchId: string) {
+  await env.OAUTH_KV.put(genKey(churchId), crypto.randomUUID());
+}
+
+const chicagoDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+const dayLabel = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
+/** Two calendars often hold the same event: same start minute and the same words make one line. */
+const sameKey = (e: CalEvent) => `${e.all_day ? e.start.slice(0, 10) : Math.floor(Date.parse(e.start) / 60_000)}|${e.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
+
+export function arrangeWeek(weekStart: string, read: { provider: Provider; events: CalEvent[] }[]): WeekCalendar["days"] {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const merged = new Map<string, { day: string; sort: number; time: string | null; title: string; sources: Provider[] }>();
+  for (const { provider, events } of read) {
+    for (const e of events) {
+      const key = sameKey(e);
+      const found = merged.get(key);
+      if (found) {
+        if (!found.sources.includes(provider)) found.sources.push(provider);
+        continue;
+      }
+      // An all-day event that began before Monday shows on Monday.
+      const raw = e.all_day ? e.start.slice(0, 10) : chicagoDay(e.start);
+      const day = raw < weekStart ? weekStart : raw;
+      if (day > days[6]!) continue;
+      merged.set(key, { day, sort: e.all_day ? -1 : Date.parse(e.start), time: e.all_day ? null : timeLabel(e.start), title: e.title, sources: [provider] });
+    }
+  }
+  const all = [...merged.values()].sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title));
+  return days.map((date) => ({
+    date,
+    label: dayLabel(date),
+    events: all.filter((e) => e.day === date).map(({ time, title, sources }) => ({ time, title, sources: PROVIDERS.filter((p) => sources.includes(p)) })),
+  }));
+}
+
+/** Made-up events for the demo church only, so the demo board shows the section with no real calendar. */
+function sampleWeek(weekStart: string): { provider: Provider; events: CalEvent[] }[] {
+  const at = (n: number, hm: string) => chicagoMidnight(addDays(weekStart, n)).getTime() + (Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3))) * 60_000;
+  const iso = (n: number, hm: string) => new Date(at(n, hm)).toISOString();
+  return [
+    { provider: "google-calendar", events: [
+      { start: iso(1, "19:00"), all_day: false, title: "Elders meeting" },
+      { start: iso(2, "06:00"), all_day: false, title: "Men's prayer breakfast" },
+      { start: addDays(weekStart, 3), all_day: true, title: "Church office closed" },
+      { start: iso(6, "10:00"), all_day: false, title: "Sunday worship" },
+    ] },
+    { provider: "planning-center", events: [
+      { start: iso(2, "06:00"), all_day: false, title: "Men's Prayer Breakfast" },
+      { start: iso(2, "19:00"), all_day: false, title: "Midweek service" },
+      { start: iso(5, "08:00"), all_day: false, title: "Men's work morning at the church" },
+      { start: iso(6, "09:15"), all_day: false, title: "Prayer before the service" },
+      { start: iso(6, "10:00"), all_day: false, title: "Sunday worship" },
+    ] },
+  ];
+}
+
+export async function thisWeekCalendar(env: ConnectorEnv, props: Props, weekStart: string, opts: { sampleChurchIds: (string | null)[]; now?: Date }): Promise<WeekCalendar> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) throw new ConnectorError(400, "Pick a week.");
+  const now = opts.now ?? new Date();
+  const today = chicagoDay(now.toISOString());
+  const churchId = props.church_id;
+  const gen = (await env.OAUTH_KV.get(genKey(churchId))) ?? "0";
+  const cached = await env.OAUTH_KV.get<WeekCalendar>(calKey(churchId, gen, weekStart), "json");
+  if (cached) return { ...cached, today };
+
+  const rows = supabaseConfigured(env)
+    ? (((await serviceClient(env).from("connectors").select("provider").eq("church_id", churchId)).data ?? []) as { provider: Provider }[])
+    : [];
+  const connected = PROVIDERS.filter((p) => !missingFor(env, p).length && rows.some((r) => r.provider === p));
+  if (!connected.length && opts.sampleChurchIds.includes(churchId)) {
+    return { week_start: weekStart, today, days: arrangeWeek(weekStart, sampleWeek(weekStart)), sources: PROVIDERS.map((p) => ({ provider: p, name: NAME[p], status: "ok" as const })), updated_at: now.toISOString(), sample: true };
+  }
+  const read = await Promise.all(
+    connected.map(async (p) => {
+      try {
+        return { provider: p, events: await readEvents(env, churchId, p, weekStart), ok: true };
+      } catch (error) {
+        // The provider and a short reason only: never a token or an event.
+        console.error("this-week calendar read failed", JSON.stringify({ provider: p, status: error instanceof ConnectorError ? error.status : null }));
+        return { provider: p, events: [] as CalEvent[], ok: false };
+      }
+    }),
+  );
+  const result: WeekCalendar = {
+    week_start: weekStart,
+    today,
+    days: arrangeWeek(weekStart, read),
+    sources: read.map((r) => ({ provider: r.provider, name: NAME[r.provider], status: r.ok ? ("ok" as const) : ("reconnect" as const) })),
+    updated_at: now.toISOString(),
+    sample: false,
+  };
+  // Only a clean read is kept; a calendar that failed is tried again on the next visit.
+  if (read.every((r) => r.ok)) await env.OAUTH_KV.put(calKey(churchId, gen, weekStart), JSON.stringify(result), { expirationTtl: CACHE_SECONDS });
+  return result;
 }
