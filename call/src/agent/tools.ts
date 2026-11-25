@@ -20,7 +20,7 @@ export interface ToolSchema {
 export const AGENT_TOOL_SCHEMAS: ToolSchema[] = [
   {
     name: "search_teaching",
-    description: "Search Providence sermons and the Watson, Gouge, and Baxter books. Call this before a teaching question. Summarize. Do not read a long excerpt aloud.",
+    description: "Search Providence sermons and the Watson, Gouge, and Baxter books. Call this before a teaching or doctrine question. Summarize. Do not read a long excerpt aloud. If nothing matches, still answer a standard doctrine question live from your own knowledge.",
     input_schema: { type: "object", properties: { query: { type: "string", description: "The topic or question." } }, required: ["query"] },
   },
   {
@@ -243,10 +243,18 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
 
 async function searchTeaching(query: string, ctx: ToolContext): Promise<string> {
   const hits = await ctx.data.searchTeaching(query);
-  if (!hits.length) return "Nothing in the teaching archive matched. Say so, and offer to stay with a scripture reference.";
+  if (!hits.length) {
+    return [
+      "No archive match for this question.",
+      "If it is a standard Christian doctrine (such as the Trinity, election, justification by faith, or total depravity), answer live in one or two short sentences from your own knowledge, in a Reformed, confessional way consistent with the church's public beliefs.",
+      "If you quote a verse, quote the ESV, or give the reference only if you are not sure of the wording.",
+      "Do not name a sermon or book you did not retrieve. Never say you do not have anything on a standard doctrine.",
+      "Then offer to email a fuller outline. If he asked for a Bible study outline, call email_report instead of answering at length.",
+    ].join(" ");
+  }
   const label = hits.every((hit) => hit.kind === "sample")
     ? "Sample library, not the live sermon archive. Say that this is sample material."
-    : "Archive results. Summarize in one or two sentences and name the work.";
+    : "Archive results. Summarize in one or two sentences and name the work you actually retrieved. Do not claim a source that is not listed here.";
   return `${label} ${hits.slice(0, 6).map(formatHit).join(" ")}`;
 }
 
