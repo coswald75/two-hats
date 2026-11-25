@@ -62,7 +62,7 @@ export class SupabaseStore implements Store {
   private async snapshot(churchId: string, items: Item[], recentActivity = false): Promise<ChurchData> {
     const itemIds = items.map((i) => i.id);
     const since = new Date(Date.now() - ACTIVITY_WINDOW_DAYS * DAY).toISOString();
-    const [church, people, memberships, teams, itemEvents, recentEvents] = await Promise.all([
+    const [church, people, memberships, teams, itemEvents, recentEvents, usage] = await Promise.all([
       this.church(churchId),
       this.db.from("people").select("id, first_name, last_name").eq("church_id", churchId),
       this.db.from("memberships").select("person_id, role").eq("church_id", churchId),
@@ -72,6 +72,9 @@ export class SupabaseStore implements Store {
         : { data: [], error: null },
       recentActivity
         ? this.db.from("item_events").select(EVENT_COLUMNS).eq("church_id", churchId).gte("at", since).order("at", { ascending: false }).limit(1000)
+        : { data: [], error: null },
+      recentActivity
+        ? this.db.from("usage_events").select("person_id, tool, at").eq("church_id", churchId).gte("at", since).order("at", { ascending: false }).limit(1000)
         : { data: [], error: null },
     ]);
     const teamRows = must<{ id: string; name: string }[]>(teams, "load the teams");
@@ -90,6 +93,7 @@ export class SupabaseStore implements Store {
       teams: teamRows.map((t) => ({ ...t, person_ids: members.filter((m) => m.team_id === t.id).map((m) => m.person_id) })),
       items,
       events: [...must<ItemEvent[]>(itemEvents, "load the responses"), ...must<ItemEvent[]>(recentEvents, "load the responses")],
+      tool_uses: must<{ person_id: string; tool: string; at: string }[]>(usage, "load the usage"),
     };
   }
 

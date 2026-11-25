@@ -2,6 +2,7 @@ import { buildDriverPrompt, completeWithLlm, safetyFlags, type DriverPrompt } fr
 import type { Env } from "../env.ts";
 import { expandVerses } from "../esv.ts";
 import { createCallerMailer, createMailer, sendCallerNote, sendPlan, type Mailer } from "../mail.ts";
+import { recordCallerUsage } from "./usage.ts";
 import { createChurchInfo, speakDay, type ChurchInfo } from "./church.ts";
 import { examQuestionTool, saveExamAttemptTool } from "./exam.ts";
 import { logEvent } from "./log.ts";
@@ -325,6 +326,7 @@ async function driverPlan(situation: string, ctx: ToolContext, fetchImpl: typeof
     const written = await complete(prompt);
     const body = await expandVerses(written, ctx.env.ESV_API_KEY, fetchImpl);
     await sendPlan(mailer, ctx.env.TEST_EMAIL_TO, { callerName: ctx.caller.name || "Pastor", churchName: ctx.caller.churchName, body });
+    await recordCallerUsage(ctx.env, ctx.caller.churchId, ctx.caller.personId, "DRIVER plans", "driver_plan", fetchImpl);
     return [...preface, "The DRIVER plan has been emailed. Tell him it is on its way. Do not read the plan aloud."].join(" ");
   } catch {
     logEvent("agent_tool_failed", { tool: "driver_plan" });

@@ -6,6 +6,7 @@ import approved from "./content/feed-approved.json";
 import { serviceClient } from "@two-hats/shared/supabase";
 import { shippedAudio, shippedFeed } from "./podcast";
 import { memberChurches, TeamRefusal, type TeamEnv } from "./team";
+import { recordFeedHit } from "./usage";
 
 export interface AudioEnv extends TeamEnv {
   AUDIO_KV?: KVNamespace;
@@ -151,6 +152,7 @@ export async function feedRoute(env: AudioEnv, request: Request, url: URL): Prom
   if (!m || !["GET", "HEAD"].includes(request.method)) return new Response("Not found", { status: 404 });
   const church = await feedChurch(env, m[1]!);
   if (!church) return new Response("This feed link isn't active. Ask your pastor for the new one.", { status: 404, headers: { "x-robots-tag": "noindex" } });
+  void recordFeedHit(env, church.church_id, m[3] ?? null);
   const items = await teamFeedItems(env, church.church_id);
   if (m[3]) {
     // Only what's in this feed plays through it.

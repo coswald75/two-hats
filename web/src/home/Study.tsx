@@ -1,7 +1,7 @@
 // The ordination path, one week at a time, and the memory palace for Bible knowledge.
 import { useMemo, useState } from "preact/hooks";
 import { ApiError } from "../api";
-import { audioSrc, esvLink, home, isScripture, lessonFor, minutes, nowPlaying, weekOf, type Content, type HomeData, type Room, type Week } from "./model";
+import { audioSrc, esvLink, home, isScripture, lessonFor, minutes, heard, weekOf, type Content, type HomeData, type Room, type Week } from "./model";
 
 function Readings({ text }: { text: string }) {
   return (
@@ -190,7 +190,7 @@ function Listen({ content }: { content: Content }) {
               <article class="hb-card hb-track" key={a.id}>
                 <p class="hb-kicker">{a.week ? `Week ${a.week} · ` : ""}{minutes(a.seconds)}</p>
                 <p class="hb-note-title">{a.title}</p>
-                <audio controls preload="none" src={audioSrc(a.id)} onPlay={() => nowPlaying(a.title)} aria-label={`Listen: ${a.title}`} />
+                <audio controls preload="none" src={audioSrc(a.id)} onPlay={() => heard(a.id, a.title)} aria-label={`Listen: ${a.title}`} />
               </article>
             ))}
           </div>

@@ -7,6 +7,7 @@ import { assignHandles, CHAT_TURN_MAX, CHAT_TURNS_MAX, churchPathSlug, homePath,
 import { askWebBot, WebChatError } from "@two-hats/shared/web-chat";
 import type { CallAnnouncementEnv } from "@two-hats/shared/call-announcement";
 import type { MemberProps } from "./session";
+import { recordUsage } from "./usage";
 
 export interface TeamEnv extends IdentityEnv, CallAnnouncementEnv {
   /** The shared team password. A secret; temporary until each man has his own sign-in. */
@@ -240,6 +241,7 @@ export async function prepKing(env: TeamEnv, viewer: Viewer, ask: PrepKingAsk): 
     const status = response.status === 400 || response.status === 429 ? response.status : 502;
     throw new TeamRefusal(status, said ?? "Prep King didn't take that request. Try again in a few minutes.");
   }
+  if (who !== "unknown") await recordUsage(env, viewer.r.church_id, who, "Prep King");
   return { sent: true };
 }
 
@@ -261,7 +263,9 @@ export async function chat(env: TeamEnv, viewer: Viewer, rawMessages: unknown): 
   if (used >= CHATS_PER_HOUR) throw new TeamRefusal(429, "That's a lot of questions for one hour. Try again a little later.");
   await env.OAUTH_KV.put(key, String(used + 1), { expirationTtl: 3_700 });
   try {
-    return { reply: await askWebBot(env, { church_id: viewer.r.church_id, phone: viewer.man.phone, messages }) };
+    const reply = await askWebBot(env, { church_id: viewer.r.church_id, phone: viewer.man.phone, messages });
+    await recordUsage(env, viewer.r.church_id, viewer.man.person_id, "Web Bot");
+    return { reply };
   } catch (error) {
     if (error instanceof WebChatError) throw new TeamRefusal(error.status, error.message);
     throw error;

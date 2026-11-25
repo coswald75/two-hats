@@ -3,7 +3,7 @@ import type { Audience, BoardData, DraftEdits, ItemView } from "@two-hats/shared
 import { TabView, type DraftActions, type Tab } from "@two-hats/shared/ui/views";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
-import { parseHomePath } from "@two-hats/shared/team";
+import { parseActivityPath, parseHomePath } from "@two-hats/shared/team";
 import { api, ApiError, type Session, type TeamMe } from "./api";
 import { Home, TeamSignIn } from "./Home";
 import { Kickoff, KICKOFF_PATH } from "./Kickoff";
@@ -15,6 +15,7 @@ import { Planner } from "./Planner";
 import { PodcastPlanning } from "./PodcastPlanning";
 import { CONNECTORS_PATH, Connectors } from "./Connectors";
 import { SignIn } from "./SignIn";
+import { Activity } from "./Activity";
 
 const POLL_MS = 15_000;
 
@@ -24,7 +25,7 @@ const icon = (path: ComponentChildren) => (
 
 const PAGES: { tab: Tab; path: string; label: string; intro: string; icon: ComponentChildren }[] = [
   { tab: "week", path: "/this-week", label: "This Week", intro: "What's gone out to the men, and who has done it.", icon: icon(<><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></>) },
-  { tab: "team", path: "/team", label: "Team", intro: "Each man at a glance, and who may need a call.", icon: icon(<><circle cx="9" cy="8" r="3.5" /><path d="M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.900 6 5.500M16 5a3.500 3.500 0 0 1 0 6.500M18 15c1.600.8 2.600 2.500 3 5" /></>) },
+  { tab: "team", path: "/team", label: "Team", intro: "Each man at a glance, and who may need a call. Tap a tile to open his page or see his activity.", icon: icon(<><circle cx="9" cy="8" r="3.5" /><path d="M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.900 6 5.500M16 5a3.500 3.500 0 0 1 0 6.500M18 15c1.600.8 2.600 2.500 3 5" /></>) },
   { tab: "drafts", path: "/drafts", label: "Drafts", intro: "Nothing reaches the men until you approve it here.", icon: icon(<><path d="M5 20l1-4L16.500 5.500a2 2 0 0 1 3 3L9 19z" /><path d="M14.500 7.500l3 3" /></>) },
   { tab: "podcasts", path: "/podcasts", label: "Podcasts", intro: "Episodes for the men to hear on the way to work.", icon: icon(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>) },
 ];
@@ -54,7 +55,7 @@ function usePage() {
     setPathname(path);
     window.scrollTo(0, 0);
   }, []);
-  return [pageFor(pathname), go, pathname === KICKOFF_PATH, pathname] as const;
+  return [pageFor(pathname), go, pathname === KICKOFF_PATH, pathname, parseActivityPath(pathname)] as const;
 }
 
 /** "November 23 to 29", or "November 30 to December 6" across a month. week_of is the Monday. */
@@ -77,7 +78,8 @@ function Skeleton() {
 }
 
 function Board({ session, onSignedOut, homePath }: { session: Session; onSignedOut: () => void; homePath: string | null }) {
-  const [page, go, kickoff, pathname] = usePage();
+  const [page, go, kickoff, pathname, activity] = usePage();
+  const teamPage = page.tab === "team" || !!activity;
   const bots = isBotsPath(pathname);
   const connectors = pathname === CONNECTORS_PATH;
   // Onboarding and Bots bring their own page heads.
@@ -126,9 +128,9 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
   }, [load]);
 
   useEffect(() => {
-    document.title = `${connectors ? "Connectors" : bots ? botsTitle(pathname) : onboarding ? onboardingTitle(pathname) : kickoff ? "Weekly Kickoff" : page.label} · Two Hats`;
+    document.title = `${connectors ? "Connectors" : bots ? botsTitle(pathname) : onboarding ? onboardingTitle(pathname) : kickoff ? "Weekly Kickoff" : activity ? "Activity" : page.label} · Two Hats`;
     setActionError(null);
-  }, [page, kickoff, onboarding, bots, connectors, pathname]);
+  }, [page, kickoff, onboarding, bots, connectors, pathname, activity]);
 
   const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData }>) => {
     setBusy(item.id);
@@ -172,9 +174,9 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
         <nav class="tabs" aria-label="Board">
           {MENU_PAGES.map((p) => (
             <a
-              class={p === page && !onboarding ? "tab-link active" : "tab-link"}
+              class={(p === page || (p.tab === "team" && activity)) && !onboarding ? "tab-link active" : "tab-link"}
               href={p.path}
-              aria-current={p === page && !onboarding ? "page" : undefined}
+              aria-current={(p === page || (p.tab === "team" && activity)) && !onboarding ? "page" : undefined}
               key={p.tab}
               onClick={(event) => {
                 event.preventDefault();
@@ -232,12 +234,12 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
           <button class="text-link" onClick={signOut}>Sign out</button>
         </div>
       </aside>
-      <main class={!onboarding && page.tab === "podcasts" ? "page wide" : !onboarding && page.tab === "week" ? "page week" : "page"}>
+      <main class={!onboarding && !activity && page.tab === "podcasts" ? "page wide" : !onboarding && !activity && page.tab === "week" ? "page week" : "page"}>
         {bots && <Bots pathname={pathname} go={go} board={board} />}
         {connectors && <Connectors />}
         {onboarding && !bots && !connectors && <Onboarding pathname={pathname} go={go} />}
         {/* The planner brings its own heading once the board is there. */}
-        {!onboarding && (page.tab !== "podcasts" || !board) && (
+        {!onboarding && !activity && (page.tab !== "podcasts" || !board) && (
           <header class="page-head">
             <p class="eyebrow">{board ? (page.tab === "week" ? `Week of ${weekTitle(board)}` : board.church.name) : " "}</p>
             <h1>{page.label}</h1>
@@ -256,11 +258,12 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
         {!onboarding && !board && !loadError && <Skeleton />}
         {!onboarding && board && actions && (
           <>
-            {page.tab === "week" && !kickoff && <WeekPage board={board} go={go} />}
+            {!activity && page.tab === "week" && !kickoff && <WeekPage board={board} go={go} />}
             {kickoff && <Kickoff onFailure={failed} go={go} />}
             {page.tab === "podcasts" && !kickoff && (samplePlanner ? <Planner onFailure={failed} go={go} /> : <PodcastPlanning onUnavailable={() => setSamplePlanner(true)} />)}
             {/* The episode list sits under the planner only when there is no plan (the sample planner). */}
-            {!kickoff && page.tab !== "week" && (page.tab !== "podcasts" || samplePlanner) && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} />}
+            {activity && <Activity path={pathname} go={go} />}
+            {!activity && !kickoff && page.tab !== "week" && (page.tab !== "podcasts" || samplePlanner) && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} activityLinks={Object.fromEntries(Object.entries(homeLinks).map(([id, path]) => [id, `${path}/activity`]))} onGo={go} />}
           </>
         )}
       </main>

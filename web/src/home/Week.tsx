@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiError } from "../api";
 import type { Tab } from "./HomeBase";
-import { audioSrc, home, minutes, nowPlaying, rhythmFor, when, type Content, type HomeData } from "./model";
+import { audioSrc, home, minutes, heard, rhythmFor, when, type Content, type HomeData } from "./model";
 
 function useSaver(reload: () => void) {
   const [busy, setBusy] = useState(false);
@@ -91,7 +91,7 @@ export function ThisWeek({ data, content, onRead, go, reload }: { data: HomeData
               {d.clips.map((a) => (
                 <div class="hb-clip" key={a.id}>
                   <p class="small"><strong>{a.title}</strong> · {minutes(a.seconds)}</p>
-                  <audio controls preload="none" src={audioSrc(a.id)} onPlay={() => nowPlaying(a.title)} onEnded={() => own && !beat(d.key) && a === d.clips[d.clips.length - 1] && toggle(d.key)} aria-label={`Listen: ${a.title}`} />
+                  <audio controls preload="none" src={audioSrc(a.id)} onPlay={() => heard(a.id, a.title)} onEnded={() => own && !beat(d.key) && a === d.clips[d.clips.length - 1] && toggle(d.key)} aria-label={`Listen: ${a.title}`} />
                 </div>
               ))}
               {d.lessonId && <button class="hb-link small" onClick={() => onRead(d.lessonId!)}>Read along</button>}
@@ -298,7 +298,7 @@ function usePlayer(clips: { id: string; title: string }[], onFinished: () => voi
     onPlay: () => {
       setAt(i);
       setPlaying(true);
-      nowPlaying(clips[i]!.title);
+      heard(clips[i]!.id, clips[i]!.title);
     },
     onPause: () => setPlaying(false),
     onEnded: () => {

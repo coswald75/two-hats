@@ -4,6 +4,7 @@
 import type { Env } from "../env.ts";
 import { EXAM_QUESTIONS, type ExamQuestion } from "./exam-questions.ts";
 import type { CallerRecord } from "./types.ts";
+import { recordCallerUsage } from "./usage.ts";
 
 const LAST_WEEK = 104;
 
@@ -87,5 +88,6 @@ export async function saveExamAttemptTool(input: Record<string, unknown>, deps: 
     headers: { prefer: "resolution=merge-duplicates,return=minimal" },
     body: JSON.stringify({ church_id: deps.caller.churchId, person_id: deps.caller.personId, key: `oral:${week}`, status: "answer", body, shared: false, updated_at: new Date().toISOString() }),
   });
+  await recordCallerUsage(deps.env, deps.caller.churchId, deps.caller.personId, "Bible exam", `week:${week}`, deps.fetchImpl);
   return "Saved to his practice answers in the app, where only he can see it until he shares a written answer. Tell him that in one short line.";
 }

@@ -611,14 +611,20 @@ describe("oral exam practice on the phone line", async () => {
     const answer = "Scripture can't contradict itself because it is God's word and God does not lie. Hard texts are real, and we read Scripture with Scripture.";
     const saved = await runTool("save_exam_attempt", { week: 7, answer }, { env, caller: man, pinOk: true, data: sampleData(), fetchImpl });
     assert.match(saved, /Saved to his practice answers/);
-    assert.equal(calls.length, before + 1);
-    const post = calls.at(-1);
+    assert.equal(calls.length, before + 2);
+    const post = calls.at(-2);
     assert.equal(post.method, "POST");
+    assert.match(post.path, /study_marks/);
     assert.match(post.search, /on_conflict=church_id,person_id,key/);
     assert.match(post.headers.prefer, /merge-duplicates/);
     assert.deepEqual([post.body.church_id, post.body.person_id, post.body.key, post.body.status, post.body.shared], [CHURCH, man.personId, "oral:7", "answer", false]);
     assert.ok(post.body.body.includes(answer));
     assert.ok(post.body.body.includes(q7.question));
+    const usage = calls.at(-1);
+    assert.equal(usage.method, "POST");
+    assert.match(usage.path, /usage_events$/);
+    assert.deepEqual([usage.body.church_id, usage.body.person_id, usage.body.tool, usage.body.detail], [CHURCH, man.personId, "Bible exam", "week:7"]);
+    assert.equal(JSON.stringify(usage.body).includes(answer), false);
   });
 
   test("the voice prompt teaches the practice, briefly, with no prayer and no em dash", () => {

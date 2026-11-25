@@ -194,3 +194,13 @@ test("agent caller rows stay off the church roles", async () => {
   await assert.rejects(as(USER.dave, "select phone from twohats.agent_callers"), /permission denied/);
   await assert.rejects(as(null, "select phone from twohats.agent_callers"), /permission denied/);
 });
+
+test("usage events and feed hits stay off church roles", async () => {
+  await db.exec(`insert into twohats.usage_events (church_id, person_id, tool) values ('${CHURCH_A}', '${DAVE}', 'Web Bot')`);
+  await db.exec(`insert into twohats.feed_hits (church_id) values ('${CHURCH_A}')`);
+  await assert.rejects(as(USER.sam, "select id from twohats.usage_events"), /permission denied/);
+  await assert.rejects(as(USER.dave, "select id from twohats.usage_events"), /permission denied/);
+  await assert.rejects(as(null, "select id from twohats.usage_events"), /permission denied/);
+  await assert.rejects(as(USER.sam, "select id from twohats.feed_hits"), /permission denied/);
+  await assert.rejects(as(USER.dave, `insert into twohats.usage_events (church_id, person_id, tool) values ('${CHURCH_A}', '${DAVE}', 'Web Bot')`), /permission denied/);
+});

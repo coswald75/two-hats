@@ -33,6 +33,7 @@ export function assignHandles<T extends { first_name: string | null; last_name: 
 }
 
 const HOME_PATH = /^\/([a-z]+)\/([a-z]+[0-9]*)\/?$/;
+const ACTIVITY_PATH = /^\/([a-z]+)\/([a-z]+[0-9]*)\/activity\/?$/;
 
 /** The church and handle in a home page address, or null for any other page. */
 export function parseHomePath(pathname: string): { church: string; handle: string } | null {
@@ -41,7 +42,15 @@ export function parseHomePath(pathname: string): { church: string; handle: strin
   return { church: match[1]!, handle: match[2]! };
 }
 
+/** The church and handle in a leader-only Activity address. */
+export function parseActivityPath(pathname: string): { church: string; handle: string } | null {
+  const match = pathname.match(ACTIVITY_PATH);
+  if (!match || RESERVED.has(match[1]!)) return null;
+  return { church: match[1]!, handle: match[2]! };
+}
+
 export const homePath = (church: string, handle: string) => `/${church}/${handle}`;
+export const activityPath = (church: string, handle: string) => `/${church}/${handle}/activity`;
 
 export interface ChatTurn {
   role: "user" | "assistant";

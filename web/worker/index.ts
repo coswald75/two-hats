@@ -50,6 +50,7 @@ import { currentWeekStart, decorateIcal, forgetIcal, internalCalendar, refreshIc
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
 import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
+import { activityView, recordPlayed } from "./activity";
 import { chat, currentMember, memberChurches, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamSignInOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
 /** The demo church here also has episodes and the Pathway. */
@@ -308,6 +309,7 @@ async function teamViewer(request: Request, env: Env): Promise<Viewer> {
 const teamSignInSchema = z.object({ email: z.string().max(320), password: z.string().max(500) });
 const prepKingSchema = z.object({ passage: z.string().max(200), sunday: z.string().max(20).optional(), notes: z.string().max(2_000).optional() });
 const noteSchema = z.object({ item_id: z.string().uuid(), kind: z.enum(["seen", "done", "undone", "reply"]), body: z.string().max(4_000).optional() });
+const playedSchema = z.object({ item_id: z.string().min(1).max(80) });
 const wallSchema = z.object({ kind: z.enum(["cheer", "prayer", "win"]), body: z.string().max(2_000), about_person_id: z.string().uuid().nullable().optional(), pastor_only: z.boolean().optional() });
 const postIdSchema = z.object({ post_id: z.string().uuid(), on: z.boolean().optional() });
 const studySchema = z.object({ key: z.string().max(40), status: z.enum(["done", "known", "again", "answer", "clear"]), body: z.string().max(8_000).optional(), shared: z.boolean().optional() });
@@ -340,6 +342,8 @@ async function teamRoute(request: Request, env: Env, url: URL) {
     if (pathname === "/api/team/content" && get) return json({ ...CONTENT, audio: AUDIO.map(({ id, kind, title, week, seconds }) => ({ id, kind, title, week, seconds })) }, 200, undefined, "private, max-age=600");
     if (pathname === "/api/team/home" && get) return json(await homeView(env, viewer, pageMan(viewer, url.searchParams.get("path") ?? "")));
     if (pathname === "/api/team/note" && isPost) return json(await noteAction(env, viewer, await bodyOf(request, noteSchema)));
+    if (pathname === "/api/team/played" && isPost) return json(await recordPlayed(env, viewer, (await bodyOf(request, playedSchema)).item_id));
+    if (pathname === "/api/team/activity" && get) return json(await activityView(env, viewer, url.searchParams.get("path") ?? ""));
     if (pathname === "/api/team/wall" && isPost) return json(await postToWall(env, viewer, await bodyOf(request, wallSchema)));
     if (pathname === "/api/team/wall/pray" && isPost) {
       const { post_id, on } = await bodyOf(request, postIdSchema);
