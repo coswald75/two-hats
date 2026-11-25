@@ -1,7 +1,7 @@
 // Streaming turn for the live call. Anthropic is the default at low effort.
 // Sonnet 5.5 has no separate fast speed mode, so effort "low" is the latency setting.
 // OpenAI remains the fallback, with store false, matching the DRIVER path.
-import { chooseProvider, DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MODEL, type LlmProvider } from "../driver.ts";
+import { chooseProvider, DEFAULT_ANTHROPIC_MODEL, DEFAULT_FAST_MODEL, DEFAULT_OPENAI_MODEL, type LlmProvider } from "../driver.ts";
 import type { Env } from "../env.ts";
 import { logEvent } from "./log.ts";
 import { VOICE_TOOL_SCHEMAS } from "./tools.ts";
@@ -18,14 +18,22 @@ export interface StreamResult {
 export interface StreamHooks {
   onText: (delta: string) => void;
   signal?: AbortSignal;
+  /** Fast path uses Haiku, with a one-second fallback to Sonnet if the first token is late. */
+  speed?: "fast" | "default";
 }
 
-export function agentModel(env: Pick<Env, "AGENT_MODEL" | "OPENAI_MODEL">, provider: LlmProvider): string {
+export const FAST_MODEL_DEADLINE_MS = 1_000;
+
+export function agentModel(env: Pick<Env, "AGENT_MODEL" | "AGENT_FAST_MODEL" | "OPENAI_MODEL">, provider: LlmProvider, speed: "fast" | "default" = "default"): string {
   if (provider === "openai") return env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
+  if (speed === "fast") return env.AGENT_FAST_MODEL?.trim() || DEFAULT_FAST_MODEL;
   return env.AGENT_MODEL?.trim() || DEFAULT_ANTHROPIC_MODEL;
 }
 
 export function agentAnthropicRequest(apiKey: string, model: string, system: string, messages: ChatMessage[]): { url: string; init: RequestInit } {
+  const tools = VOICE_TOOL_SCHEMAS.map((tool, index) =>
+    index === VOICE_TOOL_SCHEMAS.length - 1 ? { ...tool, cache_control: { type: "ephemeral" } } : tool,
+  );
   return {
     url: "https://api.anthropic.com/v1/messages",
     init: {
@@ -40,8 +48,8 @@ export function agentAnthropicRequest(apiKey: string, model: string, system: str
         max_tokens: 400,
         stream: true,
         output_config: { effort: "low" },
-        system,
-        tools: VOICE_TOOL_SCHEMAS,
+        system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+        tools,
         messages,
       }),
     },
@@ -199,22 +207,63 @@ export function collectOpenai(onText: (delta: string) => void, onDelta: () => vo
   };
 }
 
-export async function streamAgentTurn(env: Env, system: string, messages: ChatMessage[], hooks: StreamHooks, fetchImpl: typeof fetch = fetch): Promise<StreamResult> {
+async function streamOnce(
+  env: Env,
+  model: string,
+  system: string,
+  messages: ChatMessage[],
+  hooks: StreamHooks,
+  fetchImpl: typeof fetch,
+  deadlineMs?: number,
+): Promise<StreamResult> {
   const provider = chooseProvider(env);
-  const model = agentModel(env, provider);
   const apiKey = (provider === "anthropic" ? env.ANTHROPIC_API_KEY : env.OPENAI_API_KEY)?.trim() ?? "";
   if (!apiKey) throw new Error(provider === "openai" ? "openai_key_missing" : "anthropic_key_missing");
   const request = provider === "anthropic" ? agentAnthropicRequest(apiKey, model, system, messages) : agentOpenaiRequest(apiKey, model, system, messages);
   const started = Date.now();
   let marked = false;
+  const local = new AbortController();
+  const onParent = () => local.abort();
+  hooks.signal?.addEventListener("abort", onParent);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (deadlineMs && deadlineMs > 0) {
+    timer = setTimeout(() => local.abort(), deadlineMs);
+  }
   const mark = () => {
     if (marked) return;
     marked = true;
-    logEvent("agent_first_token", { ms: Date.now() - started, provider });
+    if (timer) clearTimeout(timer);
+    logEvent("agent_first_token", { ms: Date.now() - started, provider, model });
   };
-  const response = await fetchImpl(request.url, { ...request.init, signal: hooks.signal });
-  if (!response.ok || !response.body) throw new Error(`${provider}_http_${response.status}`);
-  const collector = provider === "anthropic" ? collectAnthropic(hooks.onText, mark) : collectOpenai(hooks.onText, mark);
-  await readSse(response.body, (data) => collector.push(data), hooks.signal);
-  return collector.result();
+  try {
+    const response = await fetchImpl(request.url, { ...request.init, signal: local.signal });
+    if (!response.ok || !response.body) throw new Error(`${provider}_http_${response.status}`);
+    const collector = provider === "anthropic" ? collectAnthropic(hooks.onText, mark) : collectOpenai(hooks.onText, mark);
+    await readSse(response.body, (data) => collector.push(data), local.signal);
+    return collector.result();
+  } catch (error) {
+    if (deadlineMs && !marked && local.signal.aborted && !hooks.signal?.aborted) {
+      throw new Error("fast_model_timeout");
+    }
+    throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
+    hooks.signal?.removeEventListener("abort", onParent);
+  }
+}
+
+export async function streamAgentTurn(env: Env, system: string, messages: ChatMessage[], hooks: StreamHooks, fetchImpl: typeof fetch = fetch): Promise<StreamResult> {
+  const provider = chooseProvider(env);
+  const speed = hooks.speed ?? "default";
+  if (provider === "anthropic" && speed === "fast") {
+    const fastModel = agentModel(env, provider, "fast");
+    try {
+      return await streamOnce(env, fastModel, system, messages, hooks, fetchImpl, FAST_MODEL_DEADLINE_MS);
+    } catch (error) {
+      if (hooks.signal?.aborted || (error instanceof Error && error.name === "AbortError" && hooks.signal?.aborted)) throw error;
+      logEvent("agent_fast_fallback", { reason: error instanceof Error ? error.message.slice(0, 40) : "error" });
+      return await streamOnce(env, agentModel(env, provider, "default"), system, messages, hooks, fetchImpl);
+    }
+  }
+  return streamOnce(env, agentModel(env, provider, "default"), system, messages, hooks, fetchImpl);
 }

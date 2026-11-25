@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { describe, test } from "node:test";
 import { handleAnnouncement } from "../call/src/agent/announce.ts";
-import { buildAnnouncement, ChurchInfo, parseAnnouncementEvents, plainText, serviceTimeLine } from "../call/src/agent/church.ts";
+import { buildAnnouncement, ChurchInfo, parseAnnouncementEvents, plainText, serviceTimeLine, slugsForInfoTopic, spokenFacts } from "../call/src/agent/church.ts";
 import { buildGreeting, clearAnnouncementCache, greetingCopy, handleAgent } from "../call/src/agent/route.ts";
 import { runTool } from "../call/src/agent/tools.ts";
 import { unknownCaller } from "../call/src/agent/types.ts";
@@ -203,8 +203,8 @@ describe("short live line, emailed reports", async () => {
   const DEMO = "00000000-0000-4000-8000-000000000001";
 
   test("the phone line only offers quick lookups, the report tool, and exam practice", () => {
-    assert.deepEqual([...VOICE_TOOL_NAMES].sort(), ["church_info", "church_schedule", "contact_info", "email_report", "exam_question", "save_exam_attempt", "upcoming_dates"]);
-    assert.equal(VOICE_TOOL_SCHEMAS.length, 7);
+    assert.deepEqual([...VOICE_TOOL_NAMES].sort(), ["church_info", "church_schedule", "contact_info", "email_report", "exam_question", "save_exam_attempt", "search_teaching", "upcoming_dates"]);
+    assert.equal(VOICE_TOOL_SCHEMAS.length, 8);
   });
 
   test("reports go to a real church caller's own address, the sample church to the test address, strangers nowhere", () => {
@@ -287,10 +287,12 @@ describe("short live line, emailed reports", async () => {
     assert.equal(ok, false);
   });
 
-  test("the voice prompt keeps answers to two sentences and sends study questions to email", async () => {
+  test("the voice prompt keeps answers to two sentences and answers study questions live", async () => {
     const { agentSystemPrompt } = await import("../call/src/agent/prompt.ts");
     const prompt = agentSystemPrompt(knownCaller(), true);
     assert.match(prompt, /one or two short sentences/);
+    assert.match(prompt, /search_teaching first/);
+    assert.match(prompt, /email a fuller outline/);
     assert.match(prompt, /email_report/);
     assert.doesNotMatch(prompt, /\u2014/);
   });
@@ -381,5 +383,56 @@ describe("church calendar on the line", () => {
     const spoken = await church.schedule(CHURCH);
     assert.match(spoken, /Coming up, from the church schedule/);
     assert.match(spoken, /Sunday worship is at 10 AM/);
+  });
+});
+
+describe("faster live lookups", () => {
+  test("church_info returns only the requested fact, and an empty topic asks which one", async () => {
+    const urls = [];
+    const info = new ChurchInfo({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, async (url) => {
+      urls.push(decodeURIComponent(String(url)));
+      const u = decodeURIComponent(String(url));
+      if (u.includes("service-times")) return jsonResponse([{ slug: "service-times", title: "Service times", body: "Sunday at 10 AM." }]);
+      return jsonResponse([{ slug: "beliefs", title: "Beliefs", body: "Should not be returned." }]);
+    }, () => NOW);
+    const out = await info.churchInfo("Sunday service times");
+    assert.match(out, /Sunday at 10 AM/);
+    assert.doesNotMatch(out, /Should not be returned/);
+    assert.match(urls[0], /slug=in\./);
+    assert.match(urls[0], /service-times/);
+    assert.match(await info.churchInfo(""), /Ask which fact/);
+    assert.deepEqual(slugsForInfoTopic("Sunday service times"), ["service-times"]);
+    assert.deepEqual(slugsForInfoTopic("where do you meet"), ["location"]);
+  });
+
+  test("prefetch loads the calendar and service times together", async () => {
+    const info = new ChurchInfo(
+      { SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k", ANNOUNCE_TOKEN: "tok", WEB_WORKER_URL: "https://two-hats-web.internal" },
+      async (url) => {
+        if (String(url).includes("/api/internal/calendar")) {
+          return jsonResponse({ spoken: "Wednesday 7 PM, Midweek gathering.", event_count: 1, ok: true });
+        }
+        if (String(url).includes("faq_content")) {
+          return jsonResponse([{ slug: "service-times", title: "S", body: "Sunday 10 AM." }, { slug: "location", title: "L", body: "At the church building." }]);
+        }
+        return jsonResponse([]);
+      },
+      () => NOW,
+    );
+    const facts = await info.prefetch(CHURCH);
+    assert.match(facts.calendar, /Midweek/);
+    assert.match(facts.serviceTimes, /Sunday 10 AM/);
+    assert.match(spokenFacts(facts), /Service times:.*Sunday 10 AM/);
+    assert.match(spokenFacts(facts), /Midweek/);
+  });
+
+  test("a second church_info in the same turn is refused, and cached service times are used first", async () => {
+    const church = { churchInfo: async () => "Should not be called." };
+    const once = await runTool("church_info", { topic: "times" }, { env: {}, caller: knownCaller(), pinOk: true, data: {}, church, already: new Set(["church_info"]) });
+    assert.match(once, /already have that church fact/);
+    const cached = await runTool("church_info", { topic: "service times" }, { env: {}, caller: knownCaller(), pinOk: true, data: {}, church, facts: { calendar: null, serviceTimes: "Sunday 9 AM." } });
+    assert.match(cached, /Sunday 9 AM/);
+    const schedule = await runTool("church_schedule", {}, { env: {}, caller: knownCaller(), pinOk: true, data: {}, church, facts: { calendar: "Thursday 7 PM, elders meeting.", serviceTimes: null } });
+    assert.match(schedule, /elders meeting/);
   });
 });

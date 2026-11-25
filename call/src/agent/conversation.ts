@@ -1,6 +1,7 @@
+import { type CallFacts } from "./church.ts";
 import { onTheLine } from "./route.ts";
 import { pinMatches } from "./pin.ts";
-import { agentSystemPrompt } from "./prompt.ts";
+import { agentSystemPrompt, isTeachingSpeech } from "./prompt.ts";
 import { spokenText, TokenBuffer } from "./speak.ts";
 import type { CallerRecord, ChatMessage, PastoralData, ToolCall } from "./types.ts";
 import { isToolName, unknownCaller } from "./types.ts";
@@ -30,10 +31,22 @@ export interface StreamResult {
   stop: "end" | "tool_use";
 }
 
+export interface ToolExtras {
+  facts?: CallFacts | null;
+  already?: Set<string>;
+}
+
 export interface ConversationDeps {
   data: PastoralData;
-  stream: (system: string, messages: ChatMessage[], onText: (delta: string) => void, signal: AbortSignal) => Promise<StreamResult>;
-  runTool: (name: string, input: Record<string, unknown>, caller: CallerRecord, pinOk: boolean) => Promise<string>;
+  stream: (system: string, messages: ChatMessage[], onText: (delta: string) => void, signal: AbortSignal, speed?: "fast" | "default") => Promise<StreamResult>;
+  runTool: (name: string, input: Record<string, unknown>, caller: CallerRecord, pinOk: boolean, extras?: ToolExtras) => Promise<string>;
+  prefetch?: (churchId: string | null) => Promise<CallFacts>;
+}
+
+export const TOOL_FILLERS = ["Let me pull that up.", "One moment.", "I'll check.", "Give me a second.", "Looking that up now."];
+
+export function toolFiller(index = 0): string {
+  return TOOL_FILLERS[Math.abs(index) % TOOL_FILLERS.length];
 }
 
 export interface Snapshot {
@@ -46,6 +59,7 @@ export interface Snapshot {
   toolsUsed: string[];
   partial: string;
   logged: boolean;
+  facts?: CallFacts | null;
 }
 
 const MAX_MESSAGES = 24;
@@ -66,6 +80,7 @@ export class Conversation {
   toolsUsed: string[] = [];
   partial = "";
   logged = false;
+  facts: CallFacts | null = null;
   private cancel = 0;
   private deps: ConversationDeps;
 
@@ -84,6 +99,7 @@ export class Conversation {
       toolsUsed: this.toolsUsed,
       partial: this.partial,
       logged: this.logged,
+      facts: this.facts,
     };
   }
 
@@ -97,6 +113,7 @@ export class Conversation {
     this.toolsUsed = snapshot.toolsUsed;
     this.partial = snapshot.partial;
     this.logged = snapshot.logged;
+    this.facts = snapshot.facts ?? null;
   }
 
   /** Stop the in-flight reply and keep only what the caller actually heard. */
@@ -137,6 +154,13 @@ export class Conversation {
     this.caller = next;
     if (!samePerson) this.pinOk = next.known && !next.pinHash;
     if (message.connectionType === "reconnect") return;
+    if (this.deps.prefetch) {
+      try {
+        this.facts = await this.deps.prefetch(this.caller.churchId);
+      } catch {
+        this.facts = null;
+      }
+    }
     const opening = message.customParameters?.opening?.trim();
     if (opening) await this.turn(opening, outbound, signal);
   }
@@ -223,17 +247,20 @@ export class Conversation {
       }
       if (last) outbound.text("", true);
     };
+    const teaching = isTeachingSpeech(speech) || this.toolsUsed.includes("search_teaching");
     for (let round = 0; round < 4 && still(); round++) {
       let result: StreamResult;
+      const speed = teaching || this.toolsUsed.includes("search_teaching") ? "default" : "fast";
       try {
         result = await this.deps.stream(
-          agentSystemPrompt(this.caller, this.pinOk),
+          agentSystemPrompt(this.caller, this.pinOk, "voice", this.facts),
           this.messages,
           (delta) => {
             const piece = buffer.push(delta);
             if (piece) flush(piece, false);
           },
           signal,
+          speed,
         );
       } catch (error) {
         if (!still() || (error instanceof Error && error.name === "AbortError")) return;
@@ -246,23 +273,36 @@ export class Conversation {
       if (tail) flush(tail, false);
       if (result.toolCalls.length) {
         if (streamed.trim()) flush("", true);
+        else this.say(outbound, toolFiller(this.toolsUsed.length + this.cancel + round));
         const blocks: Extract<ChatMessage, { role: "assistant" }>["content"] = spokenText(result.text).trim()
           ? [{ type: "text", text: spokenText(result.text) }, ...result.toolCalls.map((call) => ({ type: "tool_use" as const, id: call.id, name: call.name, input: call.input }))]
           : result.toolCalls.map((call) => ({ type: "tool_use" as const, id: call.id, name: call.name, input: call.input }));
         this.messages.push({ role: "assistant", content: blocks });
-        const results = [];
-        for (const call of result.toolCalls) {
-          if (!still()) return;
-          let content = "That tool is not available.";
-          try {
-            content = await this.deps.runTool(call.name, call.input, this.caller, this.pinOk);
-            if (isToolName(call.name) && !this.toolsUsed.includes(call.name)) this.toolsUsed.push(call.name);
-          } catch {
-            content = "That lookup is not available right now.";
-            logEvent("agent_tool_failed", { tool: isToolName(call.name) ? call.name : "unknown" });
-          }
-          results.push({ type: "tool_result" as const, tool_use_id: call.id, content: content.slice(0, MAX_SPEECH) });
-        }
+        const already = new Set<string>();
+        const jobs = result.toolCalls.map((call) => {
+          const repeat = call.name === "church_info" && already.has("church_info");
+          already.add(call.name);
+          return { call, repeat };
+        });
+        const results = await Promise.all(
+          jobs.map(async ({ call, repeat }) => {
+            let content = "That tool is not available.";
+            if (!still()) return { type: "tool_result" as const, tool_use_id: call.id, content };
+            if (repeat) {
+              content = "You already have that church fact from earlier in this call. Answer from it. Do not call church_info again.";
+            } else {
+              try {
+                content = await this.deps.runTool(call.name, call.input, this.caller, this.pinOk, { facts: this.facts, already });
+                if (isToolName(call.name) && !this.toolsUsed.includes(call.name)) this.toolsUsed.push(call.name);
+              } catch {
+                content = "That lookup is not available right now.";
+                logEvent("agent_tool_failed", { tool: isToolName(call.name) ? call.name : "unknown" });
+              }
+            }
+            return { type: "tool_result" as const, tool_use_id: call.id, content: content.slice(0, MAX_SPEECH) };
+          }),
+        );
+        if (!still()) return;
         this.messages.push({ role: "user", content: results });
         streamed = "";
         this.partial = "";

@@ -21,6 +21,43 @@ export interface UpcomingDate {
   date: string; // YYYY-MM-DD, this year's occurrence
 }
 
+/** Short facts loaded when the call starts, so calendar and service times can be answered at once. */
+export interface CallFacts {
+  calendar: string | null;
+  serviceTimes: string | null;
+}
+
+const INFO_TOPICS: { keys: string[]; slugs: string[] }[] = [
+  { keys: ["service", "sunday", "worship", "time", "times", "hour"], slugs: ["service-times"] },
+  { keys: ["location", "address", "where", "park", "parking", "map", "building"], slugs: ["location"] },
+  { keys: ["kid", "child", "nursery", "youth"], slugs: ["kids"] },
+  { keys: ["belief", "doctrine", "faith", "we believe"], slugs: ["beliefs"] },
+  { keys: ["giving", "give", "tithe", "offering"], slugs: ["giving"] },
+  { keys: ["leader", "pastor", "elder", "staff"], slugs: ["leadership"] },
+  { keys: ["contact", "email", "phone", "office"], slugs: ["contact"] },
+  { keys: ["group", "community", "small group"], slugs: ["groups", "community"] },
+  { keys: ["ministr", "serve"], slugs: ["ministries"] },
+  { keys: ["expect", "visit", "first time", "new"], slugs: ["what-to-expect"] },
+];
+
+export function slugsForInfoTopic(topic: string): string[] {
+  const t = topic.trim().toLowerCase();
+  if (!t) return [];
+  const slugs = new Set<string>();
+  for (const row of INFO_TOPICS) {
+    if (row.keys.some((key) => t.includes(key))) row.slugs.forEach((slug) => slugs.add(slug));
+  }
+  return [...slugs];
+}
+
+export function spokenFacts(facts: CallFacts | null | undefined): string {
+  if (!facts) return "";
+  const lines = [];
+  if (facts.serviceTimes) lines.push(`Service times: ${facts.serviceTimes}`);
+  if (facts.calendar) lines.push(`This week's calendar: ${facts.calendar}`);
+  return lines.join(" ");
+}
+
 function origin(url: string | undefined): string {
   return (url ?? "").trim().replace(/\/+$/, "");
 }
@@ -202,14 +239,27 @@ export class ChurchInfo {
     });
   }
 
-  async churchInfo(): Promise<string> {
-    const rows = await this.faq();
-    if (!rows.length) return "No church information is on file yet.";
-    return plainText(rows.map((row) => `${row.title}: ${row.body}`).join("\n\n")).slice(0, 7_000);
+  async churchInfo(topic?: string): Promise<string> {
+    const slugs = slugsForInfoTopic(topic ?? "");
+    if (!slugs.length) {
+      return "Ask which fact he needs: service times, location, kids, beliefs, or giving. Do not list everything.";
+    }
+    const rows = await this.faq(slugs);
+    if (!rows.length) return "That fact is not on file. You can offer service times, location, kids, beliefs, or giving.";
+    return plainText(rows.map((row) => `${row.title}: ${row.body}`).join(" ")).slice(0, 1_200);
+  }
+
+  /** Calendar and service times for this church, fetched together at the start of a call. */
+  async prefetch(churchId: string | null): Promise<CallFacts> {
+    const [calendar, serviceTimes] = await Promise.all([
+      this.calendarWeek(churchId, 2_500).catch(() => null),
+      this.serviceTimes().catch(() => null),
+    ]);
+    return { calendar, serviceTimes };
   }
 
   /** The church's main calendar for this week, from the board's sealed calendar link. */
-  async calendarWeek(churchId: string | null): Promise<string | null> {
+  async calendarWeek(churchId: string | null, timeoutMs = 8_000): Promise<string | null> {
     if (!churchId) return null;
     const token = this.env.ANNOUNCE_TOKEN?.trim();
     const binding = this.env.WEB_WORKER;
@@ -219,7 +269,7 @@ export class ChurchInfo {
     try {
       const response = await go(`${origin}/api/internal/calendar?church_id=${encodeURIComponent(churchId)}`, {
         headers: { authorization: `Bearer ${token}`, accept: "application/json" },
-        signal: AbortSignal.timeout(8_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!response.ok) return null;
       const data = (await response.json()) as { spoken?: string; event_count?: number };
