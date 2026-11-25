@@ -133,10 +133,11 @@ describe("on mock data", () => {
 
   test("Connectors with nothing set up: Needs setup, under Library in the sidebar", async () => {
     const list = await (await leader.get("/api/connectors")).json();
-    assert.deepEqual(list.connectors.map((c) => c.status), ["needs_setup", "needs_setup"]);
+    assert.deepEqual(list.connectors.map((c) => [c.provider, c.status]), [["google-calendar", "needs_setup"], ["planning-center", "needs_setup"], ["elevenlabs", "needs_setup"]]);
     assert.ok(list.connectors[0].missing.includes("GOOGLE_CLIENT_ID"));
     assert.ok(list.connectors[1].missing.includes("PCO_CLIENT_ID"));
     assert.ok(list.connectors[1].missing.includes("PCO_CLIENT_SECRET"), "Planning Center needs its secret too");
+    assert.ok(list.connectors[2].missing.includes("CONNECTOR_KEY"));
     assert.equal((await leader.post("/api/connectors/planning-center/connect", {})).status, 501);
     const [name, value] = leader.cookie().split("=");
     const browser = await chromium.launch();
@@ -147,7 +148,7 @@ describe("on mock data", () => {
       await page.goto("/connectors");
       await page.getByRole("heading", { name: "Connectors", level: 1 }).waitFor();
       await page.getByText("Needs setup", { exact: true }).first().waitFor();
-      assert.equal(await page.getByText("Needs setup", { exact: true }).count(), 2);
+      assert.equal(await page.getByText("Needs setup", { exact: true }).count(), 3);
       await page.getByText(`${base}/connectors/callback/planning-center`).waitFor();
       await page.screenshot({ path: `${OUT}connectors-needs-setup.png`, fullPage: true });
     } finally {
@@ -1574,7 +1575,25 @@ describe("with Supabase secrets", () => {
       let raw = "";
       req.on("data", (d) => (raw += d));
       req.on("end", () => {
-        voiced.push({ url: req.url, key: req.headers["xi-api-key"] === ELEVEN_KEY, body: JSON.parse(raw || "null") });
+        const url = new URL(req.url, "http://localhost");
+        const ok = req.headers["xi-api-key"] === ELEVEN_KEY;
+        if (!ok) {
+          res.writeHead(401, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ detail: { status: "invalid_api_key" } }));
+        }
+        if (url.pathname === "/v1/user" || url.pathname === "/v1/user/subscription") {
+          const sub = { tier: "creator", character_count: 157850, character_limit: 1000000, status: "active", next_character_count_reset_unix: 1796083200 };
+          res.writeHead(200, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ first_name: "Test", subscription: sub, ...sub }));
+        }
+        if (url.pathname === "/v1/voices") {
+          res.writeHead(200, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ voices: [
+            { voice_id: "nPczCjzI2devNBz1zQrb", name: "Brian" },
+            { voice_id: "pNInz6obpgDQGcFmaJgB", name: "Adam" },
+          ] }));
+        }
+        voiced.push({ url: req.url, key: true, body: JSON.parse(raw || "null") });
         res.writeHead(200, { "content-type": "audio/mpeg" });
         res.end(Buffer.concat([id3, voiceBytes(voiced.length)]));
       });
@@ -2074,7 +2093,7 @@ describe("with Supabase secrets", () => {
     test("Google: PKCE, the token sealed in the database, never sent back, refreshed, imported, disconnected", async () => {
       const { who: sam } = await signInAs(SAM_USER);
       const listed = await (await sam.get("/api/connectors")).json();
-      assert.deepEqual(listed.connectors.map((c) => [c.provider, c.status]), [["google-calendar", "not_connected"], ["planning-center", "not_connected"]]);
+      assert.deepEqual(listed.connectors.map((c) => [c.provider, c.status]), [["google-calendar", "not_connected"], ["planning-center", "not_connected"], ["elevenlabs", "not_connected"]]);
       const auth = await connectFlow(sam, "google-calendar");
       assert.equal(auth.searchParams.get("scope"), "https://www.googleapis.com/auth/calendar.readonly");
       const state = auth.searchParams.get("state");
@@ -2355,6 +2374,64 @@ describe("with Supabase secrets", () => {
       } finally {
         await browser.close();
       }
+    });
+
+    test("ElevenLabs: paste a key, it is sealed, last four only, Brian by default, voice, test, ship, disconnect", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const before = await (await sam.get("/api/connectors")).json();
+      const card = before.connectors.find((c) => c.provider === "elevenlabs");
+      assert.equal(card.status, "not_connected");
+      const bad = await sam.post("/api/connectors/elevenlabs/connect", { api_key: "not-a-real-key-at-all" });
+      assert.equal(bad.status, 400);
+      assert.equal((await bad.json()).error, "That key didn't work. Check it and try again.");
+      assert.equal((await rows("select 1 from twohats.connectors where church_id = $1 and provider = 'elevenlabs'", [DEMO_CHURCH])).length, 0);
+
+      const saved = await sam.post("/api/connectors/elevenlabs/connect", { api_key: `  ${ELEVEN_KEY}  ` });
+      assert.equal(saved.status, 200);
+      const body = await saved.json();
+      assert.equal(body.connected, true);
+      assert.equal(body.voice_name, "Brian");
+      assert.equal(body.key_last4, ELEVEN_KEY.slice(-4));
+      const listed = await (await sam.get("/api/connectors")).text();
+      assert.equal(listed.includes(ELEVEN_KEY), false, "the key never goes to the browser");
+      const eleven = JSON.parse(listed).connectors.find((c) => c.provider === "elevenlabs");
+      assert.equal(eleven.status, "connected");
+      assert.equal(eleven.key_last4, ELEVEN_KEY.slice(-4));
+      assert.equal(eleven.account, `Key ending in ${ELEVEN_KEY.slice(-4)}`);
+      assert.equal(eleven.voice_id, "nPczCjzI2devNBz1zQrb");
+      assert.equal(eleven.voice_name, "Brian");
+      assert.equal(eleven.credits.left, 1000000 - 157850);
+      assert.deepEqual(eleven.voices.map((v) => v.name), ["Brian", "Adam"]);
+      const [row] = await rows("select token_sealed, account_label, settings from twohats.connectors where church_id = $1 and provider = 'elevenlabs'", [DEMO_CHURCH]);
+      assert.match(row.token_sealed, /^v1\./);
+      assert.equal(row.token_sealed.includes(ELEVEN_KEY), false, "no plain key in the database");
+      assert.equal(row.settings.voice_id, "nPczCjzI2devNBz1zQrb");
+
+      const voice = await sam.post("/api/connectors/elevenlabs/voice", { voice_id: "pNInz6obpgDQGcFmaJgB" });
+      assert.equal(voice.status, 200);
+      assert.equal((await voice.json()).voice_name, "Adam");
+      const testClip = await sam.fetch("/api/connectors/elevenlabs/test", { method: "POST", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify({ voice_id: "pNInz6obpgDQGcFmaJgB" }) });
+      assert.equal(testClip.status, 200);
+      assert.equal(testClip.headers.get("content-type"), "audio/mpeg");
+      assert.ok((await testClip.arrayBuffer()).byteLength > 0);
+      assert.ok(voiced.some((v) => v.url.startsWith("/v1/text-to-speech/pNInz6obpgDQGcFmaJgB")));
+
+      const week = "2026-11-30";
+      await sam.post("/api/team/podcast/week", { week_start: week, greeting: "Hello men.", farewell: "See you Friday." });
+      const plan = await (await sam.get(`/api/team/podcast?from=${week}`)).json();
+      assert.equal(plan.voicing_ready, true);
+      const beforeVoiced = voiced.length;
+      const shipped = await sam.post("/api/team/podcast/ship", { week_start: week, day: "mon" });
+      assert.equal(shipped.status, 200);
+      const after = voiced.slice(beforeVoiced);
+      assert.ok(after.length >= 2);
+      assert.ok(after.every((v) => v.key && v.url.startsWith("/v1/text-to-speech/pNInz6obpgDQGcFmaJgB")));
+
+      const other = await signInAs(OTHER_USER);
+      assert.equal((await (await other.who.get("/api/connectors")).json()).connectors.find((c) => c.provider === "elevenlabs").status, "not_connected");
+
+      assert.equal((await sam.post("/api/connectors/elevenlabs/disconnect", {})).status, 200);
+      assert.equal((await rows("select 1 from twohats.connectors where church_id = $1 and provider = 'elevenlabs'", [DEMO_CHURCH])).length, 0);
     });
   });
 

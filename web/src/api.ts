@@ -147,7 +147,15 @@ export const podcastApi = {
 
 // ---------- Connectors (Google Calendar, Planning Center). Tokens stay on the server. ----------
 
-export type ConnectorProvider = "google-calendar" | "planning-center";
+export type ConnectorProvider = "google-calendar" | "planning-center" | "elevenlabs";
+export interface ElevenLabsVoice { id: string; name: string }
+export interface ElevenLabsCredits {
+  used: number;
+  limit: number;
+  left: number;
+  tier: string | null;
+  resets_at: string | null;
+}
 export interface ConnectorView {
   provider: ConnectorProvider;
   name: string;
@@ -155,6 +163,12 @@ export interface ConnectorView {
   account: string | null;
   connected_at: string | null;
   missing: string[];
+  key_last4?: string | null;
+  voice_id?: string | null;
+  voice_name?: string | null;
+  voices?: ElevenLabsVoice[];
+  credits?: ElevenLabsCredits | null;
+  credits_error?: string | null;
 }
 export interface WeekCalendar {
   week_start: string;
@@ -169,6 +183,21 @@ export const weekCalendar = (week_start: string) => call<WeekCalendar>(`/api/thi
 export const connectorApi = {
   list: () => call<{ connectors: ConnectorView[] }>("/api/connectors"),
   connect: (p: ConnectorProvider) => call<{ url: string }>(`/api/connectors/${p}/connect`, {}),
+  connectElevenLabs: (api_key: string) => call<{ connected: boolean; key_last4: string; voice_id: string; voice_name: string }>("/api/connectors/elevenlabs/connect", { api_key }),
+  setElevenLabsVoice: (voice_id: string) => call<{ voice_id: string; voice_name: string }>("/api/connectors/elevenlabs/voice", { voice_id }),
   disconnect: (p: ConnectorProvider) => call<{ disconnected: boolean }>(`/api/connectors/${p}/disconnect`, {}),
   events: (p: ConnectorProvider, week_start: string) => call<{ lines: string[]; note: string | null }>(`/api/connectors/${p}/events?week_start=${encodeURIComponent(week_start)}`),
+  testElevenLabsVoice: async (voice_id?: string): Promise<Blob> => {
+    let response: Response;
+    try {
+      response = await fetch("/api/connectors/elevenlabs/test", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(voice_id ? { voice_id } : {}) });
+    } catch {
+      throw new ApiError(0, "Couldn't reach Two Hats. Check your connection and try again.");
+    }
+    if (!response.ok) {
+      const data = (await response.json().catch(() => null)) as { error?: string } | null;
+      throw new ApiError(response.status, data?.error ?? "Something went wrong. Please try again.");
+    }
+    return response.blob();
+  },
 };

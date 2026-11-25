@@ -6,11 +6,13 @@
 // go only into the private episode.
 import { serviceClient } from "@two-hats/shared/supabase";
 import type { AudioEnv, AudioItem } from "./audio";
+import { elevenLabsCreds } from "./elevenlabs";
+import type { ConnectorEnv } from "./connectors";
 import { addDays, chicagoDay, weekStartOf } from "./home";
 import { memberChurches, TeamRefusal, type Viewer } from "./team";
 import aristoi from "./content/aristoi-content.json";
 
-export interface PodcastEnv extends AudioEnv {
+export interface PodcastEnv extends AudioEnv, ConnectorEnv {
   ELEVENLABS_API_KEY?: string;
   /** Tests point this at a stand-in. */
   ELEVENLABS_API_URL?: string;
@@ -21,7 +23,6 @@ export type Day = (typeof DAYS)[number];
 const DAY_NAME: Record<Day, string> = { mon: "Monday", wed: "Wednesday", fri: "Friday" };
 const DAY_OFFSET: Record<Day, number> = { mon: 0, wed: 2, fri: 4 };
 
-const VOICE = "nPczCjzI2devNBz1zQrb"; // Brian
 const MODEL = "eleven_multilingual_v2";
 const CHUNK = 1024 * 1024;
 const BYTES_PER_SECOND = 16_000; // 128 kbps, the same as the premade audio
@@ -94,7 +95,7 @@ function requireLeader(env: PodcastEnv, viewer: Viewer) {
 }
 
 const isMonday = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(`${day}T12:00:00Z`)) && weekStartOf(day) === day;
-const NO_VOICE = "Voicing isn't connected yet: the site needs an ElevenLabs key.";
+const NO_VOICE = "Voicing isn't connected yet: add an ElevenLabs key on Connectors.";
 
 export async function podcastPlan(env: PodcastEnv, viewer: Viewer, from: string | null) {
   // A plain answer, not an error, so the board can quietly show the sample planner instead.
@@ -112,7 +113,8 @@ export async function podcastPlan(env: PodcastEnv, viewer: Viewer, from: string 
   // A date column comes back as "YYYY-MM-DD"; keep only that part whatever the driver sends.
   const saved = new Map((weeks.data as WeekRow[]).map((w) => [String(w.week_start).slice(0, 10), w]));
   const shipped = (ships.data as ShipRow[]).map((s) => ({ ...s, week_start: String(s.week_start).slice(0, 10) }));
-  const voicing = !!env.ELEVENLABS_API_KEY;
+  const creds = await elevenLabsCreds(env, r.church_id);
+  const voicing = !!creds;
   return {
     available: true as const,
     from: start,
@@ -185,11 +187,10 @@ export function stripId3(bytes: Uint8Array): Uint8Array {
   return bytes;
 }
 
-async function voice(env: PodcastEnv, text: string): Promise<Uint8Array> {
-  const base = env.ELEVENLABS_API_URL || "https://api.elevenlabs.io";
-  const response = await fetch(`${base}/v1/text-to-speech/${VOICE}?output_format=mp3_44100_128`, {
+async function voice(env: PodcastEnv, text: string, creds: { apiKey: string; voiceId: string; base: string }): Promise<Uint8Array> {
+  const response = await fetch(`${creds.base}/v1/text-to-speech/${encodeURIComponent(creds.voiceId)}?output_format=mp3_44100_128`, {
     method: "POST",
-    headers: { "xi-api-key": env.ELEVENLABS_API_KEY!, "content-type": "application/json", accept: "audio/mpeg" },
+    headers: { "xi-api-key": creds.apiKey, "content-type": "application/json", accept: "audio/mpeg" },
     body: JSON.stringify({ text, model_id: MODEL }),
   });
   // The status only: the text is the pastor's words and the men's prayer requests.
@@ -219,7 +220,8 @@ const EMPTY = new Uint8Array();
 export async function shipDay(env: PodcastEnv, viewer: Viewer, weekStart: string, day: Day) {
   const v = requireLeader(env, viewer);
   if (!isMonday(weekStart) || !DAYS.includes(day)) throw new TeamRefusal(400, "Pick a Monday and a day.");
-  if (!env.ELEVENLABS_API_KEY) throw new TeamRefusal(503, NO_VOICE);
+  const creds = await elevenLabsCreds(env, v.r.church_id);
+  if (!creds) throw new TeamRefusal(503, NO_VOICE);
   if (!env.AUDIO_KV) throw new TeamRefusal(503, "Audio storage isn't set up.");
   const date = addDays(weekStart, DAY_OFFSET[day]);
   const episode = BY_DATE.get(date);
@@ -235,7 +237,7 @@ export async function shipDay(env: PodcastEnv, viewer: Viewer, weekStart: string
 
   // Show order: intro bumper, his greeting, Aristoi's pieces, the dates and prayer requests, his farewell, outro bumper.
   const notes = notesScript(w.notes);
-  const [greeting, notesAudio, farewell] = await Promise.all([voice(env, w.greeting.trim()), notes ? voice(env, notes) : Promise.resolve(EMPTY), voice(env, w.farewell.trim())]);
+  const [greeting, notesAudio, farewell] = await Promise.all([voice(env, w.greeting.trim(), creds), notes ? voice(env, notes, creds) : Promise.resolve(EMPTY), voice(env, w.farewell.trim(), creds)]);
   const intro = recorded.filter((s) => s.slot === "intro");
   const outro = recorded.filter((s) => s.slot === "outro");
   const middle = recorded.filter((s) => !BUMPERS.has(s.slot));
