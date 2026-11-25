@@ -45,6 +45,7 @@ export interface IcalCache {
 export const icalTail = (value: string) => value.replace(/[^A-Za-z0-9]/g, "").slice(-4) || "feed";
 
 export function hostAndTail(url: URL): { host: string; tail: string } {
+  if (url.pathname === "/api/demo/sample-calendar.ics") return { host: url.hostname, tail: "demo" };
   const last = url.pathname.split("/").filter(Boolean).pop() || url.hostname;
   const stem = last.replace(/\.(ics|ical|ifb)$/i, "");
   return { host: url.hostname, tail: icalTail(stem) };
@@ -602,7 +603,8 @@ async function loadAndParse(env: ConnectorEnv, churchId: string, url: URL, weekS
   const wideStart = addDays(weekStart, -7);
   const wideEnd = addDays(weekStart, 21);
   try {
-    const ics = await fetchIcs(url);
+    // The sample feed is generated here. A Worker cannot fetch its own workers.dev URL.
+    const ics = url.pathname === "/api/demo/sample-calendar.ics" ? sampleCalendarIcs() : await fetchIcs(url);
     const fetched_at = new Date().toISOString();
     await putLastGood(env, churchId, ics, fetched_at);
     return { events: parseIcs(ics, wideStart, wideEnd).filter((e) => dayOf(e.start, e.all_day) >= win.start && dayOf(e.start, e.all_day) < addDays(weekStart, 21)), fetched_at, stale: false };
