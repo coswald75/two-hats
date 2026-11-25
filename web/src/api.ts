@@ -126,6 +126,19 @@ export interface PodcastPlan {
   weeks: PodcastWeek[];
 }
 
+export interface TeamFeed {
+  url: string | null;
+  items: { id: string; title: string; seconds: number; at: string }[];
+  can_manage: boolean;
+}
+export const feedApi = {
+  get: () => call<TeamFeed>("/api/team/feed"),
+  make: () => call<TeamFeed>("/api/team/feed", {}),
+};
+/** One-tap adds: Apple Podcasts follows a podcasts:// link; Overcast takes the feed in its add URL. */
+export const appleLink = (url: string) => url.replace(/^https:\/\//, "podcasts://");
+export const overcastLink = (url: string) => `overcast://x-callback-url/add?url=${encodeURIComponent(url)}`;
+
 export const podcastApi = {
   plan: (from?: string) => call<PodcastPlan | { available: false }>(`/api/team/podcast${from ? `?from=${encodeURIComponent(from)}` : ""}`),
   save: (week_start: string, field: "greeting" | "notes" | "farewell", value: string) => call<{ saved: boolean }>("/api/team/podcast/week", { week_start, [field]: value }),

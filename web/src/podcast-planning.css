@@ -74,3 +74,39 @@
 .pp-ship-btn.locked { background: var(--th-surface); color: var(--th-text-3); box-shadow: inset 0 0 0 1px var(--th-rule); cursor: not-allowed; }
 .pp-fields > .pp-needs { grid-column: 1 / -1; margin: 0; padding: 10px 12px; border-radius: var(--th-radius-btn); background: var(--th-highlight); color: var(--th-text); font-weight: 600; }
 .pp-needs-days { font-weight: 400; color: var(--th-text-2); }
+
+/* The team's private feed card, above the weeks. */
+.tf { display: grid; grid-template-columns: 3fr 2fr; gap: 24px; align-items: start; }
+.tf > * { min-width: 0; }
+.tf-card { padding: 20px 24px; background: var(--th-surface); border: 1px solid var(--th-rule); border-radius: var(--th-radius-card); }
+.tf-kicker { margin: 0; color: var(--th-teal); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.tf-card h2 { margin: 6px 0; font-family: var(--th-serif); font-size: 22px; line-height: 28px; font-weight: 600; }
+.tf-lead { margin: 0 0 16px; color: var(--th-text-2); font-size: 15px; line-height: 22px; }
+.tf-link { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.tf-link code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 10px 12px; border: 1px solid var(--th-rule); border-radius: 10px; background: var(--th-paper); font: 13px/20px ui-monospace, Menlo, monospace; color: var(--th-text-2); }
+.tf-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: var(--th-radius-btn); border: 1px solid var(--th-teal); font: 600 14px/20px Inter, system-ui, sans-serif; white-space: nowrap; text-decoration: none; cursor: pointer; }
+.tf-btn.solid { background: var(--th-teal); color: var(--th-on-teal); }
+.tf-btn.solid:hover { background: var(--th-teal-dark); }
+.tf-btn.ghost { background: var(--th-surface); color: var(--th-teal); }
+.tf-btn:disabled { opacity: 0.5; cursor: default; }
+.tf-apps { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 18px; }
+.tf-steps { margin: 0 0 16px; padding: 14px 16px; border-radius: 12px; background: var(--th-tint); }
+.tf-steps h3 { margin: 0 0 6px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--th-teal-dark); }
+.tf-steps ol { margin: 0; padding-left: 20px; color: var(--th-text-2); font-size: 14px; line-height: 21px; }
+.tf-foot { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding-top: 12px; border-top: 1px solid var(--th-rule); font-size: 13px; line-height: 18px; color: var(--th-text-3); }
+.tf-confirm { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.tf-quiet { min-height: 32px; background: none; border: 0; padding: 0; color: var(--th-teal); font: 600 13px/18px Inter, system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
+.tf-inside h3 { margin: 0 0 4px; font-family: var(--th-serif); font-size: 18px; line-height: 24px; font-weight: 600; }
+.tf-sub { margin: 0 0 12px; color: var(--th-text-3); font-size: 13px; line-height: 18px; }
+.tf-inside ol { list-style: none; margin: 0; padding: 0; }
+.tf-inside li { display: flex; flex-direction: column; padding: 10px 0; border-top: 1px solid var(--th-rule); }
+.tf-inside li:first-child { border-top: 0; }
+.tf-t { color: var(--th-text); font-size: 14px; line-height: 20px; }
+.tf-m { color: var(--th-text-3); font-size: 12px; line-height: 16px; }
+@media (max-width: 760px) {
+  .tf { grid-template-columns: 1fr; }
+  .tf-card { padding: 16px; }
+  .tf-link { flex-direction: column; align-items: stretch; }
+  .tf-apps .tf-btn { flex: 1 1 100%; }
+  .tf-foot { flex-direction: column; gap: 6px; }
+}

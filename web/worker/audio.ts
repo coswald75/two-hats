@@ -1,9 +1,11 @@
 // The team's private audio: streamed from AUDIO_KV in 1 MiB chunks, with Range support so iPhones can
-// seek and play on a locked screen. Two ways in: a signed-in man in the browser, or his own private feed
-// link in a podcast app (Apple Podcasts, Overcast, CarPlay). Nothing here is public.
+// seek and play on a locked screen. Two ways in: a signed-in man in the browser, or the team's private
+// feed link in a podcast app (Apple Podcasts, Overcast, CarPlay). Nothing here is public.
 import catalog from "./content/audio.json";
+import approved from "./content/feed-approved.json";
+import { serviceClient } from "@two-hats/shared/supabase";
 import { shippedAudio, shippedFeed } from "./podcast";
-import { memberChurches, roster, TeamRefusal, type TeamEnv } from "./team";
+import { memberChurches, TeamRefusal, type TeamEnv } from "./team";
 
 export interface AudioEnv extends TeamEnv {
   AUDIO_KV?: KVNamespace;
@@ -22,7 +24,6 @@ export interface AudioItem {
 
 export const AUDIO = catalog as AudioItem[];
 const CHUNK = 1024 * 1024;
-const KIND_LABEL: Record<string, string> = { theology: "Theology", episode: "Episode", leadership: "Leadership", devotional: "Devotional", brotherhood: "Brotherhood" };
 
 function parseRange(header: string | null, size: number): { start: number; end: number } | null {
   const m = header?.match(/^bytes=(\d*)-(\d*)$/);
@@ -82,93 +83,110 @@ export async function streamAudio(env: AudioEnv, request: Request, id: string, c
   return new Response(readable, { status: range ? 206 : 200, headers });
 }
 
-// ---------- Private feeds ----------
+// ---------- The team's private feed ----------
+// One link per church, made and replaced by a leader. It holds shipped episodes only: the pastor's
+// Mon/Wed/Fri shows, plus any premade episode he approved for it (content/feed-approved.json).
+// The token in the path is the only key. The old per-man links are retired and open nothing.
 
-interface FeedProps {
+interface TeamFeedProps {
   church_id: string;
-  person_id: string;
+  team: true;
 }
 
 const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 const feedKey = (token: string) => `th:feed:${token}`;
-const feedOf = (personId: string) => `th:feed-of:${personId}`;
+const teamFeedOf = (churchId: string) => `th:team-feed-of:${churchId}`;
+const feedUrl = (origin: string, token: string) => `${origin}/feed/${token}/podcast.xml`;
 
-/** His current private feed link, if he made one. */
-export async function feedFor(env: AudioEnv, origin: string, personId: string): Promise<string | null> {
-  const token = await env.OAUTH_KV.get(feedOf(personId));
-  return token ? `${origin}/feed/${token}/podcast.xml` : null;
+/** Premade episodes the pastor approved for the feed, dated when he approved them. */
+export const FEED_APPROVED = approved as { id: string; approved_at: string }[];
+
+export interface FeedEpisode extends AudioItem {
+  at: string;
 }
 
-/** A new private feed link. The old one stops working at once. */
-export async function newFeed(env: AudioEnv, origin: string, props: FeedProps): Promise<string> {
-  const old = await env.OAUTH_KV.get(feedOf(props.person_id));
+/** Newest first: shipped shows and approved premade episodes, by the date they went in. */
+export async function teamFeedItems(env: AudioEnv, churchId: string): Promise<FeedEpisode[]> {
+  const shipped = env.SUPABASE_URL ? await shippedFeed(env, churchId) : [];
+  const premade = FEED_APPROVED.flatMap((a) => {
+    const item = AUDIO.find((x) => x.id === a.id);
+    return item ? [{ ...item, at: a.approved_at }] : [];
+  });
+  return [...shipped.map(({ shipped_at, ...rest }) => ({ ...rest, at: shipped_at })), ...premade].sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+}
+
+/** The church's team feed link, if a leader made one. */
+export async function teamFeedFor(env: AudioEnv, origin: string, churchId: string): Promise<string | null> {
+  const token = await env.OAUTH_KV.get(teamFeedOf(churchId));
+  return token ? feedUrl(origin, token) : null;
+}
+
+/** A new team link. The old one stops working at once. */
+export async function newTeamFeed(env: AudioEnv, origin: string, churchId: string): Promise<string> {
+  const old = await env.OAUTH_KV.get(teamFeedOf(churchId));
   if (old) await env.OAUTH_KV.delete(feedKey(old));
   const token = hex(crypto.getRandomValues(new Uint8Array(24)));
+  const props: TeamFeedProps = { church_id: churchId, team: true };
   await env.OAUTH_KV.put(feedKey(token), JSON.stringify(props));
-  await env.OAUTH_KV.put(feedOf(props.person_id), token);
-  return `${origin}/feed/${token}/podcast.xml`;
+  await env.OAUTH_KV.put(teamFeedOf(churchId), token);
+  return feedUrl(origin, token);
 }
 
-export async function stopFeed(env: AudioEnv, personId: string) {
-  const old = await env.OAUTH_KV.get(feedOf(personId));
-  if (old) await env.OAUTH_KV.delete(feedKey(old));
-  await env.OAUTH_KV.delete(feedOf(personId));
-}
-
-/** The man behind a feed link, if the link is live and he's still on his church's team. */
-async function feedOwner(env: AudioEnv, token: string): Promise<{ church_id: string; church_name: string; first_name: string } | null> {
+/** The church behind a live team link. Retired per-man links (no `team`) open nothing. */
+async function feedChurch(env: AudioEnv, token: string): Promise<{ church_id: string; church_name: string } | null> {
   if (!/^[0-9a-f]{48}$/.test(token) || !memberChurches(env).length) return null;
-  const props = await env.OAUTH_KV.get<FeedProps>(feedKey(token), "json");
-  if (!props || !memberChurches(env).includes(props.church_id)) return null;
-  const r = await roster(env, props.church_id);
-  const man = r.men.find((m) => m.person_id === props.person_id);
-  return man ? { church_id: props.church_id, church_name: r.church_name, first_name: man.first_name } : null;
+  const props = await env.OAUTH_KV.get<Partial<TeamFeedProps>>(feedKey(token), "json");
+  if (!props?.team || !props.church_id || !memberChurches(env).includes(props.church_id)) return null;
+  if ((await env.OAUTH_KV.get(teamFeedOf(props.church_id))) !== token) return null;
+  const { data } = await serviceClient(env).from("churches").select("name").eq("id", props.church_id).maybeSingle();
+  return { church_id: props.church_id, church_name: (data as { name?: string } | null)?.name ?? "Two Hats" };
 }
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const duration = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-
-// Newest first in a podcast app: the theology lessons on top in path order, then the episode and the library.
-const ORDER = ["theology", "episode", "leadership", "devotional", "brotherhood"];
-export function feedOrder(): AudioItem[] {
-  return AUDIO.slice().sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || (a.week ?? 0) - (b.week ?? 0));
-}
+const duration = (s: number) => `${Math.floor(s / 3600) ? `${Math.floor(s / 3600)}:` : ""}${String(Math.floor((s % 3600) / 60)).padStart(Math.floor(s / 3600) ? 2 : 1, "0")}:${String(s % 60).padStart(2, "0")}`;
+const PRIVATE = { "cache-control": "private, max-age=300", "x-robots-tag": "noindex, nofollow" };
 
 export async function feedRoute(env: AudioEnv, request: Request, url: URL): Promise<Response> {
   const m = url.pathname.match(/^\/feed\/([0-9a-f]+)\/(podcast\.xml|([a-z0-9-]+)\.mp3)$/);
   if (!m || !["GET", "HEAD"].includes(request.method)) return new Response("Not found", { status: 404 });
-  const owner = await feedOwner(env, m[1]!);
-  if (!owner) return new Response("This feed link isn't active. Make a new one on your Two Hats page.", { status: 404 });
-  if (m[3]) return streamAudio(env, request, m[3], owner.church_id);
-  const base = `${url.origin}/feed/${m[1]}`;
-  // The pastor's shipped episodes on top, newest first, dated when he shipped them.
-  const shipped = await shippedFeed(env, owner.church_id);
-  const items: (AudioItem & { shipped_at?: string })[] = [...shipped, ...feedOrder()];
-  // Fixed dates a minute apart keep the order steady in every app.
-  const start = Date.UTC(2026, 10, 24, 12, 0, 0);
+  const church = await feedChurch(env, m[1]!);
+  if (!church) return new Response("This feed link isn't active. Ask your pastor for the new one.", { status: 404, headers: { "x-robots-tag": "noindex" } });
+  const items = await teamFeedItems(env, church.church_id);
+  if (m[3]) {
+    // Only what's in this feed plays through it.
+    if (!items.some((a) => a.id === m[3])) return new Response("Not found", { status: 404, headers: { "x-robots-tag": "noindex" } });
+    const audio = await streamAudio(env, request, m[3], church.church_id);
+    audio.headers.set("x-robots-tag", "noindex");
+    return audio;
+  }
+  const self = `${url.origin}/feed/${m[1]}`;
   const body = `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
 <channel>
-<title>Two Hats: ${xml(owner.church_name)}</title>
+<title>Two Hats: ${xml(church.church_name)}</title>
 <link>${xml(url.origin)}</link>
-<description>Private listening for ${xml(owner.first_name)} and the men of ${xml(owner.church_name)}. Please don't share this link.</description>
+<atom:link href="${xml(`${self}/podcast.xml`)}" rel="self" type="application/rss+xml"/>
+<description>Private listening for the men of ${xml(church.church_name)}. Please keep this link inside the team.</description>
 <language>en-us</language>
 <itunes:block>Yes</itunes:block>
 <itunes:explicit>false</itunes:explicit>
 <itunes:author>Two Hats</itunes:author>
+<itunes:type>episodic</itunes:type>
+<itunes:category text="Religion &amp; Spirituality"><itunes:category text="Christianity"/></itunes:category>
 <itunes:image href="${xml(url.origin)}/icon-512.png"/>
 ${items
-  .map((a, i) => `<item>
-<title>${xml(a.kind === "shipped" ? a.title : `${KIND_LABEL[a.kind] ?? "Audio"}${a.week ? `, week ${a.week}` : ""}: ${a.title}`)}</title>
+  .map((a) => `<item>
+<title>${xml(a.title)}</title>
 <guid isPermaLink="false">two-hats-${a.id}-${a.v}</guid>
-<pubDate>${new Date(a.shipped_at ? Date.parse(a.shipped_at) : start - (i - shipped.length) * 60_000).toUTCString()}</pubDate>
-<enclosure url="${xml(`${base}/${a.id}.mp3`)}" length="${a.size}" type="audio/mpeg"/>
+<pubDate>${new Date(a.at).toUTCString()}</pubDate>
+<enclosure url="${xml(`${self}/${a.id}.mp3`)}" length="${a.size}" type="audio/mpeg"/>
 <itunes:duration>${duration(a.seconds)}</itunes:duration>
 </item>`)
   .join("\n")}
 </channel>
 </rss>`;
-  return new Response(body, { headers: { "content-type": "application/rss+xml; charset=utf-8", "cache-control": "private, max-age=300", "x-robots-tag": "noindex" } });
+  const headers = { "content-type": "application/rss+xml; charset=utf-8", ...PRIVATE };
+  return new Response(request.method === "HEAD" ? null : body, { headers });
 }
 
 export function requireAudioId(id: string) {

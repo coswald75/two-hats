@@ -1510,6 +1510,10 @@ describe("with Supabase secrets", () => {
   const SEEDED = [...AUDIO].sort((a, b) => a.size - b.size)[0];
   const SEEDED_BYTES = Buffer.alloc(SEEDED.size);
   for (let i = 0; i < SEEDED.size; i++) SEEDED_BYTES[i] = (i * 31 + (i >> 11)) & 255;
+  // Episode 1, approved into the team feed (content/feed-approved.json): fake bytes at its real size.
+  const EP01 = AUDIO.find((a) => a.id === "ep01");
+  const EP01_BYTES = Buffer.alloc(EP01.size);
+  for (let i = 0; i < EP01.size; i++) EP01_BYTES[i] = (i * 7 + (i >> 13)) & 255;
   // Aristoi's premade pieces for Mon Nov 30 and Fri Dec 4 (fake bytes, a different fill per piece), and
   // the manifest the upload script writes. Wed Dec 2 is left off, so it reads "not on the site yet".
   const ARISTOI = JSON.parse(readFileSync(new URL("../web/worker/content/aristoi-content.json", import.meta.url), "utf8"));
@@ -1523,8 +1527,8 @@ describe("with Supabase secrets", () => {
   async function seedAudio(persist) {
     const MiB = 1024 * 1024;
     const pairs = [];
-    for (let i = 0; i < SEEDED.chunks; i++) {
-      pairs.push({ key: `a:${SEEDED.id}:${SEEDED.v}:${i}`, value: SEEDED_BYTES.subarray(i * MiB, (i + 1) * MiB).toString("base64"), base64: true });
+    for (const [item, bytes] of [[SEEDED, SEEDED_BYTES], [EP01, EP01_BYTES]]) {
+      for (let i = 0; i < item.chunks; i++) pairs.push({ key: `a:${item.id}:${item.v}:${i}`, value: bytes.subarray(i * MiB, (i + 1) * MiB).toString("base64"), base64: true });
     }
     const manifest = {};
     for (const [id, bytes] of SEGS) {
@@ -1778,10 +1782,12 @@ describe("with Supabase secrets", () => {
         assert.equal(bytes[at], value, `part ${i}`);
         at += sizes[i];
       });
-      const { url: feedUrl } = await (await dave.post("/api/team/feed", {})).json();
+      assert.equal((await dave.post("/api/team/feed", {})).status, 403, "only the pastor makes the team link");
+      const { url: feedUrl } = await (await sam.post("/api/team/feed", {})).json();
       const feedPath = new URL(feedUrl).pathname;
       const xml = await (await fetch(`${base}${feedPath}`)).text();
-      assert.ok(xml.indexOf("Monday, Nov 30: God keeps") > 0 && xml.indexOf("Monday, Nov 30") < xml.indexOf("Theology, week"), "the shipped episode sits on top");
+      assert.ok(xml.indexOf("Monday, Nov 30: God keeps") > 0 && xml.indexOf("Monday, Nov 30") < xml.indexOf("Episode 1: A Steward"), "the newest shipped episode sits on top");
+      assert.equal(xml.includes("Theology, week"), false, "shipped episodes only");
       assert.equal(xml.includes("Smiths"), false, "prayer requests are in the audio only, not the feed text");
       assert.equal((await fetch(`${base}${feedPath.replace("podcast.xml", "ship-2026-11-30-mon.mp3")}`, { method: "HEAD" })).status, 200);
       const { who: lee } = await signInAs(OTHER_USER);
@@ -1793,8 +1799,6 @@ describe("with Supabase secrets", () => {
       assert.equal((await sam.post("/api/team/podcast/ship", { week_start: WEEK1, day: "mon" })).status, 200);
       assert.equal((await rows("select v from twohats.podcast_ships where week_start = $1 and day = 'mon'", [WEEK1])).length, 1);
       assert.equal((await dave.get("/api/team/audio/ship-2026-11-30-mon")).status, 200);
-      // Leave Dave without a feed link, as the feed tests further down expect.
-      assert.equal((await dave.post("/api/team/feed/stop", {})).status, 200);
     });
 
     test("the page: week tabs and three day cards, saves on leaving a box, Ship it confirms with the warning, and stacks on a phone", async () => {
@@ -2623,10 +2627,12 @@ describe("with Supabase secrets", () => {
       assert.equal(JSON.stringify(lead).includes("God does not lie"), false, "private until he shares a written answer");
     });
 
-    test("audio and the private feed: signed-in only, one live link per man, and nothing without a token", async () => {
+    test("audio and the team feed: signed-in audio, one team link the pastor makes, shipped episodes only, nothing without a token", async () => {
       const catalog = JSON.parse(readFileSync(new URL("../web/worker/content/audio.json", import.meta.url), "utf8"));
       assert.ok(catalog.length >= 10);
       for (const a of catalog) assert.equal(a.chunks, Math.ceil(a.size / (1024 * 1024)), a.id);
+      const approved = JSON.parse(readFileSync(new URL("../web/worker/content/feed-approved.json", import.meta.url), "utf8"));
+      assert.deepEqual(approved.map((a) => a.id), ["ep01"]);
       assert.equal((await client(base).get("/api/team/audio/w01")).status, 401);
       assert.equal((await client(base).get("/api/team/feed")).status, 401);
       const dave = client(base);
@@ -2634,56 +2640,125 @@ describe("with Supabase secrets", () => {
       const content = await (await dave.get("/api/team/content")).json();
       assert.ok(content.audio.some((a) => a.id === "w01" && a.week === 6 && a.seconds > 60));
       assert.equal(JSON.stringify(content.audio).includes("chunks"), false);
-      // Nothing is uploaded in this local KV, so a real id is a clean 404, and an unknown one too.
+      // Nothing else is uploaded in this local KV, so a real id is a clean 404, and an unknown one too.
       assert.equal((await dave.get("/api/team/audio/w01")).status, 404);
       assert.equal((await dave.get("/api/team/audio/nope")).status, 404);
-      assert.deepEqual(await (await dave.get("/api/team/feed")).json(), { url: null });
-      const first = (await (await dave.post("/api/team/feed")).json()).url;
+      // A man sees the team link (none until the pastor makes it) and can't make one; the retired per-man route is gone.
+      const before = await (await dave.get("/api/team/feed")).json();
+      assert.equal(before.can_manage, false);
+      assert.equal((await dave.post("/api/team/feed")).status, 403);
+      assert.equal((await dave.post("/api/team/feed/stop")).status, 404);
+      const { who: sam } = await signInAs(SAM_USER);
+      const first = (await (await sam.post("/api/team/feed")).json()).url;
       assert.match(first, /\/feed\/[0-9a-f]{48}\/podcast\.xml$/);
-      assert.equal((await (await dave.get("/api/team/feed")).json()).url, first);
+      const seen = await (await dave.get("/api/team/feed")).json();
+      assert.equal(seen.url, first, "every man gets the same team link");
+      assert.ok(seen.items.some((i) => i.id === "ep01"));
       const path = new URL(first).pathname;
       const rss = await client(base).get(path);
       assert.equal(rss.status, 200);
       assert.match(rss.headers.get("content-type"), /rss/);
+      assert.match(rss.headers.get("x-robots-tag"), /noindex/);
       const xml = await rss.text();
-      // The catalog, plus whatever the Podcast Planning tests shipped above.
-      assert.equal((xml.match(/<item>/g) ?? []).length - (xml.match(/\/ship-\d{4}-\d{2}-\d{2}-(mon|wed|fri)\.mp3/g) ?? []).length, catalog.length);
+      // Shipped episodes only: Episode 1 (approved), plus whatever the Podcast Planning tests shipped above.
+      const items = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
+      const shippedCount = items.filter((i) => /\/ship-\d{4}-\d{2}-\d{2}-(mon|wed|fri)\.mp3/.test(i)).length;
+      assert.equal(items.length, shippedCount + 1);
+      assert.ok(items.some((i) => i.includes("<title>Episode 1: A Steward Who Longs for the King</title>") && i.includes(`${path.replace("/podcast.xml", "")}/ep01.mp3`) && i.includes(`length="${EP01.size}"`)));
       assert.ok(xml.includes("<itunes:block>Yes</itunes:block>"));
-      assert.ok(xml.includes(`${path.replace("/podcast.xml", "")}/w01.mp3`));
+      assert.ok(xml.includes('rel="self"'));
+      assert.equal(xml.includes("Theology"), false);
       assert.equal(xml.includes("@"), false);
-      assert.equal((await client(base).get(path.replace("/podcast.xml", "/w01.mp3"))).status, 404, "not uploaded here");
+      // Only what's in the feed plays through it: a seeded library clip doesn't.
+      assert.equal((await client(base).get(path.replace("/podcast.xml", `/${SEEDED.id}.mp3`))).status, 404);
       assert.equal((await client(base).get(path.replace(/[0-9a-f]{48}/, "0".repeat(48)))).status, 404);
-      // A seeded file streams byte for byte: whole, HEAD, a range across chunks, the tail, and a bad range.
+      // Episode 1 through the feed, as a podcast app asks: HEAD, a probe, a range across chunks, the tail, a bad range.
+      const ep = path.replace("/podcast.xml", "/ep01.mp3");
+      const MiB = 1024 * 1024;
+      const head = await client(base).fetch(ep, { method: "HEAD" });
+      assert.equal(head.status, 200);
+      assert.equal(head.headers.get("content-length"), String(EP01.size));
+      assert.equal(head.headers.get("accept-ranges"), "bytes");
+      assert.equal(head.headers.get("content-type"), "audio/mpeg");
+      const probe = await client(base).fetch(ep, { headers: { range: "bytes=0-1" } });
+      assert.equal(probe.status, 206);
+      assert.equal(probe.headers.get("content-range"), `bytes 0-1/${EP01.size}`);
+      assert.ok(Buffer.from(await probe.arrayBuffer()).equals(EP01_BYTES.subarray(0, 2)));
+      const across = await client(base).fetch(ep, { headers: { range: `bytes=${3 * MiB - 10}-${3 * MiB + 9}` } });
+      assert.equal(across.status, 206);
+      assert.ok(Buffer.from(await across.arrayBuffer()).equals(EP01_BYTES.subarray(3 * MiB - 10, 3 * MiB + 10)));
+      const tail = await client(base).fetch(ep, { headers: { range: "bytes=-100" } });
+      assert.ok(Buffer.from(await tail.arrayBuffer()).equals(EP01_BYTES.subarray(EP01.size - 100)));
+      assert.equal((await client(base).fetch(ep, { headers: { range: `bytes=${EP01.size + 5}-` } })).status, 416);
+      // A seeded file streams byte for byte to a signed-in man: whole and HEAD.
       const one = `/api/team/audio/${SEEDED.id}`;
       const whole = await dave.get(one);
       assert.equal(whole.status, 200);
-      assert.equal(whole.headers.get("content-type"), "audio/mpeg");
-      assert.equal(whole.headers.get("accept-ranges"), "bytes");
       assert.ok(Buffer.from(await whole.arrayBuffer()).equals(SEEDED_BYTES));
-      const head = await dave.fetch(one, { method: "HEAD" });
-      assert.equal(head.status, 200);
-      assert.equal(head.headers.get("content-length"), String(SEEDED.size));
-      const MiB = 1024 * 1024;
-      const across = await dave.fetch(one, { headers: { range: `bytes=${MiB - 10}-${MiB + 9}` } });
-      assert.equal(across.status, 206);
-      assert.equal(across.headers.get("content-range"), `bytes ${MiB - 10}-${MiB + 9}/${SEEDED.size}`);
-      assert.ok(Buffer.from(await across.arrayBuffer()).equals(SEEDED_BYTES.subarray(MiB - 10, MiB + 10)));
-      const probe = await dave.fetch(one, { headers: { range: "bytes=0-1" } });
-      assert.equal(probe.status, 206);
-      assert.ok(Buffer.from(await probe.arrayBuffer()).equals(SEEDED_BYTES.subarray(0, 2)));
-      const tail = await dave.fetch(one, { headers: { range: "bytes=-100" } });
-      assert.ok(Buffer.from(await tail.arrayBuffer()).equals(SEEDED_BYTES.subarray(SEEDED.size - 100)));
-      assert.equal((await dave.fetch(one, { headers: { range: `bytes=${SEEDED.size + 5}-` } })).status, 416);
-      const viaFeed = await client(base).get(path.replace("/podcast.xml", `/${SEEDED.id}.mp3`));
-      assert.equal(viaFeed.status, 200);
-      assert.equal((await viaFeed.arrayBuffer()).byteLength, SEEDED.size);
-      // A new link stops the old one; stopping stops both.
-      const second = (await (await dave.post("/api/team/feed")).json()).url;
+      assert.equal((await dave.fetch(one, { method: "HEAD" })).headers.get("content-length"), String(SEEDED.size));
+      // A new link stops the old one at once, for everyone.
+      const second = (await (await sam.post("/api/team/feed")).json()).url;
       assert.notEqual(second, first);
       assert.equal((await client(base).get(path)).status, 404);
       assert.equal((await client(base).get(new URL(second).pathname)).status, 200);
-      assert.equal((await dave.post("/api/team/feed/stop")).status, 200);
-      assert.equal((await client(base).get(new URL(second).pathname)).status, 404);
+      assert.equal((await (await dave.get("/api/team/feed")).json()).url, second);
+      // Another church's leader gets his own link, never this one.
+      const { who: lee } = await signInAs(OTHER_USER);
+      assert.notEqual((await (await lee.get("/api/team/feed")).json()).url, second);
+    });
+
+    test("the feed card: the pastor's Podcasts page copies, adds and replaces the link; a man's Tools tab adds it", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const [name, value] = sam.cookie().split("=");
+      const browser = await chromium.launch();
+      try {
+        const desk = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 1000 } });
+        await desk.addCookies([{ name, value, url: base }]);
+        const page = await desk.newPage();
+        await page.goto("/podcasts");
+        const card = page.getByRole("region", { name: "Subscribe in your podcast app" });
+        await card.waitFor();
+        const link = (await card.getByLabel("Team feed link").textContent()).trim();
+        assert.match(link, /\/feed\/[0-9a-f]{48}\/podcast\.xml$/);
+        assert.equal(await card.getByRole("link", { name: "Add to Apple Podcasts" }).getAttribute("href"), link.replace("https://", "podcasts://").replace("http://", "http://"));
+        assert.equal(await card.getByRole("link", { name: "Add to Overcast" }).getAttribute("href"), `overcast://x-callback-url/add?url=${encodeURIComponent(link)}`);
+        const inside = page.getByRole("region", { name: "In the feed now" });
+        await inside.getByText("Episode 1: A Steward Who Longs for the King").waitFor();
+        assert.equal(await inside.getByText(/Theology/).count(), 0);
+        await page.screenshot({ path: `${OUT}team-feed.png` });
+        // Replacing asks first, then the old link is dead.
+        await card.getByRole("button", { name: "Make a new link" }).click();
+        await card.getByRole("group", { name: "Make a new link?" }).getByRole("button", { name: "Make new link" }).click();
+        await page.waitForFunction((old) => document.querySelector('[aria-label="Team feed link"]')?.textContent?.trim() !== old, link);
+        const fresh = (await card.getByLabel("Team feed link").textContent()).trim();
+        assert.equal((await client(base).get(new URL(link).pathname)).status, 404);
+        assert.equal((await client(base).get(new URL(fresh).pathname)).status, 200);
+
+        const phone = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+        const dave = await phone.newPage();
+        await dave.goto("/grace/dturner");
+        await dave.getByLabel("Email").fill("dave@example.com");
+        await dave.getByLabel("Team password").fill(TEAM_PASSWORD);
+        await dave.getByRole("button", { name: "Sign in", exact: true }).click();
+        await dave.getByRole("button", { name: "Tools" }).click();
+        const tools = dave.getByRole("region", { name: "Listen in your podcast app" });
+        await tools.waitFor();
+        const apple = await tools.getByRole("link", { name: "Add to Apple Podcasts" }).getAttribute("href");
+        assert.equal(apple, fresh.replace(/^https?:\/\//, (m) => (m === "https://" ? "podcasts://" : m)));
+        assert.ok((await tools.getByRole("link", { name: "Add to Overcast" }).getAttribute("href")).includes(encodeURIComponent(fresh)));
+        assert.equal(await dave.getByRole("button", { name: "Make my private feed" }).count(), 0, "no per-man links");
+        assert.equal(await dave.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        await dave.screenshot({ path: `${OUT}phone-team-feed.png`, fullPage: true });
+        const deskPhone = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+        await deskPhone.addCookies([{ name, value, url: base }]);
+        const sp = await deskPhone.newPage();
+        await sp.goto("/podcasts");
+        await sp.getByRole("region", { name: "Subscribe in your podcast app" }).waitFor();
+        assert.equal(await sp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "the board card fits a phone");
+        await sp.screenshot({ path: `${OUT}phone-board-team-feed.png`, fullPage: true });
+      } finally {
+        await browser.close();
+      }
     });
 
     test("on a phone: sign in, every tab works, the palace flips, and the pastor's Lead tab sends", async () => {

@@ -3,7 +3,7 @@
 // drive (Monday, Wednesday, Friday) with Aristoi's premade content, his time budget and Ship it.
 // Nothing here is public: a shipped episode goes only to the team's private feed.
 import { useEffect, useState } from "preact/hooks";
-import { ApiError, connectorApi, podcastApi, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
+import { ApiError, appleLink, connectorApi, feedApi, overcastLink, podcastApi, type TeamFeed, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
 import "./podcast-planning.css";
 
 const DAY_NAME: Record<PodcastDayKey, string> = { mon: "Monday", wed: "Wednesday", fri: "Friday" };
@@ -225,6 +225,104 @@ function WeekView({ week, voicing, onChange, importers }: { week: PodcastWeek; v
   );
 }
 
+const addedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Chicago" });
+const minutes = (s: number) => `${Math.max(1, Math.round(s / 60))} min`;
+const clockTime = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
+
+/** The team's one private podcast feed: the link to give the men, one-tap adds, and what's in it now. */
+export function TeamFeedCard() {
+  const [feed, setFeed] = useState<TeamFeed | null>(null);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    feedApi.get().then((f) => { setFeed(f); setLoadedAt(new Date()); }, () => setFeed(null));
+  }, []);
+  if (!feed || !feed.can_manage) return null;
+  const make = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setFeed(await feedApi.make());
+      setLoadedAt(new Date());
+      setAsking(false);
+      setCopied(false);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't make the link. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = async () => {
+    if (!feed.url) return;
+    await navigator.clipboard?.writeText(feed.url).catch(() => {});
+    setCopied(true);
+  };
+  return (
+    <div class="tf">
+      <section class="tf-card" aria-labelledby="tf-h">
+        <p class="tf-kicker">Almost Analog</p>
+        <h2 id="tf-h">Subscribe in your podcast app</h2>
+        <p class="tf-lead">One private feed for the whole team. Each man adds it once, and every episode you ship shows up on its own, ready for the drive. Listening on this site stays as it is.</p>
+        {error && <p class="error" role="alert">{error}</p>}
+        {feed.url ? (
+          <>
+            <div class="tf-link">
+              <code aria-label="Team feed link">{feed.url}</code>
+              <button class="tf-btn solid" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
+            </div>
+            <div class="tf-apps">
+              <a class="tf-btn ghost" href={appleLink(feed.url)}>Add to Apple Podcasts</a>
+              <a class="tf-btn ghost" href={overcastLink(feed.url)}>Add to Overcast</a>
+              <button class="tf-btn ghost" onClick={copy}>Other apps: paste the link</button>
+            </div>
+            <div class="tf-steps">
+              <h3>How a man adds it on his phone</h3>
+              <ol>
+                <li>Open the link you send him, on his phone, or use the card on his Tools tab.</li>
+                <li>Tap <strong>Add to Apple Podcasts</strong> or <strong>Add to Overcast</strong>. In any other app, choose "Add by URL" and paste it.</li>
+                <li>New episodes download by themselves and play through CarPlay.</li>
+              </ol>
+            </div>
+            <div class="tf-foot">
+              <span>Private: kept out of Apple's directory and search. Please keep it inside the team.</span>
+              {asking ? (
+                <span class="tf-confirm" role="group" aria-label="Make a new link?">
+                  The old link stops at once, and every man re-adds the new one.
+                  <button class="tf-quiet" disabled={busy} onClick={make}>{busy ? "Making…" : "Make new link"}</button>
+                  <button class="tf-quiet" onClick={() => setAsking(false)}>Keep this one</button>
+                </span>
+              ) : (
+                <span>Link got out? <button class="tf-quiet" onClick={() => setAsking(true)}>Make a new link</button></span>
+              )}
+            </div>
+          </>
+        ) : (
+          <button class="tf-btn solid" disabled={busy} onClick={make}>{busy ? "Making the link…" : "Make the team's feed link"}</button>
+        )}
+      </section>
+      <section class="tf-card tf-inside" aria-labelledby="tf-in">
+        <h3 id="tf-in">In the feed now</h3>
+        <p class="tf-sub">Newest first{loadedAt ? ` · updated ${clockTime(loadedAt)}` : ""} · {feed.items.length === 1 ? "1 episode" : `${feed.items.length} episodes`}</p>
+        {feed.items.length === 0 ? (
+          <p class="tf-sub">Nothing yet. Episodes appear here when you ship them.</p>
+        ) : (
+          <ol>
+            {feed.items.map((item) => (
+              <li key={item.id}>
+                <span class="tf-t">{item.title}</span>
+                <span class="tf-m">Added {addedOn(item.at)} · {minutes(item.seconds)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}
+
 /** Calls back with false when the team pages aren't set up here, so the board can show the sample planner instead. */
 export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }) {
   const [plan, setPlan] = useState<PodcastPlan | null>(null);
@@ -259,6 +357,7 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
         <hr class="rule" />
       </header>
       {error && <p class="error" role="alert">{error}</p>}
+      {plan && <TeamFeedCard />}
       {!plan && !error && <div class="loading" aria-busy="true"><div class="skeleton line" /></div>}
       {plan && week && (
         <>
