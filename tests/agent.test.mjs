@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { describe, test } from "node:test";
-import { Conversation, toolFiller } from "../call/src/agent/conversation.ts";
+import { Conversation, FILLER_DELAY_MS, toolFiller } from "../call/src/agent/conversation.ts";
 import { FallbackPastoralData, SamplePastoralData } from "../call/src/agent/data.ts";
 import { agentAnthropicRequest, agentModel, streamAgentTurn } from "../call/src/agent/llm.ts";
 import { hashPin } from "../call/src/agent/pin.ts";
@@ -702,32 +702,62 @@ describe("streaming", () => {
     assert.equal(result.text, "Sunday at 10.");
   });
 
-  test("a tool lookup speaks a short filler that is not added to the transcript", async () => {
+  test("a slow tool lookup speaks a short filler that is not added to the transcript", async () => {
+    assert.equal(FILLER_DELAY_MS, 1_500);
     const convo = new Conversation({
       data: sampleData(),
+      fillerDelayMs: 30,
       async stream(_system, messages, onText) {
         const last = messages.at(-1);
         if (typeof last?.content === "string") {
-          return { text: "", toolCalls: [{ id: "toolu_1", name: "church_schedule", input: {} }], stop: "tool_use" };
+          return { text: "", toolCalls: [{ id: "toolu_1", name: "search_teaching", input: { query: "hope" } }], stop: "tool_use" };
         }
-        onText("Wednesday at 7, the men's meeting.");
-        return { text: "Wednesday at 7, the men's meeting.", toolCalls: [], stop: "end" };
+        onText("Psalm 23 is a good place to start.");
+        return { text: "Psalm 23 is a good place to start.", toolCalls: [], stop: "end" };
       },
       async runTool() {
-        return "Wednesday 7 PM, Men's meeting.";
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        return "Sample. Psalm 23.";
       },
     });
     const sent = [];
     await convo.handle(
-      { type: "setup", from: "+19135550999", customParameters: { opening: "What's on the calendar?" } },
+      { type: "setup", from: "+19135550999", customParameters: { opening: "Tell me about hope." } },
       { text: (token, last) => sent.push({ token, last }) },
       new AbortController().signal,
     );
     const spoken = sent.map((item) => item.token).join("");
     assert.match(spoken, /Let me pull that up\.|One moment\.|I'll check\.|Give me a second\.|Looking that up now\./);
-    assert.match(spoken, /men's meeting/i);
+    assert.match(spoken, /Psalm 23 is a good place to start/);
     assert.doesNotMatch(JSON.stringify(convo.messages), /Let me pull that up|One moment|I'll check|Give me a second|Looking that up now/);
     assert.equal(typeof toolFiller(0), "string");
+  });
+
+  test("a quick tool lookup answers directly, without a filler", async () => {
+    const convo = new Conversation({
+      data: sampleData(),
+      fillerDelayMs: 80,
+      async stream(_system, messages, onText) {
+        const last = messages.at(-1);
+        if (typeof last?.content === "string") {
+          return { text: "", toolCalls: [{ id: "toolu_1", name: "contact_info", input: { name: "Dave" } }], stop: "tool_use" };
+        }
+        onText("Dave's number is on file.");
+        return { text: "Dave's number is on file.", toolCalls: [], stop: "end" };
+      },
+      async runTool() {
+        return "Dave Sample. Phone: 5 5 5.";
+      },
+    });
+    const sent = [];
+    await convo.handle(
+      { type: "setup", from: "+19135550999", customParameters: { opening: "What's Dave's phone number?" } },
+      { text: (token, last) => sent.push({ token, last }) },
+      new AbortController().signal,
+    );
+    const spoken = sent.map((item) => item.token).join("");
+    assert.doesNotMatch(spoken, /Let me pull that up|One moment|I'll check|Give me a second|Looking that up now/);
+    assert.match(spoken, /Dave's number is on file/);
   });
 
   test("facts loaded at connect are in the voice prompt", async () => {

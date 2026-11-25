@@ -41,9 +41,14 @@ export interface ConversationDeps {
   stream: (system: string, messages: ChatMessage[], onText: (delta: string) => void, signal: AbortSignal, speed?: "fast" | "default") => Promise<StreamResult>;
   runTool: (name: string, input: Record<string, unknown>, caller: CallerRecord, pinOk: boolean, extras?: ToolExtras) => Promise<string>;
   prefetch?: (churchId: string | null) => Promise<CallFacts>;
+  /** How long to wait after a tool is chosen before speaking a filler. Tests can shorten this. */
+  fillerDelayMs?: number;
 }
 
 export const TOOL_FILLERS = ["Let me pull that up.", "One moment.", "I'll check.", "Give me a second.", "Looking that up now."];
+
+/** Speak a filler only if the answer is not ready by this time after a tool is chosen. */
+export const FILLER_DELAY_MS = 1_500;
 
 export function toolFiller(index = 0): string {
   return TOOL_FILLERS[Math.abs(index) % TOOL_FILLERS.length];
@@ -238,9 +243,28 @@ export class Conversation {
     this.trim();
     let streamed = "";
     const buffer = new TokenBuffer();
+    let fillerTimer: ReturnType<typeof setTimeout> | undefined;
+    let fillerSpoken = false;
+    const clearFiller = () => {
+      if (fillerTimer) {
+        clearTimeout(fillerTimer);
+        fillerTimer = undefined;
+      }
+    };
+    const armFiller = () => {
+      if (fillerTimer || fillerSpoken || streamed.trim()) return;
+      const delay = this.deps.fillerDelayMs ?? FILLER_DELAY_MS;
+      fillerTimer = setTimeout(() => {
+        fillerTimer = undefined;
+        if (!still() || streamed.trim() || fillerSpoken) return;
+        fillerSpoken = true;
+        this.say(outbound, toolFiller(this.toolsUsed.length + this.cancel));
+      }, delay);
+    };
     const flush = (delta: string, last: boolean) => {
       if (!still()) return;
       if (delta) {
+        clearFiller();
         streamed += delta;
         this.partial = spokenText(streamed).trim();
         outbound.text(delta, false);
@@ -248,6 +272,7 @@ export class Conversation {
       if (last) outbound.text("", true);
     };
     const teaching = isTeachingSpeech(speech) || this.toolsUsed.includes("search_teaching");
+    try {
     for (let round = 0; round < 4 && still(); round++) {
       let result: StreamResult;
       const speed = teaching || this.toolsUsed.includes("search_teaching") ? "default" : "fast";
@@ -273,7 +298,7 @@ export class Conversation {
       if (tail) flush(tail, false);
       if (result.toolCalls.length) {
         if (streamed.trim()) flush("", true);
-        else this.say(outbound, toolFiller(this.toolsUsed.length + this.cancel + round));
+        else armFiller();
         const blocks: Extract<ChatMessage, { role: "assistant" }>["content"] = spokenText(result.text).trim()
           ? [{ type: "text", text: spokenText(result.text) }, ...result.toolCalls.map((call) => ({ type: "tool_use" as const, id: call.id, name: call.name, input: call.input }))]
           : result.toolCalls.map((call) => ({ type: "tool_use" as const, id: call.id, name: call.name, input: call.input }));
@@ -314,6 +339,9 @@ export class Conversation {
       this.partial = "";
       this.trim();
       return;
+    }
+    } finally {
+      clearFiller();
     }
   }
 }
