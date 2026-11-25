@@ -276,3 +276,7 @@ button.hb-tick.on { background: none; }
 .hb-note .hb-note-body { padding: 0 16px 16px 20px; }
 .hb-brother-words { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .hb-carry .hb-text-link { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; flex-shrink: 0; }
+
+/* The team feed card: steps under the add buttons. */
+.hb-steps { margin: 0.9rem 0 0.4rem; padding-left: 1.2rem; }
+.hb-steps li { margin: 0.2rem 0; }

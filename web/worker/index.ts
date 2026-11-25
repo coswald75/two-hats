@@ -46,9 +46,9 @@ import { PCO_PEOPLE_URL, PCO_TOKEN_URL, peopleFromPlanningCenter } from "../src/
 import { endManSession, endMemberSession, endSession, readManSession, readMemberSession, readSession, startManSession, startMemberSession, startSession } from "./session";
 import { ConnectorError, connectorList, disconnect, finishConnect, isProvider, startConnect, thisWeekCalendar, weekEvents, type ConnectorEnv } from "./connectors";
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
-import { AUDIO, feedFor, feedRoute, newFeed, stopFeed, streamAudio, type AudioEnv } from "./audio";
-import { actorId, archiveNote, CONTENT, discardDraft, editProfile, feedOwner, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
-import { chat, currentMember, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamSignInOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
+import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
+import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
+import { chat, currentMember, memberChurches, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamSignInOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
 /** The demo church here also has episodes and the Pathway. */
 export class MockChurchStore extends BaseMockStore implements PlannerStore {
@@ -360,11 +360,14 @@ async function teamRoute(request: Request, env: Env, url: URL) {
       const { week_start, day } = await bodyOf(request, podcastShipSchema);
       return json(await shipDay(env, viewer, week_start, day));
     }
-    if (pathname === "/api/team/feed" && get) return json({ url: await feedFor(env, url.origin, actorId(viewer)) });
-    if (pathname === "/api/team/feed" && isPost) return json({ url: await newFeed(env, url.origin, feedOwner(viewer)) });
-    if (pathname === "/api/team/feed/stop" && isPost) {
-      await stopFeed(env, actorId(viewer));
-      return json({ url: null });
+    if (pathname === "/api/team/feed" && (get || isPost)) {
+      // The team's one private feed: every man on the team sees the link; only a leader makes or replaces it.
+      const church = viewer.r.church_id;
+      if (!memberChurches(env).includes(church)) return json({ url: null, items: [], can_manage: false });
+      if (isPost && viewer.kind !== "leader") throw new TeamRefusal(403, "Only the pastor can make a new feed link.");
+      const link = isPost ? await newTeamFeed(env, url.origin, church) : await teamFeedFor(env, url.origin, church);
+      const items = (await teamFeedItems(env, church)).map(({ id, title, seconds, at }) => ({ id, title, seconds, at }));
+      return json({ url: link, items, can_manage: viewer.kind === "leader" });
     }
     if (pathname === "/api/team/lead/profile" && isPost) return json(await editProfile(env, viewer, await bodyOf(request, profileSchema)));
     return json({ error: "Not found." }, 404);
