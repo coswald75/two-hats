@@ -321,6 +321,8 @@ describe("DRIVER prompt", () => {
     assert.equal(chooseProvider({ ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "o" }), "anthropic");
     assert.equal(chooseProvider({ OPENAI_API_KEY: "o" }), "openai");
     assert.equal(chooseProvider({ ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "o", LLM_PROVIDER: "openai" }), "openai");
+    assert.equal(chooseProvider({ ANTHROPIC_API_KEY: "a", LLM_PROVIDER: "openai" }), "anthropic");
+    assert.throws(() => chooseProvider({ LLM_PROVIDER: "openai" }), /openai_key_missing/);
     assert.throws(() => chooseProvider({}), /llm_key_missing/);
 
     const prompt = buildDriverPrompt({

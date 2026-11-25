@@ -13,6 +13,7 @@ import {
   MESSAGE_UNKNOWN,
   RECORD_MAX_SECONDS,
   processRecording,
+  processTranscription,
 } from "./message.ts";
 
 const MAX_BODY = 64 * 1024;
@@ -69,7 +70,6 @@ export interface GreetingDeps {
   budgetMs?: number;
   fetch?: typeof fetch;
   waitUntil?: (promise: Promise<unknown>) => void;
-  transcribe?: (bytes: Uint8Array) => Promise<string | null>;
 }
 
 /** Caller by number, then that church's announcement. Any failure or slow read falls back to a plain welcome. */
@@ -231,6 +231,10 @@ export function recordingCallback(requestUrl: string): string {
   return `${new URL(requestUrl).origin}/agent?step=recording`;
 }
 
+export function transcribeCallback(requestUrl: string): string {
+  return `${new URL(requestUrl).origin}/agent?step=transcript`;
+}
+
 /** After the relay hands off, or after press 2 on the gather menu, record up to ten minutes. */
 export function recordMessageTwiml(requestUrl: string): string {
   return twimlDocument(
@@ -238,7 +242,8 @@ export function recordMessageTwiml(requestUrl: string): string {
       `<Record maxLength="${RECORD_MAX_SECONDS}" finishOnKey="#" playBeep="true" ` +
       `action="${escapeXml(recordAction(requestUrl))}" method="POST" ` +
       `recordingStatusCallback="${escapeXml(recordingCallback(requestUrl))}" recordingStatusCallbackMethod="POST" ` +
-      `recordingStatusCallbackEvent="completed"></Record>`,
+      `recordingStatusCallbackEvent="completed" transcribe="true" ` +
+      `transcribeCallback="${escapeXml(transcribeCallback(requestUrl))}" transcribeCallbackMethod="POST"></Record>`,
   );
 }
 
@@ -291,6 +296,11 @@ export async function handleAgent(request: Request, env: Env, deps: GreetingDeps
     queueRecording(env, form, deps);
     return new Response("ok", { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
   }
+  if (step === "transcript") {
+    // Twilio finished (or failed) the Record transcription. Always 200. Never speak the words back.
+    queueTranscription(env, form, deps);
+    return new Response("ok", { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
+  }
   if (step !== "menu") {
     const relay = relayGreeting(env);
     logEvent("agent_menu", { mode: relay ? "relay" : "gather", tts: voice.provider.toLowerCase() });
@@ -317,12 +327,21 @@ export async function handleAgent(request: Request, env: Env, deps: GreetingDeps
 }
 
 function queueRecording(env: Env, form: URLSearchParams, deps: GreetingDeps): void {
-  const work = processRecording(env, form, { fetchImpl: deps.fetch, data: deps.data, transcribe: deps.transcribe });
+  const work = processRecording(env, form, { fetchImpl: deps.fetch, data: deps.data });
+  queueWork(work, deps, "process");
+}
+
+function queueTranscription(env: Env, form: URLSearchParams, deps: GreetingDeps): void {
+  const work = processTranscription(env, form, { fetchImpl: deps.fetch, data: deps.data });
+  queueWork(work, deps, "transcribe");
+}
+
+function queueWork(work: Promise<unknown>, deps: GreetingDeps, reason: string): void {
   if (deps.waitUntil) {
-    deps.waitUntil(work.catch(() => { logEvent("agent_message_failed", { reason: "process" }); }));
+    deps.waitUntil(work.catch(() => { logEvent("agent_message_failed", { reason }); }));
     return;
   }
-  work.catch(() => { logEvent("agent_message_failed", { reason: "process" }); });
+  work.catch(() => { logEvent("agent_message_failed", { reason }); });
 }
 
 export async function handleRelay(request: Request, env: Env): Promise<Response> {

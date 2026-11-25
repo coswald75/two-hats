@@ -1,6 +1,7 @@
-// Press 2: record a longer message, transcribe it, classify it lightly, and log it
-// for the leader. Transcripts stay in twohats.inbox_items (leader view only).
-// Logs and usage_events never get the words, a phone number, or a key.
+// Press 2: record a longer message, let Twilio transcribe it when it can,
+// classify it lightly, and log it for the leader. Transcripts stay in
+// twohats.inbox_items (leader view only). Logs and usage_events never get
+// the words, a phone number, or a key.
 import type { Env } from "../env.ts";
 import { normalizePhone } from "../directory.ts";
 import { logEvent } from "./log.ts";
@@ -74,13 +75,94 @@ export function safeRecordingSid(value: string): string | null {
   return RECORDING_SID.test(sid) ? sid : null;
 }
 
+function clipTranscript(raw: string | null | undefined): string | null {
+  const text = raw?.trim().slice(0, MAX_TRANSCRIPT) ?? "";
+  return text || null;
+}
+
 export interface ProcessRecordingDeps {
   fetchImpl?: typeof fetch;
   data?: ReturnType<typeof createPastoralData>;
   now?: () => Date;
-  transcribe?: (bytes: Uint8Array) => Promise<string | null>;
 }
 
+async function uploadRecording(
+  env: Env,
+  store: InboxStore,
+  churchId: string,
+  personId: string,
+  sid: string,
+  audioUrl: string | null,
+  fetchImpl: typeof fetch,
+): Promise<string | null> {
+  if (!audioUrl) return null;
+  const bytes = await fetchMedia(env, audioUrl, fetchImpl);
+  if (!bytes || bytes.byteLength === 0) {
+    logEvent("agent_message_failed", { reason: "fetch" });
+    return null;
+  }
+  if (bytes.byteLength > MAX_AUDIO) {
+    logEvent("agent_message_failed", { reason: "too_large" });
+    return null;
+  }
+  const path = `${churchId}/${personId}/voice/${sid}.mp3`;
+  try {
+    await store.upload(path, bytes, "audio/mpeg");
+    return path;
+  } catch {
+    logEvent("agent_message_failed", { reason: "storage" });
+    return null;
+  }
+}
+
+async function storeVoice(
+  store: InboxStore,
+  churchId: string,
+  personId: string,
+  sid: string,
+  text: string | null,
+  kind: MessageKind,
+  path: string | null,
+): Promise<void> {
+  await store.insert({
+    church_id: churchId,
+    person_id: personId,
+    message_sid: sid,
+    item_type: "voice",
+    body: text,
+    storage_path: path,
+    content_type: "audio/mpeg",
+    kind,
+    extracted_text: text,
+    summary: kindSummary(kind),
+    status: "kept",
+  });
+}
+
+async function logSaved(
+  env: Env,
+  data: ReturnType<typeof createPastoralData>,
+  churchId: string,
+  personId: string,
+  from: string,
+  kind: MessageKind,
+  fetchImpl: typeof fetch,
+): Promise<void> {
+  await recordCallerUsage(env, churchId, personId, "Long message", kind, fetchImpl);
+  try {
+    await data.recordCall({
+      churchId,
+      personId,
+      phone: normalizePhone(from) || null,
+      summary: "Left a longer message.",
+    });
+  } catch {
+    logEvent("agent_message_failed", { reason: "call_log" });
+  }
+  logEvent("agent_message_saved", { kind, known: true });
+}
+
+/** Save the recording as soon as Twilio has it. A transcript, if any, arrives later. */
 export async function processRecording(
   env: Env,
   form: URLSearchParams,
@@ -98,7 +180,7 @@ export async function processRecording(
   }
   const sid = safeRecordingSid(form.get("RecordingSid") ?? "");
   const audioUrl = safeRecordingUrl(form.get("RecordingUrl") ?? "");
-  if (!sid || !audioUrl) {
+  if (!sid) {
     logEvent("agent_message_skip", { reason: "bad_url" });
     return false;
   }
@@ -113,112 +195,70 @@ export async function processRecording(
   }
 
   const store = new InboxStore(env, fetchImpl);
-  if (await store.existsByMessageSid(sid)) {
-    logEvent("agent_message_skip", { reason: "duplicate" });
-    return false;
+  const existing = await store.findByMessageSid(sid);
+  const path = existing?.storage_path
+    ? existing.storage_path
+    : await uploadRecording(env, store, found.churchId, found.personId, sid, audioUrl, fetchImpl);
+  if (existing) {
+    if (path && !existing.storage_path) {
+      await store.update([existing.id], { storage_path: path, content_type: "audio/mpeg" });
+    }
+    return true;
   }
 
-  const bytes = await fetchMedia(env, audioUrl, fetchImpl);
-  if (!bytes || bytes.byteLength === 0) {
-    logEvent("agent_message_failed", { reason: "fetch" });
-    await storeVoice(store, found.churchId, found.personId, sid, null, "other", null, "unreadable");
-    await recordCallerUsage(env, found.churchId, found.personId, "Long message", "other", fetchImpl);
-    return false;
-  }
-  if (bytes.byteLength > MAX_AUDIO) {
-    logEvent("agent_message_failed", { reason: "too_large" });
-    await storeVoice(store, found.churchId, found.personId, sid, null, "other", null, "unreadable");
-    await recordCallerUsage(env, found.churchId, found.personId, "Long message", "other", fetchImpl);
-    return false;
-  }
-
-  let path: string | null = null;
-  try {
-    path = `${found.churchId}/${found.personId}/voice/${sid}.mp3`;
-    await store.upload(path, bytes, "audio/mpeg");
-  } catch {
-    path = null;
-    logEvent("agent_message_failed", { reason: "storage" });
-  }
-
-  const transcribe = deps.transcribe ?? ((audio: Uint8Array) => transcribeAudio(env, audio, fetchImpl));
-  let transcript: string | null = null;
-  try {
-    transcript = await transcribe(bytes);
-  } catch {
-    logEvent("agent_message_failed", { reason: "transcribe" });
-  }
-  const text = transcript?.trim().slice(0, MAX_TRANSCRIPT) || null;
-  const kind = text ? classifyMessage(text) : "other";
-  const unread = text ? "kept" : "unreadable";
-  await storeVoice(store, found.churchId, found.personId, sid, text, kind, path, unread);
-  await recordCallerUsage(env, found.churchId, found.personId, "Long message", kind, fetchImpl);
-  try {
-    await data.recordCall({
-      churchId: found.churchId,
-      personId: found.personId,
-      phone: normalizePhone(from) || null,
-      summary: "Left a longer message.",
-    });
-  } catch {
-    logEvent("agent_message_failed", { reason: "call_log" });
-  }
-  logEvent("agent_message_saved", { kind, known: true });
+  await storeVoice(store, found.churchId, found.personId, sid, null, "other", path);
+  await logSaved(env, data, found.churchId, found.personId, from, "other", fetchImpl);
   return true;
 }
 
-async function storeVoice(
-  store: InboxStore,
-  churchId: string,
-  personId: string,
-  sid: string,
-  text: string | null,
-  kind: MessageKind,
-  path: string | null,
-  status: "kept" | "unreadable",
-): Promise<void> {
-  await store.insert({
-    church_id: churchId,
-    person_id: personId,
-    message_sid: sid,
-    item_type: "voice",
-    body: text,
-    storage_path: path,
-    content_type: "audio/mpeg",
-    kind,
-    extracted_text: text,
-    summary: kindSummary(kind),
-    status,
-  });
-}
+/** Twilio posts this after Record transcribe finishes, or reports that it could not. */
+export async function processTranscription(
+  env: Env,
+  form: URLSearchParams,
+  deps: ProcessRecordingDeps = {},
+): Promise<boolean> {
+  const sid = safeRecordingSid(form.get("RecordingSid") ?? "");
+  if (!sid) {
+    logEvent("agent_message_skip", { reason: "bad_url" });
+    return false;
+  }
+  const status = (form.get("TranscriptionStatus") ?? "").trim().toLowerCase();
+  const text = status === "completed" ? clipTranscript(form.get("TranscriptionText")) : null;
+  const from = (form.get("From") ?? "").trim();
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const data = deps.data ?? createPastoralData(env);
+  const found = from ? await data.findCaller(from) : null;
+  const known = Boolean(found?.known && found.line?.calls !== false && found.churchId && found.personId);
 
-export async function transcribeAudio(env: Pick<Env, "OPENAI_API_KEY">, bytes: Uint8Array, fetchImpl: typeof fetch): Promise<string | null> {
-  const key = env.OPENAI_API_KEY?.trim() ?? "";
-  if (!key) {
-    logEvent("agent_message_failed", { reason: "no_transcribe_key" });
-    return null;
+  const store = new InboxStore(env, fetchImpl);
+  const existing = await store.findByMessageSid(sid);
+  if (existing) {
+    if (text && !clipTranscript(existing.body)) {
+      const kind = classifyMessage(text);
+      await store.update([existing.id], {
+        body: text,
+        extracted_text: text,
+        kind,
+        summary: kindSummary(kind),
+        status: "kept",
+      });
+      logEvent("agent_message_transcribed", { kind });
+    } else if (!text) {
+      logEvent("agent_message_failed", { reason: "transcribe" });
+    }
+    return true;
   }
-  const form = new FormData();
-  form.append("file", new File([bytes as BlobPart], "message.mp3", { type: "audio/mpeg" }));
-  form.append("model", "whisper-1");
-  form.append("language", "en");
-  form.append("response_format", "text");
-  let response: Response;
-  try {
-    response = await fetchImpl("https://api.openai.com/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { authorization: `Bearer ${key}` },
-      body: form,
-      signal: AbortSignal.timeout(60_000),
-    });
-  } catch {
-    logEvent("agent_message_failed", { reason: "transcribe_unreachable" });
-    return null;
+
+  if (!known || !found?.churchId || !found.personId) {
+    logEvent("agent_message_skip", { reason: "unknown" });
+    return false;
   }
-  if (!response.ok) {
-    logEvent("agent_message_failed", { reason: "transcribe_http" });
-    return null;
-  }
-  const text = (await response.text()).trim();
-  return text || null;
+
+  const audioUrl = safeRecordingUrl(form.get("RecordingUrl") ?? "");
+  const path = await uploadRecording(env, store, found.churchId, found.personId, sid, audioUrl, fetchImpl);
+  const kind = text ? classifyMessage(text) : "other";
+  await storeVoice(store, found.churchId, found.personId, sid, text, kind, path);
+  await logSaved(env, data, found.churchId, found.personId, from, kind, fetchImpl);
+  if (!text) logEvent("agent_message_failed", { reason: "transcribe" });
+  return true;
 }

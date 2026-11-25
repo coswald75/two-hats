@@ -567,14 +567,17 @@ export class InboxStore {
     });
     if (!response.ok) throw new Error(`storage_http_${response.status}`);
   }
-  async existsByMessageSid(sid: string): Promise<boolean> {
-    if (!sid) return false;
+  async findByMessageSid(sid: string): Promise<{ id: string; body: string | null; storage_path: string | null } | null> {
+    if (!sid) return null;
     try {
-      const rows = ((await this.call(`/rest/v1/inbox_items?message_sid=eq.${encodeURIComponent(sid)}&select=id&limit=1`, { headers: this.headers() })) ?? []) as { id: string }[];
-      return rows.length > 0;
+      const rows = ((await this.call(`/rest/v1/inbox_items?message_sid=eq.${encodeURIComponent(sid)}&select=id,body,storage_path&limit=1`, { headers: this.headers() })) ?? []) as { id: string; body: string | null; storage_path: string | null }[];
+      return rows[0] ?? null;
     } catch {
-      return false;
+      return null;
     }
+  }
+  async existsByMessageSid(sid: string): Promise<boolean> {
+    return Boolean(await this.findByMessageSid(sid));
   }
   async insert(row: Record<string, unknown>): Promise<string> {
 

@@ -202,7 +202,9 @@ export function collectOpenai(onText: (delta: string) => void, onDelta: () => vo
 export async function streamAgentTurn(env: Env, system: string, messages: ChatMessage[], hooks: StreamHooks, fetchImpl: typeof fetch = fetch): Promise<StreamResult> {
   const provider = chooseProvider(env);
   const model = agentModel(env, provider);
-  const request = provider === "anthropic" ? agentAnthropicRequest(env.ANTHROPIC_API_KEY!, model, system, messages) : agentOpenaiRequest(env.OPENAI_API_KEY!, model, system, messages);
+  const apiKey = (provider === "anthropic" ? env.ANTHROPIC_API_KEY : env.OPENAI_API_KEY)?.trim() ?? "";
+  if (!apiKey) throw new Error(provider === "openai" ? "openai_key_missing" : "anthropic_key_missing");
+  const request = provider === "anthropic" ? agentAnthropicRequest(apiKey, model, system, messages) : agentOpenaiRequest(apiKey, model, system, messages);
   const started = Date.now();
   let marked = false;
   const mark = () => {
