@@ -1,5 +1,74 @@
 /* Pastor onboarding. Same paper, teal, and serif as the rest of the board. */
 
+.ob-soon-banner {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin: 0 0 24px;
+  padding: 16px 20px;
+  border: 1px solid var(--th-rule);
+  border-left: 4px solid var(--th-rust);
+  border-radius: var(--th-radius);
+  background: var(--th-surface);
+  box-shadow: 0 8px 24px rgb(20 84 111 / 8%);
+}
+
+.ob-soon-banner p {
+  margin: 0;
+  max-width: 40rem;
+}
+
+.ob-soon-kicker {
+  margin-bottom: 4px;
+  color: var(--th-rust);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ob-stage {
+  position: relative;
+}
+
+.ob-watermark {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ob-watermark span {
+  color: var(--th-teal);
+  font-family: var(--th-serif);
+  font-size: clamp(3.5rem, 12vw, 7.5rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0.14;
+  transform: rotate(-18deg);
+  user-select: none;
+}
+
+.ob-preview {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+  pointer-events: none;
+}
+
+.ob-preview:disabled {
+  opacity: 1;
+}
+
+
 .ob-welcome {
   margin: 0 0 28px;
   max-width: 40rem;

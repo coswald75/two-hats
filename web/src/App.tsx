@@ -29,6 +29,9 @@ const PAGES: { tab: Tab; path: string; label: string; intro: string; icon: Compo
   { tab: "podcasts", path: "/podcasts", label: "Podcasts", intro: "Episodes for the men to hear on the way to work.", icon: icon(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>) },
 ];
 
+/** Drafts stays at /drafts, but it is off the sidebar until that review flow is ready to show. */
+const MENU_PAGES = PAGES.filter((p) => p.tab !== "drafts");
+
 /** The kickoff has its own address, and sits under the Podcasts tab. */
 const pageFor = (pathname: string) => PAGES.find((p) => p.path === (pathname === KICKOFF_PATH ? "/podcasts" : pathname)) ?? PAGES[0]!;
 
@@ -167,7 +170,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
           {board && <p class="church">{board.church.name}</p>}
         </div>
         <nav class="tabs" aria-label="Board">
-          {PAGES.map((p) => (
+          {MENU_PAGES.map((p) => (
             <a
               class={p === page && !onboarding ? "tab-link active" : "tab-link"}
               href={p.path}
