@@ -567,7 +567,17 @@ export class InboxStore {
     });
     if (!response.ok) throw new Error(`storage_http_${response.status}`);
   }
+  async existsByMessageSid(sid: string): Promise<boolean> {
+    if (!sid) return false;
+    try {
+      const rows = ((await this.call(`/rest/v1/inbox_items?message_sid=eq.${encodeURIComponent(sid)}&select=id&limit=1`, { headers: this.headers() })) ?? []) as { id: string }[];
+      return rows.length > 0;
+    } catch {
+      return false;
+    }
+  }
   async insert(row: Record<string, unknown>): Promise<string> {
+
     const rows = (await this.call("/rest/v1/inbox_items?select=id", {
       method: "POST",
       headers: this.headers({ prefer: "return=representation" }),

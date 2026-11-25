@@ -23,6 +23,14 @@ const IDEAS: { label: string; type: SendType; title: string; body: string; scrip
   { label: "Thank you", type: "announcement", title: "Thank you", body: "I want you to know I see what you are carrying, at work, at home and in the church. Thank you. It is not in vain." },
 ];
 
+
+function messageKind(kind: string) {
+  if (kind === "prayer_need") return "Prayer need, just for you";
+  if (kind === "debrief") return "Meeting debrief";
+  if (kind === "request") return "Request";
+  return "Longer message";
+}
+
 function Composer({ men, sent }: { men: LeadData["men"]; sent: () => void }) {
   const [type, setType] = useState<SendType>("assignment");
   const [to, setTo] = useState("all");
@@ -173,6 +181,7 @@ function ManCard({ man, men, content, saved }: { man: LeadData["men"][number]; m
       <p class="hb-muted small">{pairedWith ? `Paired with ${pairedWith.first_name}.` : "Not paired with a brother yet."} {man.care_four_weeks > 0 ? `${man.care_four_weeks} ${man.care_four_weeks === 1 ? "person" : "people"} cared for in the last four weeks.` : ""}</p>
       {weekTitle && <p class="hb-muted small">Now on: {weekTitle}</p>}
       {man.pastor_prayers.map((p) => <p class="hb-reply pastor" key={p.id}><span>Prayer request, just for you · {when(p.at)}</span>{p.body}</p>)}
+      {(man.line_messages ?? []).map((msg) => <p class={msg.kind === "prayer_need" ? "hb-reply pastor" : "hb-reply"} key={msg.id}><span>{messageKind(msg.kind)} · {when(msg.at)}</span>{msg.body}</p>)}
       {man.replies.map((r, i) => <p class="hb-reply" key={i}><span>Replied to "{r.title}" · {when(r.at)}</span>{r.body}</p>)}
       {man.shared_answers.map((a, i) => <p class="hb-reply" key={`a${i}`}><span>Practice answer, week {a.week} · {when(a.at)}</span>{a.body}</p>)}
       <div class="hb-row tight">
@@ -219,6 +228,17 @@ export function Lead({ content }: { content: Content | null }) {
         <p class="hb-muted">"Shepherd the flock of God that is among you." 1 Peter 5:2. Send, see and respond. Only you see this tab.</p>
       </section>
       <Composer men={data.men} sent={load} />
+      <section aria-labelledby="inbox-title">
+        <h2 id="inbox-title" class="hb-h2">Messages from the phone line</h2>
+        <p class="hb-muted small">When a man presses 2, his message lands here. Prayer needs stay on this tab only.</p>
+        {(data.messages ?? []).length === 0 && <p class="hb-empty">No longer messages yet. The men can press 2 on the call line to leave one.</p>}
+        {(data.messages ?? []).map((msg) => (
+          <article class="hb-card hb-sent" key={msg.id}>
+            <p class="hb-kicker">{msg.name} · {messageKind(msg.kind)} · {when(msg.at)}</p>
+            <p class={msg.kind === "prayer_need" ? "hb-reply pastor" : "hb-reply"}>{msg.body}</p>
+          </article>
+        ))}
+      </section>
       {data.drafts.length > 0 && (
         <section aria-labelledby="drafts-title">
           <h2 id="drafts-title" class="hb-h2">Drafts</h2>

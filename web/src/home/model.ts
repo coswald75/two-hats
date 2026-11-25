@@ -142,6 +142,7 @@ export interface LeadMan {
   replies: { title: string; body: string; at: string }[];
   shared_answers: { week: number; body: string; at: string }[];
   pastor_prayers: { id: string; body: string; at: string }[];
+  line_messages: { id: string; kind: string; body: string; at: string }[];
   brother_id: string | null;
   care_this_week: number;
   care_four_weeks: number;
@@ -173,10 +174,20 @@ export interface Draft {
   audience: string;
 }
 
+export interface LineMessage {
+  id: string;
+  person_id: string;
+  name: string;
+  kind: string;
+  body: string;
+  at: string;
+}
+
 export interface LeadData {
   men: LeadMan[];
   sent: Sent[];
   drafts: Draft[];
+  messages: LineMessage[];
 }
 
 export type SendType = "assignment" | "devotional" | "announcement" | "todo";

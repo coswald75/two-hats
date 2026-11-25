@@ -5,6 +5,7 @@ import { spokenText, TokenBuffer } from "./speak.ts";
 import type { CallerRecord, ChatMessage, PastoralData, ToolCall } from "./types.ts";
 import { isToolName, unknownCaller } from "./types.ts";
 import { logEvent } from "./log.ts";
+import { MESSAGE_HANDOFF, MESSAGE_UNKNOWN } from "./message.ts";
 
 export interface Outbound {
   text(token: string, last: boolean): void;
@@ -152,6 +153,15 @@ export class Conversation {
       const ask = "Sure. What should the report be about?";
       this.messages.push({ role: "user", content: "(I pressed 1 for an emailed report.)" }, { role: "assistant", content: ask });
       this.say(outbound, ask);
+      return;
+    }
+    if (digit === "2" && !this.messages.length && !this.digits) {
+      logEvent("agent_message_key", { known: this.caller.known });
+      if (!this.caller.known) {
+        this.say(outbound, MESSAGE_UNKNOWN);
+        return;
+      }
+      outbound.end?.(MESSAGE_HANDOFF);
       return;
     }
     if (!this.caller.pinHash || this.pinOk || this.pinAttempts >= 5) return;

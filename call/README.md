@@ -23,8 +23,8 @@ The spoken lines and the email are plain sentences. An em dash in the model text
 
 `POST /agent` is a second voice webhook on the same Worker. It checks `X-Twilio-Signature` the same way `/voice` does.
 
-1. The caller hears: "This is Two Hats. If you need a report emailed to you, press 1. Otherwise, stay on the line and ask your question." The gather accepts a key or speech.
-2. Press 1 and Twilio is redirected to `POST /voice`, so the emailed DRIVER plan is the same flow as today.
+1. The caller hears a greeting in the same voice as the rest of the call, ending with: "Press 1 for a report, press 2 to leave a longer message, or just ask."
+2. Press 1 for an emailed report (the same `/voice` DRIVER path as today). Press 2 records a longer message, up to ten minutes, finished with pound or a hang-up. The recording is transcribed and logged for the pastor on the Lead tab. Prayer needs stay on that leader view. Usage is counted on Activity as "Long message," with no transcript.
 3. No key, a timeout, or any other speech connects the call to Twilio ConversationRelay at `wss://<host>/relay/<CallSid>`. A Durable Object (`CallSession`) holds that call. Text tokens stream back as the model writes them. If he talks over the reply, the object keeps only the words he had already heard. Time to the first token is logged as `agent_first_token` with a millisecond count and the provider name. The token text is not logged.
 4. The model is Anthropic `claude-sonnet-5-5` at effort `low` (the latency setting on this model; Sonnet has no separate fast speed). Set `AGENT_MODEL` to change it. If `LLM_PROVIDER=openai`, or only `OPENAI_API_KEY` is set, the call uses the same OpenAI fallback as the DRIVER plan, with `store: false`.
 

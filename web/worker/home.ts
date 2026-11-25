@@ -459,6 +459,17 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
     .limit(30);
   fail("Requests read", postsFailed);
   const pastorOnly = (postRows ?? []) as PostRow[];
+  const { data: voiceRows, error: voiceFailed } = await db
+    .from("inbox_items")
+    .select("id,person_id,kind,summary,body,extracted_text,created_at")
+    .eq("church_id", r.church_id)
+    .eq("item_type", "voice")
+    .order("created_at", { ascending: false })
+    .limit(50);
+  fail("Messages read", voiceFailed);
+  type VoiceRow = { id: string; person_id: string | null; kind: string | null; summary: string | null; body: string | null; extracted_text: string | null; created_at: string };
+  const voice = (voiceRows ?? []) as VoiceRow[];
+  const messageBody = (row: VoiceRow) => (row.extracted_text || row.body || row.summary || "A longer message is on file.").trim();
   const aimedAt = (itemId: string, personId: string) => reaches(targets, reach, itemId, personId);
   const men = r.men.map((m) => {
     const mine = marks.filter((k) => k.person_id === m.person_id);
@@ -485,6 +496,7 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
       replies: states.flatMap((s) => s.replies.map((rep) => ({ title: s.item.title, body: rep.body, at: rep.at }))).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5),
       shared_answers: mine.filter((k) => k.key.startsWith("answer:") && k.shared && k.body).map((k) => ({ week: Number(k.key.slice(7)), body: k.body!, at: k.updated_at })).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5),
       pastor_prayers: pastorOnly.filter((p) => p.person_id === m.person_id).map((p) => ({ id: p.id, body: p.body, at: p.created_at })).slice(0, 5),
+      line_messages: voice.filter((v) => v.person_id === m.person_id).map((v) => ({ id: v.id, kind: v.kind || "other", body: messageBody(v), at: v.created_at })).slice(0, 5),
       me: m.person_id === self,
     };
   });
@@ -515,7 +527,18 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
     saved_at: d.created_at,
     audience: audienceOf(d.id),
   }));
-  return { men, sent, drafts: draftList };
+  const messages = voice.slice(0, 20).map((v) => {
+    const man = r.men.find((m) => m.person_id === v.person_id);
+    return {
+      id: v.id,
+      person_id: v.person_id ?? "",
+      name: man ? fullName(man) : "A brother",
+      kind: v.kind || "other",
+      body: messageBody(v),
+      at: v.created_at,
+    };
+  });
+  return { men, sent, drafts: draftList, messages };
 }
 
 export interface SendNote { type: "assignment" | "devotional" | "announcement" | "todo"; title: string; body?: string; scripture_ref?: string; media_url?: string; due_on?: string; to: string; draft?: boolean }

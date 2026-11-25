@@ -6,12 +6,21 @@ import type { ChurchInfo } from "./church.ts";
 import { createPastoralData } from "./data.ts";
 import { logEvent } from "./log.ts";
 import type { CallerRecord, PastoralData } from "./types.ts";
+import {
+  MESSAGE_HANDOFF,
+  MESSAGE_PROMPT,
+  MESSAGE_THANKS,
+  MESSAGE_UNKNOWN,
+  RECORD_MAX_SECONDS,
+  processRecording,
+} from "./message.ts";
 
 const MAX_BODY = 64 * 1024;
 const MAX_OPENING = 500;
 const CALL_SID = /^CA[A-Za-z0-9]{8,34}$/;
 
-export const MENU_COPY = "Press 1 for a report, or just ask.";
+export const MENU_COPY = "Press 1 for a report, press 2 to leave a longer message, or just ask.";
+export const MENU_MESSAGE_ONLY = "Press 2 to leave a longer message, or just ask.";
 const GREETING_BUDGET_MS = 2_500;
 const ANNOUNCEMENT_CACHE_MS = 60_000;
 const announcementCache = new Map<string, { text: string; at: number }>();
@@ -23,10 +32,10 @@ const announcementCache = new Map<string, { text: string; at: number }>();
 export function greetingCopy(firstName: string | null, known = Boolean(firstName), line?: Pick<CallerLine, "greeting" | "pressOne">): string {
   if (!known) return "Welcome to Two Hats. Want to hear what's coming up at Providence? Just ask.";
   const hello = firstName ? `Hey ${firstName}.` : "Hey there.";
-  const menu = line?.pressOne === false ? "" : ` ${MENU_COPY}`;
+  const menu = line?.pressOne === false ? ` ${MENU_MESSAGE_ONLY}` : ` ${MENU_COPY}`;
   if (line?.greeting === "name_only") return `${hello} What can I help with?${menu}`;
   if (line?.greeting === "plain") return `Welcome to Two Hats. What can I help with?${menu}`;
-  return `${hello} Want to hear what's coming up, look up a number or address, practice your exam question, or get a report emailed?${menu || " Just ask."}`;
+  return `${hello} Want to hear what's coming up, look up a number or address, practice your exam question, or get a report emailed?${menu}`;
 }
 
 /** A known man whose calls are switched off is treated like any other caller. */
@@ -58,6 +67,9 @@ export interface GreetingDeps {
   data?: PastoralData;
   church?: ChurchInfo;
   budgetMs?: number;
+  fetch?: typeof fetch;
+  waitUntil?: (promise: Promise<unknown>) => void;
+  transcribe?: (bytes: Uint8Array) => Promise<string | null>;
 }
 
 /** Caller by number, then that church's announcement. Any failure or slow read falls back to a plain welcome. */
@@ -211,6 +223,33 @@ export function liveTwiml(requestUrl: string, callSid: string, opening: string, 
   return twimlDocument(connectRelay(relaySocketUrl(requestUrl, callSid), { welcome, opening: opening || undefined, voice }));
 }
 
+export function recordAction(requestUrl: string): string {
+  return `${new URL(requestUrl).origin}/agent?step=recorded`;
+}
+
+export function recordingCallback(requestUrl: string): string {
+  return `${new URL(requestUrl).origin}/agent?step=recording`;
+}
+
+/** After the relay hands off, or after press 2 on the gather menu, record up to ten minutes. */
+export function recordMessageTwiml(requestUrl: string): string {
+  return twimlDocument(
+    say(MESSAGE_PROMPT) +
+      `<Record maxLength="${RECORD_MAX_SECONDS}" finishOnKey="#" playBeep="true" ` +
+      `action="${escapeXml(recordAction(requestUrl))}" method="POST" ` +
+      `recordingStatusCallback="${escapeXml(recordingCallback(requestUrl))}" recordingStatusCallbackMethod="POST" ` +
+      `recordingStatusCallbackEvent="completed"></Record>`,
+  );
+}
+
+export function recordedThanksTwiml(): string {
+  return twimlDocument(say(MESSAGE_THANKS) + "<Hangup/>");
+}
+
+export function messageUnknownTwiml(): string {
+  return twimlDocument(say(MESSAGE_UNKNOWN) + "<Hangup/>");
+}
+
 export async function handleAgent(request: Request, env: Env, deps: GreetingDeps = {}): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname !== "/agent") return new Response("Not found", { status: 404 });
@@ -228,12 +267,29 @@ export async function handleAgent(request: Request, env: Env, deps: GreetingDeps
   const step = url.searchParams.get("step");
   const voice = voiceConfig(env);
   if (step === "done") {
-    // The relay session ended. Press 1 hands off to the emailed DRIVER report; anything else ends the call.
-    if ((form.get("HandoffData") ?? "").includes('"report"')) {
+    // The relay session ended. Press 1 hands off to the emailed DRIVER report.
+    // Press 2 hands off to a long recording. Anything else ends the call.
+    const handoff = form.get("HandoffData") ?? "";
+    if (handoff.includes('"report"')) {
       logEvent("agent_report", { via: "relay" });
       return twimlResponse(reportRedirect(request.url));
     }
+    if (handoff.includes('"message"')) {
+      logEvent("agent_message", { via: "relay" });
+      return twimlResponse(recordMessageTwiml(request.url));
+    }
     return twimlResponse(twimlDocument("<Hangup/>"));
+  }
+  if (step === "recorded") {
+    // The caller pressed pound. Thank him and hang up. The recording callback also saves the message.
+    queueRecording(env, form, deps);
+    logEvent("agent_message_recorded");
+    return twimlResponse(recordedThanksTwiml());
+  }
+  if (step === "recording") {
+    // Hangup or a finished recording. Always 200, work continues in the background.
+    queueRecording(env, form, deps);
+    return new Response("ok", { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
   }
   if (step !== "menu") {
     const relay = relayGreeting(env);
@@ -245,8 +301,28 @@ export async function handleAgent(request: Request, env: Env, deps: GreetingDeps
     logEvent("agent_report");
     return twimlResponse(reportRedirect(request.url));
   }
+  if (digits === "2") {
+    const from = (form.get("From") ?? "").trim();
+    const data = deps.data ?? createPastoralData(env);
+    const caller = from ? onTheLine(await data.findCaller(from), "calls") : null;
+    if (!caller?.known) {
+      logEvent("agent_message", { known: false });
+      return twimlResponse(messageUnknownTwiml());
+    }
+    logEvent("agent_message", { known: true });
+    return twimlResponse(recordMessageTwiml(request.url));
+  }
   logEvent("agent_connect", { opening: speech.length > 0 });
   return twimlResponse(liveTwiml(request.url, callSid, speech, voice));
+}
+
+function queueRecording(env: Env, form: URLSearchParams, deps: GreetingDeps): void {
+  const work = processRecording(env, form, { fetchImpl: deps.fetch, data: deps.data, transcribe: deps.transcribe });
+  if (deps.waitUntil) {
+    deps.waitUntil(work.catch(() => { logEvent("agent_message_failed", { reason: "process" }); }));
+    return;
+  }
+  work.catch(() => { logEvent("agent_message_failed", { reason: "process" }); });
 }
 
 export async function handleRelay(request: Request, env: Env): Promise<Response> {

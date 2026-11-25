@@ -19,6 +19,7 @@ export const USAGE_TOOLS = [
   "Emailed reports",
   "Prep King",
   "Self-check",
+  "Long message",
 ] as const;
 export type UsageTool = (typeof USAGE_TOOLS)[number];
 
@@ -31,6 +32,7 @@ const WRITTEN_TOOLS = [
   "Emailed reports",
   "Prep King",
   "Self-check",
+  "Long message",
 ] as const;
 
 /** Tools the Workers write to usage_events. Everything else is derived from existing tables. */
@@ -323,6 +325,16 @@ function buildUsed(src: ActivitySource, since: number): ActivityFeature[] {
       last_used: last,
       count_label: "Completed, not shared",
       private: true,
+    });
+  }
+
+  const messages = usesOf(src, "Long message").filter((u) => inLast(u.at, since));
+  if (messages.length) {
+    used.push({
+      tool: "Long message",
+      note: "Left on the phone line. The words are on the Lead tab, not here.",
+      last_used: messages.map((u) => u.at).sort().at(-1)!,
+      count_label: messages.length === 1 ? "1 message" : `${messages.length} messages`,
     });
   }
 

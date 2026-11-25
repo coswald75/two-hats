@@ -87,3 +87,10 @@ select p.church_id, p.phone, p.id, p.email
 from twohats.people p
 where p.phone is not null;
 
+-- Made-up longer message for the sample board. Not a real man, and not a real meeting.
+insert into twohats.inbox_items (church_id, person_id, item_type, kind, summary, body, extracted_text, status, created_at) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000011', 'voice', 'debrief', 'Meeting debrief',
+   'After the Saturday setup meeting we decided to move the work day to the 12th, and Tom will bring the coffee.',
+   'After the Saturday setup meeting we decided to move the work day to the 12th, and Tom will bring the coffee.',
+   'kept', now() - interval '2 hours');
+
