@@ -1,0 +1,155 @@
+// "Build your own" on the leader's Podcast Planning page. The pastor types free-form instructions;
+// the call worker (which holds the model key) has Sonnet write a spoken script; he edits it here; then
+// Brian voices it through the same ElevenLabs connection as Ship it. The audio is saved privately in
+// AUDIO_KV (1 MiB chunks) for him to play back. It is NOT added to the team's feed or podcast_ships:
+// nothing here publishes. Drafts expire after 30 days. His prompt and script are never logged or stored
+// beyond the voiced audio itself.
+import type { AudioItem } from "./audio";
+import { chicagoDay } from "./home";
+import { elevenLabsCreds } from "./elevenlabs";
+import { stripId3, type PodcastEnv } from "./podcast";
+import { memberChurches, TeamRefusal, type Viewer } from "./team";
+import { pieces, voiceText } from "./byo-text";
+
+export const BYO_PROMPT_MAX = 2_000;
+export const BYO_WORDS_MAX = 3_000;
+export const BYO_CHARS_MAX = 22_000;
+/** Per church, per Chicago day. */
+export const BYO_SCRIPTS_PER_DAY = 20;
+export const BYO_VOICINGS_PER_DAY = 6;
+const KEEP_SECONDS = 30 * 24 * 3600;
+const CHUNK = 1024 * 1024;
+const BYTES_PER_SECOND = 16_000; // 128 kbps
+const MODEL = "eleven_multilingual_v2";
+const ID = /^byo-[0-9a-f]{12}$/;
+
+export interface ByoEnv extends PodcastEnv {
+  /** Preview only: send script requests to this call-worker URL instead of the service binding. */
+  PODCAST_SCRIPT_URL?: string;
+  /** Tests only: a token for that stand-in. Live, the shared ANNOUNCE_TOKEN is used. */
+  PODCAST_SCRIPT_TOKEN?: string;
+}
+
+interface ByoMeta { id: string; v: string; title: string; seconds: number; size: number; chunks: number; words: number; made_at: string }
+
+const metaKey = (churchId: string, id: string) => `byo:${churchId}:${id}`;
+const countKey = (churchId: string, kind: "script" | "voice", day: string) => `byo-count:${churchId}:${kind}:${day}`;
+
+function requireByoLeader(env: ByoEnv, viewer: Viewer) {
+  if (viewer.kind !== "leader") throw new TeamRefusal(403, "Only the pastor can do that.");
+  if (!memberChurches(env).includes(viewer.r.church_id)) throw new TeamRefusal(503, "Podcast Planning isn't set up for this church yet.");
+  if (!env.AUDIO_KV) throw new TeamRefusal(503, "Audio storage isn't set up.");
+  return viewer;
+}
+
+export const wordCount = (text: string) => (text.trim() ? text.trim().split(/\s+/).length : 0);
+
+/** Counts one use against today's cap, or refuses once the cap is reached. */
+async function spend(env: ByoEnv, churchId: string, kind: "script" | "voice") {
+  const cap = kind === "script" ? BYO_SCRIPTS_PER_DAY : BYO_VOICINGS_PER_DAY;
+  const key = countKey(churchId, kind, chicagoDay());
+  const used = Number((await env.AUDIO_KV!.get(key)) ?? "0") || 0;
+  if (used >= cap) throw new TeamRefusal(429, kind === "script" ? `That's today's limit of ${cap} scripts. Try again tomorrow.` : `That's today's limit of ${cap} voiced drafts. Try again tomorrow.`);
+  await env.AUDIO_KV!.put(key, String(used + 1), { expirationTtl: 2 * 24 * 3600 });
+}
+
+async function usage(env: ByoEnv, churchId: string) {
+  const day = chicagoDay();
+  const [s, v] = await Promise.all([env.AUDIO_KV!.get(countKey(churchId, "script", day)), env.AUDIO_KV!.get(countKey(churchId, "voice", day))]);
+  return { scripts_left: Math.max(0, BYO_SCRIPTS_PER_DAY - (Number(s ?? "0") || 0)), voicings_left: Math.max(0, BYO_VOICINGS_PER_DAY - (Number(v ?? "0") || 0)) };
+}
+
+/** What the screen needs: limits, whether voicing is connected, and his recent voiced drafts. */
+export async function byoView(env: ByoEnv, viewer: Viewer) {
+  const v = requireByoLeader(env, viewer);
+  const church = v.r.church_id;
+  const listed = await env.AUDIO_KV!.list({ prefix: `byo:${church}:`, limit: 50 });
+  const metas = (await Promise.all(listed.keys.map((k) => env.AUDIO_KV!.get<ByoMeta>(k.name, "json")))).filter((m): m is ByoMeta => !!m);
+  metas.sort((a, b) => b.made_at.localeCompare(a.made_at));
+  return {
+    voicing_ready: !!(await elevenLabsCreds(env, church)),
+    limits: { prompt_chars: BYO_PROMPT_MAX, script_words: BYO_WORDS_MAX, scripts_per_day: BYO_SCRIPTS_PER_DAY, voicings_per_day: BYO_VOICINGS_PER_DAY },
+    ...(await usage(env, church)),
+    drafts: metas.slice(0, 10).map(({ id, title, seconds, words, made_at }) => ({ id, title, seconds, words, made_at })),
+  };
+}
+
+/** Asks the call worker (which holds the Anthropic key) for a script. */
+export async function byoScript(env: ByoEnv, viewer: Viewer, rawPrompt: string) {
+  const v = requireByoLeader(env, viewer);
+  const prompt = rawPrompt.trim();
+  if (!prompt) throw new TeamRefusal(400, "Tell it what the episode should be about.");
+  if (prompt.length > BYO_PROMPT_MAX) throw new TeamRefusal(400, `Keep the instructions under ${BYO_PROMPT_MAX.toLocaleString("en-US")} characters.`);
+  const token = (env.PODCAST_SCRIPT_TOKEN || env.ANNOUNCE_TOKEN)?.trim();
+  const direct = env.PODCAST_SCRIPT_URL?.trim();
+  if (!token || (!env.CALL_WORKER && !direct && !env.CALL_WORKER_URL?.trim())) throw new TeamRefusal(503, "Script writing isn't connected yet.");
+  await spend(env, v.r.church_id, "script");
+  const url = direct || `${(env.CALL_WORKER_URL?.trim() || "https://two-hats-call.internal").replace(/\/+$/, "")}/podcast-script`;
+  const init: RequestInit = {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ church_id: v.r.church_id, church_name: v.r.church_name, prompt }),
+    signal: AbortSignal.timeout(170_000),
+  };
+  let response: Response;
+  try {
+    response = await (env.CALL_WORKER && !direct ? env.CALL_WORKER.fetch(url, init) : fetch(url, init));
+  } catch {
+    throw new TeamRefusal(502, "Couldn't reach the script writer just now. Try again.");
+  }
+  const data = (await response.json().catch(() => null)) as { script?: string; model?: string; error?: string } | null;
+  if (!response.ok || typeof data?.script !== "string") throw new TeamRefusal(502, "The script writer couldn't finish that one. Try again, or shorten the instructions.");
+  return { script: data.script, words: wordCount(data.script), model: data.model ?? null };
+}
+
+async function voicePiece(creds: { apiKey: string; voiceId: string; base: string }, text: string, previous: string, next: string): Promise<Uint8Array> {
+  const response = await fetch(`${creds.base}/v1/text-to-speech/${encodeURIComponent(creds.voiceId)}?output_format=mp3_44100_128`, {
+    method: "POST",
+    headers: { "xi-api-key": creds.apiKey, "content-type": "application/json", accept: "audio/mpeg" },
+    body: JSON.stringify({ text, model_id: MODEL, ...(previous ? { previous_text: previous.slice(-500) } : {}), ...(next ? { next_text: next.slice(0, 500) } : {}) }),
+  });
+  // The status only: the text is the pastor's words.
+  if (!response.ok) throw new TeamRefusal(502, `The voice service said no (${response.status}). Nothing was saved.`);
+  return stripId3(new Uint8Array(await response.arrayBuffer()));
+}
+
+const stampTitle = (at: Date) => `Build your own, ${at.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" })}`;
+
+/** Voices his edited script with Brian and saves it as a private draft. Never touches the feed. */
+export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string) {
+  const v = requireByoLeader(env, viewer);
+  const text = voiceText(rawScript);
+  if (!text) throw new TeamRefusal(400, "There's no script to voice yet.");
+  const words = wordCount(text);
+  if (words > BYO_WORDS_MAX || text.length > BYO_CHARS_MAX) throw new TeamRefusal(400, `Keep the script under ${BYO_WORDS_MAX.toLocaleString("en-US")} words (it's ${words.toLocaleString("en-US")}).`);
+  const creds = await elevenLabsCreds(env, v.r.church_id);
+  if (!creds) throw new TeamRefusal(503, "Voicing isn't connected yet: add an ElevenLabs key on Connectors.");
+  await spend(env, v.r.church_id, "voice");
+  const parts = pieces(text);
+  const audio: Uint8Array[] = [];
+  // In order, one at a time, so each piece hears the words around it and the voice stays even.
+  for (let i = 0; i < parts.length; i++) audio.push(await voicePiece(creds, parts[i]!, parts[i - 1] ?? "", parts[i + 1] ?? ""));
+  const size = audio.reduce((n, p) => n + p.length, 0);
+  const whole = new Uint8Array(size);
+  let at = 0;
+  for (const p of audio) {
+    whole.set(p, at);
+    at += p.length;
+  }
+  const id = `byo-${[...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const ver = crypto.randomUUID().slice(0, 8);
+  const chunks = Math.ceil(size / CHUNK);
+  for (let i = 0; i < chunks; i++) await env.AUDIO_KV!.put(`a:${id}:${ver}:${i}`, whole.subarray(i * CHUNK, (i + 1) * CHUNK), { expirationTtl: KEEP_SECONDS });
+  const now = new Date();
+  const meta: ByoMeta = { id, v: ver, title: stampTitle(now), seconds: Math.max(1, Math.round(size / BYTES_PER_SECOND)), size, chunks, words, made_at: now.toISOString() };
+  await env.AUDIO_KV!.put(metaKey(v.r.church_id, id), JSON.stringify(meta), { expirationTtl: KEEP_SECONDS });
+  return { draft: { id, title: meta.title, seconds: meta.seconds, words, made_at: meta.made_at } };
+}
+
+/** One of his church's voiced drafts, for the leader-only player. */
+export async function byoAudio(env: ByoEnv, viewer: Viewer, id: string): Promise<AudioItem | null> {
+  const v = requireByoLeader(env, viewer);
+  if (!ID.test(id)) return null;
+  const meta = await env.AUDIO_KV!.get<ByoMeta>(metaKey(v.r.church_id, id), "json");
+  return meta ? { id: meta.id, kind: "byo", title: meta.title, seconds: meta.seconds, size: meta.size, chunks: meta.chunks, v: meta.v } : null;
+}

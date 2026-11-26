@@ -147,6 +147,22 @@ export const podcastApi = {
   ship: (week_start: string, day: PodcastDayKey) => call<{ shipped: { at: string; seconds: number; title: string } }>("/api/team/podcast/ship", { week_start, day }),
 };
 
+/** Build your own: the pastor's instructions become a script he edits, then a private voiced draft. */
+export interface ByoDraft { id: string; title: string; seconds: number; words: number; made_at: string }
+export interface ByoView {
+  voicing_ready: boolean;
+  limits: { prompt_chars: number; script_words: number; scripts_per_day: number; voicings_per_day: number };
+  scripts_left: number;
+  voicings_left: number;
+  drafts: ByoDraft[];
+}
+export const byoApi = {
+  view: () => call<ByoView>("/api/team/podcast/byo"),
+  script: (prompt: string) => call<{ script: string; words: number; model: string | null }>("/api/team/podcast/byo/script", { prompt }),
+  voice: (script: string) => call<{ draft: ByoDraft }>("/api/team/podcast/byo/voice", { script }),
+  audioUrl: (id: string) => `/api/team/podcast/byo/audio/${encodeURIComponent(id)}`,
+};
+
 // ---------- Connectors. Tokens and pasted secrets stay on the server. ----------
 
 export type ConnectorProvider = "ical" | "google-calendar" | "planning-center" | "elevenlabs";

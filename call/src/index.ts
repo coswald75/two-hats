@@ -3,6 +3,7 @@ import { handleAnnouncement } from "./agent/announce.ts";
 import { handleSms } from "./agent/sms.ts";
 import { handleDemoTest } from "./agent/demo-test.ts";
 import { handleWebChat } from "./agent/webchat.ts";
+import { handlePodcastScript } from "./agent/podcast-script.ts";
 import { CallSession } from "./agent/session.ts";
 import { DemoGate } from "./agent/demo-gate.ts";
 import type { Env } from "./env.ts";
@@ -22,6 +23,7 @@ export default {
     if (url.pathname === "/announcement") return handleAnnouncement(request, env);
     if (url.pathname === "/sms") return handleSms(request, env, ctx);
     if (url.pathname === "/webchat") return handleWebChat(request, env);
+    if (url.pathname === "/podcast-script") return handlePodcastScript(request, env);
     if (url.pathname === "/demo-test") return handleDemoTest(request, env);
     if (url.pathname.startsWith("/relay/")) return handleRelay(request, env);
     return handleVoice(request, env, ctx);

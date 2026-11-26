@@ -1,0 +1,111 @@
+// "Build your own" on Podcast Planning: the pastor says what he wants an episode to be about and to
+// accomplish; Sonnet writes a spoken script; he edits it; Brian voices it as a private draft he can play
+// here. A draft is never added to the men's feed from this card.
+import { useEffect, useState } from "preact/hooks";
+import { ApiError, byoApi, type ByoDraft, type ByoView } from "./api";
+
+const words = (text: string) => (text.trim() ? text.trim().split(/\s+/).length : 0);
+const mins = (seconds: number) => `${Math.max(1, Math.round(seconds / 60))} min`;
+const stamp = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
+
+export function BuildYourOwn() {
+  const [view, setView] = useState<ByoView | null>(null);
+  const [prompt, setPrompt] = useState("");
+  const [script, setScript] = useState("");
+  const [writing, setWriting] = useState(false);
+  const [voicing, setVoicing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<ByoDraft | null>(null);
+  const load = () => byoApi.view().then(setView, () => setView(null));
+  useEffect(() => { load(); }, []);
+  if (!view) return null;
+  const count = words(script);
+  const tooLong = count > view.limits.script_words;
+  const write = async () => {
+    setWriting(true);
+    setError(null);
+    try {
+      const r = await byoApi.script(prompt);
+      setScript(r.script);
+      load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't write the script. Try again.");
+    } finally {
+      setWriting(false);
+    }
+  };
+  const voice = async () => {
+    setVoicing(true);
+    setError(null);
+    try {
+      const { draft } = await byoApi.voice(script);
+      setFresh(draft);
+      load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't voice it. Try again.");
+    } finally {
+      setVoicing(false);
+    }
+  };
+  return (
+    <section class="byo" aria-labelledby="byo-h">
+      <p class="tf-kicker">Podcast</p>
+      <h2 id="byo-h">Build your own</h2>
+      <p class="tf-lead">Say what you want an episode to be about and what you want it to accomplish. Two Hats writes a script for you to edit, then Brian voices it as a private draft. Drafts stay here; they don't go to the men's feed.</p>
+      <p class="pp-label" id="byo-prompt-l">Your instructions</p>
+      <textarea
+        id="byo-prompt"
+        aria-labelledby="byo-h byo-prompt-l"
+        class="byo-prompt"
+        rows={4}
+        maxLength={view.limits.prompt_chars}
+        value={prompt}
+        placeholder="A 5-minute episode for the men on keeping the Sabbath when work runs long. Encourage them, give one practical step, and end with Hebrews 4:9-10."
+        onInput={(e) => setPrompt(e.currentTarget.value)}
+      />
+      <div class="byo-row">
+        <button class="pp-ship-btn" disabled={writing || voicing || !prompt.trim() || view.scripts_left === 0} onClick={write}>
+          {writing ? "Writing the script… (up to a minute or two)" : script ? "Write a new script" : "Write the script"}
+        </button>
+        <span class="byo-meta">{prompt.length.toLocaleString("en-US")} / {view.limits.prompt_chars.toLocaleString("en-US")} characters · {view.scripts_left} scripts left today</span>
+      </div>
+      {script && (
+        <>
+          <label class="pp-label" for="byo-script">Script (edit anything before it's voiced)</label>
+          <textarea id="byo-script" class="byo-script" rows={16} value={script} onInput={(e) => setScript(e.currentTarget.value)} />
+          <div class="byo-row">
+            <button class={tooLong || !view.voicing_ready ? "pp-ship-btn locked" : "pp-ship-btn"} disabled={voicing || writing || tooLong || !view.voicing_ready || view.voicings_left === 0 || !script.trim()} onClick={voice}>
+              {voicing ? "Voicing with Brian… (a few minutes for a long script)" : "Voice it with Brian"}
+            </button>
+            <span class={tooLong ? "byo-meta pp-warn-small" : "byo-meta"}>
+              {count.toLocaleString("en-US")} of {view.limits.script_words.toLocaleString("en-US")} words · about {Math.max(1, Math.round(count / 150))} min · {view.voicings_left} voicings left today
+            </span>
+          </div>
+          {!view.voicing_ready && <p class="pp-why">Voicing isn't connected yet. <a href="/connectors">Add an ElevenLabs key on Connectors.</a></p>}
+        </>
+      )}
+      {error && <p class="error" role="alert">{error}</p>}
+      {fresh && (
+        <div class="byo-fresh" role="status">
+          <p><strong>{fresh.title}</strong> · {mins(fresh.seconds)} · private draft</p>
+          <audio controls preload="metadata" src={byoApi.audioUrl(fresh.id)} />
+        </div>
+      )}
+      {view.drafts.filter((d) => d.id !== fresh?.id).length > 0 && (
+        <details class="byo-drafts">
+          <summary>Your recent drafts ({view.drafts.filter((d) => d.id !== fresh?.id).length})</summary>
+          <ol>
+            {view.drafts.filter((d) => d.id !== fresh?.id).map((d) => (
+              <li key={d.id}>
+                <span class="tf-t">{d.title}</span>
+                <span class="tf-m">{stamp(d.made_at)} · {mins(d.seconds)} · {d.words.toLocaleString("en-US")} words</span>
+                <audio controls preload="none" src={byoApi.audioUrl(d.id)} />
+              </li>
+            ))}
+          </ol>
+          <p class="tf-sub">Drafts are kept for 30 days. Publishing a draft to the men's feed isn't part of this yet.</p>
+        </details>
+      )}
+    </section>
+  );
+}
