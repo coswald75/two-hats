@@ -4,6 +4,7 @@
 // Nothing here is public: a shipped episode goes only to the team's private feed.
 import { useEffect, useState } from "preact/hooks";
 import { ApiError, appleLink, connectorApi, feedApi, overcastLink, podcastApi, type TeamFeed, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
+import { BuildYourOwn } from "./BuildYourOwn";
 import "./podcast-planning.css";
 
 const DAY_NAME: Record<PodcastDayKey, string> = { mon: "Monday", wed: "Wednesday", fri: "Friday" };
@@ -387,6 +388,7 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
             importers={importers}
             onChange={(next) => setPlan({ ...plan, weeks: plan.weeks.map((x) => (x.week_start === next.week_start ? next : x)) })}
           />
+          <BuildYourOwn />
         </>
       )}
     </div>

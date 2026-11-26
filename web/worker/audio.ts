@@ -40,9 +40,10 @@ function parseRange(header: string | null, size: number): { start: number; end: 
 }
 
 /** One file, whole or a byte range. HEAD gets the headers only. */
-export async function streamAudio(env: AudioEnv, request: Request, id: string, churchId?: string): Promise<Response> {
+export async function streamAudio(env: AudioEnv, request: Request, id: string, churchId?: string, found?: AudioItem | null): Promise<Response> {
   // The catalog, or (for a signed-in man or a live feed link) his own church's shipped episodes.
-  const item = AUDIO.find((a) => a.id === id) ?? (churchId && env.SUPABASE_URL ? await shippedAudio(env, churchId, id) : null);
+  // A caller that already looked the file up itself (a leader's Build your own draft) passes it in.
+  const item = found !== undefined ? found : AUDIO.find((a) => a.id === id) ?? (churchId && env.SUPABASE_URL ? await shippedAudio(env, churchId, id) : null);
   if (!item || !env.AUDIO_KV) return new Response("Not found", { status: 404 });
   const rangeHeader = request.headers.get("range");
   const range = rangeHeader ? parseRange(rangeHeader, item.size) : null;

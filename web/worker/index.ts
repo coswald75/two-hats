@@ -48,6 +48,7 @@ import { ConnectorError, connectorList, disconnect, finishConnect, isProvider, s
 import { decorateElevenLabs, forgetElevenLabs, saveElevenLabsKey, setElevenLabsVoice, testElevenLabsVoice } from "./elevenlabs";
 import { currentWeekStart, decorateIcal, forgetIcal, internalCalendar, refreshIcal, sampleCalendarResponse, saveIcalUrl, setIcalMain } from "./ical";
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
+import { BYO_CHARS_MAX, BYO_PROMPT_MAX, byoAudio, byoScript, byoView, byoVoice, type ByoEnv } from "./byo-podcast";
 import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { activityView, recordPlayed } from "./activity";
@@ -128,7 +129,7 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
   }
 }
 
-interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv, HomeEnv, AudioEnv, PodcastEnv, ConnectorEnv {
+interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv, HomeEnv, AudioEnv, PodcastEnv, ByoEnv, ConnectorEnv {
   MOCK_STORE: DurableObjectNamespace<MockChurchStore>;
   ASSETS: Fetcher;
   /** Public OAuth client id. Absent until Planning Center is set up, and the intake then stays on sample data. */
@@ -318,6 +319,8 @@ const itemIdSchema = z.object({ item_id: z.string().uuid() });
 const profileSchema = z.object({ person_id: z.string().uuid(), role_title: z.string().max(200).nullable().optional(), path_week: z.number().int().nullable().optional(), brother_id: z.string().uuid().nullable().optional() });
 const podcastWeekSchema = z.object({ week_start: z.string().max(10), greeting: z.string().max(4_000).optional(), notes: z.string().max(4_000).optional(), farewell: z.string().max(4_000).optional() });
 const podcastShipSchema = z.object({ week_start: z.string().max(10), day: z.enum(["mon", "wed", "fri"]) });
+const byoScriptSchema = z.object({ prompt: z.string().max(BYO_PROMPT_MAX + 200) });
+const byoVoiceSchema = z.object({ script: z.string().max(BYO_CHARS_MAX + 2_000) });
 const careSchema = z.object({ who: z.string().max(100), note: z.string().max(1_000).optional() });
 const careIdSchema = z.object({ id: z.string().uuid() });
 const chatSchema = z.object({ messages: z.array(z.object({ role: z.string().max(20), content: z.string().max(5_000) })).max(40) });
@@ -366,6 +369,12 @@ async function teamRoute(request: Request, env: Env, url: URL) {
       const { week_start, day } = await bodyOf(request, podcastShipSchema);
       return json(await shipDay(env, viewer, week_start, day));
     }
+    // Build your own: leader only, private drafts. Nothing here goes to the feed.
+    if (pathname === "/api/team/podcast/byo" && get) return json(await byoView(env, viewer));
+    if (pathname === "/api/team/podcast/byo/script" && isPost) return json(await byoScript(env, viewer, (await bodyOf(request, byoScriptSchema)).prompt));
+    if (pathname === "/api/team/podcast/byo/voice" && isPost) return json(await byoVoice(env, viewer, (await bodyOf(request, byoVoiceSchema)).script));
+    const byo = pathname.match(/^\/api\/team\/podcast\/byo\/audio\/(byo-[0-9a-f]{12})$/);
+    if (byo && (get || request.method === "HEAD")) return streamAudio(env, request, byo[1]!, viewer.r.church_id, await byoAudio(env, viewer, byo[1]!));
     if (pathname === "/api/team/feed" && (get || isPost)) {
       // The team's one private feed: every man on the team sees the link; only a leader makes or replaces it.
       const church = viewer.r.church_id;

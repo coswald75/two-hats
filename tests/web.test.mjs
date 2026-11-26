@@ -1343,6 +1343,9 @@ describe("with Supabase secrets", () => {
   const ELEVEN_KEY = randomBytes(12).toString("hex");
   const voiced = [];
   let eleven;
+  let scripter;
+  const scriptAsks = [];
+  const SCRIPT_TOKEN = randomBytes(16).toString("hex");
   const id3 = Buffer.concat([Buffer.from("ID3"), Buffer.from([4, 0, 0, 0, 0, 0, 5]), Buffer.from("xxxxx")]);
   const voiceBytes = (n) => Buffer.alloc(16_000 * 2, 0x10 + n);
 
@@ -1449,11 +1452,28 @@ describe("with Supabase secrets", () => {
       });
     });
     await new Promise((resolve) => eleven.listen(8817, resolve));
-    base = await startWorker(8803, { LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_CLIENT_SECRET: PCO_SECRET, PCO_API_URL: "http://localhost:8818", DEMO_CHURCH_ID: "00000000-0000-4000-8000-0000000000d0", DEMO_LEADER_EMAIL, DEMO_LEADER_PASSCODE: DEMO_PASSCODE, DEMO_TEAM_PASSWORD }, "web", { seed: seedAudio });
+    // Stands in for the call worker's /podcast-script (Sonnet). Long enough to need two voicing pieces.
+    scripter = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (d) => (raw += d));
+      req.on("end", () => {
+        if (req.headers.authorization !== `Bearer ${SCRIPT_TOKEN}`) {
+          res.writeHead(403, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ error: "forbidden" }));
+        }
+        scriptAsks.push(JSON.parse(raw || "null"));
+        const para = "Good morning, men. Rest is a gift from God, not a reward for finishing. ".repeat(30).trim();
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ script: `${para}\n\n${para}`, model: "claude-sonnet-5-5" }));
+      });
+    });
+    await new Promise((resolve) => scripter.listen(8822, resolve));
+    base = await startWorker(8803, { PODCAST_SCRIPT_TOKEN: SCRIPT_TOKEN, PODCAST_SCRIPT_URL: "http://localhost:8822/podcast-script", LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_CLIENT_SECRET: PCO_SECRET, PCO_API_URL: "http://localhost:8818", DEMO_CHURCH_ID: "00000000-0000-4000-8000-0000000000d0", DEMO_LEADER_EMAIL, DEMO_LEADER_PASSCODE: DEMO_PASSCODE, DEMO_TEAM_PASSWORD }, "web", { seed: seedAudio });
   }, { timeout: 120_000 });
   after(() => {
     prepKing?.close();
     eleven?.close();
+    scripter?.close();
     return fake?.close();
   });
 
@@ -1682,6 +1702,57 @@ describe("with Supabase secrets", () => {
       assert.equal((await sam.post("/api/team/podcast/ship", { week_start: WEEK1, day: "mon" })).status, 200);
       assert.equal((await rows("select v from twohats.podcast_ships where week_start = $1 and day = 'mon'", [WEEK1])).length, 1);
       assert.equal((await dave.get("/api/team/audio/ship-2026-11-30-mon")).status, 200);
+    });
+
+    test("Build your own: leader only, Sonnet writes, he edits, Brian voices a private draft that stays out of the feed", async () => {
+      const dave = client(base);
+      assert.equal((await dave.post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
+      assert.equal((await dave.get("/api/team/podcast/byo")).status, 403);
+      assert.equal((await dave.post("/api/team/podcast/byo/script", { prompt: "x" })).status, 403);
+      assert.equal((await dave.post("/api/team/podcast/byo/voice", { script: "x" })).status, 403);
+      const { who: lee } = await signInAs(OTHER_USER);
+      assert.equal((await lee.get("/api/team/podcast/byo")).status, 503, "not set up for a church without team pages");
+      const sam = await leaderOf();
+      const view = await (await sam.get("/api/team/podcast/byo")).json();
+      assert.equal(view.voicing_ready, true);
+      assert.deepEqual(view.limits, { prompt_chars: 2000, script_words: 3000, scripts_per_day: 20, voicings_per_day: 6 });
+      assert.equal((await sam.post("/api/team/podcast/byo/script", { prompt: "   " })).status, 400);
+      assert.equal((await sam.post("/api/team/podcast/byo/script", { prompt: "a".repeat(2001) })).status, 400);
+      scriptAsks.length = 0;
+      const wrote = await sam.post("/api/team/podcast/byo/script", { prompt: "Five minutes on rest for tired men." });
+      assert.equal(wrote.status, 200);
+      const { script, words, model } = await wrote.json();
+      assert.equal(model, "claude-sonnet-5-5");
+      assert.ok(words > 100);
+      assert.equal(scriptAsks.length, 1);
+      assert.equal(scriptAsks[0].prompt, "Five minutes on rest for tired men.");
+      assert.match(scriptAsks[0].church_id, /^[0-9a-f-]{36}$/);
+      assert.equal((await sam.post("/api/team/podcast/byo/voice", { script: "word ".repeat(3001) })).status, 400, "script cap");
+      // His edit is what gets voiced, dashes smoothed.
+      const edited = `Edited by the pastor \u2014 hello.\n\n${script}`;
+      voiced.length = 0;
+      const made = await sam.post("/api/team/podcast/byo/voice", { script: edited });
+      assert.equal(made.status, 200);
+      const { draft } = await made.json();
+      assert.match(draft.id, /^byo-[0-9a-f]{12}$/);
+      assert.ok(voiced.length >= 2, "split into pieces");
+      assert.ok(voiced.every((v) => v.url.startsWith("/v1/text-to-speech/nPczCjzI2devNBz1zQrb") && v.body.model_id === "eleven_multilingual_v2"));
+      assert.ok(voiced[0].body.text.startsWith("Edited by the pastor, hello."));
+      assert.equal(voiced.map((v) => v.body.text).join(" ").replace(/\s+/g, " "), edited.replace(" \u2014", ",").replace(/\s+/g, " "));
+      const audio = await sam.get(`/api/team/podcast/byo/audio/${draft.id}`);
+      assert.equal(audio.status, 200);
+      assert.equal(audio.headers.get("content-type"), "audio/mpeg");
+      assert.equal((await audio.arrayBuffer()).byteLength, voiced.length * 16_000 * 2, "pieces joined, tags stripped");
+      assert.equal((await dave.get(`/api/team/podcast/byo/audio/${draft.id}`)).status, 403, "a man can't play the pastor's draft");
+      assert.equal((await dave.get(`/api/team/audio/${draft.id}`)).status, 404, "nor through the team audio route");
+      assert.equal((await lee.get(`/api/team/podcast/byo/audio/${draft.id}`)).status, 503);
+      const listed = await (await sam.get("/api/team/podcast/byo")).json();
+      assert.equal(listed.drafts[0].id, draft.id);
+      assert.equal(listed.scripts_left, 19);
+      assert.equal(listed.voicings_left, 5);
+      const feed = await (await sam.get("/api/team/feed")).json();
+      assert.equal(feed.items.some((i) => i.id === draft.id), false, "never added to the feed");
+      assert.equal((await rows("select 1 from twohats.podcast_ships where audio_id like 'byo-%'", [])).length, 0, "never in podcast_ships");
     });
 
     test("the page: week tabs and three day cards, saves on leaving a box, Ship it confirms with the warning, and stacks on a phone", async () => {

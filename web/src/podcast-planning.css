@@ -110,3 +110,21 @@
   .tf-apps .tf-btn { flex: 1 1 100%; }
   .tf-foot { flex-direction: column; gap: 6px; }
 }
+
+/* Build your own: instructions, an editable script, a private voiced draft. */
+.byo { display: flex; flex-direction: column; gap: 10px; padding: 20px 24px; background: var(--th-surface); border: 1px solid var(--th-rule); border-radius: var(--th-radius-card); }
+.byo h2 { margin: 0; font-family: var(--th-serif); font-size: 22px; line-height: 28px; font-weight: 600; }
+.byo .tf-lead { margin: 0 0 6px; }
+.byo textarea { width: 100%; resize: vertical; font: inherit; font-size: 14px; line-height: 21px; padding: 10px 12px; border: 1px solid var(--th-rule); border-radius: var(--th-radius-btn); background: #fbf8f1; color: var(--th-text); }
+.byo textarea:focus-visible { outline: 2px solid var(--th-teal); outline-offset: 0; background: #fff; }
+.byo-script { min-height: 22rem; font-size: 15px; line-height: 24px; }
+.byo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.byo-meta { font-size: 12px; line-height: 16px; color: var(--th-text-3); }
+.byo .pp-ship-btn:disabled { opacity: 0.6; cursor: default; }
+.byo-fresh { padding: 12px 14px; border-radius: var(--th-radius-btn); background: var(--th-tint); }
+.byo-fresh p { margin: 0 0 8px; font-size: 14px; line-height: 20px; }
+.byo audio { width: 100%; max-width: 520px; }
+.byo-drafts summary { min-height: 32px; display: flex; align-items: center; color: var(--th-teal); font-size: 13px; font-weight: 600; cursor: pointer; }
+.byo-drafts ol { list-style: none; margin: 4px 0 0; padding: 0; }
+.byo-drafts li { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid var(--th-rule); }
+@media (max-width: 760px) { .byo { padding: 16px; } }
