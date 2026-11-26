@@ -7,7 +7,7 @@ import type { CallerRecord, ChatMessage, PastoralData, ToolCall } from "./types.
 import { isToolName, unknownCaller } from "./types.ts";
 import { logEvent } from "./log.ts";
 import { MESSAGE_HANDOFF, MESSAGE_UNKNOWN } from "./message.ts";
-import { DEMO_CALL_SECONDS, DEMO_END_HANDOFF, DEMO_WARN, DEMO_WARN_SECONDS, DEMO_WRAP } from "./demo.ts";
+import { DEMO_CALL_SECONDS, DEMO_END_HANDOFF, DEMO_GREETING, DEMO_QUIET_END, DEMO_SILENCE_PROMPTS, DEMO_STILL_THERE, DEMO_WARN, DEMO_WARN_SECONDS, DEMO_WRAP } from "./demo.ts";
 
 export interface Outbound {
   text(token: string, last: boolean): void;
@@ -101,6 +101,10 @@ export class Conversation {
   startedAt: number | null = null;
   warned = false;
   ended = false;
+  /** Check-ins in a row with nothing heard. Reset when the caller speaks or presses a key. */
+  quietPrompts = 0;
+  /** What the line said last, so the silence timer can wait until it has finished speaking. */
+  lastSpoken = "";
   private cancel = 0;
   private deps: ConversationDeps;
 
@@ -168,7 +172,9 @@ export class Conversation {
   /** Stop the in-flight reply and keep only what the caller actually heard. */
   interrupt(utterance: string): void {
     this.cancel += 1;
+    this.quietPrompts = 0;
     const heard = utterance.trim();
+    logEvent("agent_interrupt", { heardChars: heard.length, demo: Boolean(this.caller.demo) });
     const source = this.partial;
     if (!source && !heard) return;
     let kept = heard || source;
@@ -187,11 +193,42 @@ export class Conversation {
     if (message.type === "prompt") {
       if (message.last === false) return;
       const speech = (message.voicePrompt ?? "").trim();
+      // Length only, never the words.
+      logEvent("agent_heard", { chars: speech.length, words: speech ? speech.split(/\s+/).length : 0, demo: Boolean(this.caller.demo) });
       if (!speech) return;
+      this.quietPrompts = 0;
       await this.turn(speech, outbound, signal);
       return;
     }
-    if (message.type === "dtmf") await this.digit(message.digit ?? "", outbound);
+    if (message.type === "dtmf") {
+      this.quietPrompts = 0;
+      await this.digit(message.digit ?? "", outbound);
+    }
+  }
+
+  /** Seconds the silence timer should wait: roughly how long the last line takes to say, plus the quiet gap. */
+  silenceDelayMs(quietSeconds: number): number {
+    const words = this.lastSpoken.trim() ? this.lastSpoken.trim().split(/\s+/).length : 0;
+    return Math.round((words / 2.6 + quietSeconds) * 1000);
+  }
+
+  /** The caller has said nothing for a while on a demo call: check in, never leave dead air. False when it should not. */
+  async stillThere(outbound: Outbound): Promise<boolean> {
+    if (!this.caller.demo || this.ended || this.demoSeconds() >= DEMO_CALL_SECONDS) return false;
+    if (this.quietPrompts >= DEMO_SILENCE_PROMPTS) {
+      // Still nothing after the check-ins: end politely rather than hold the line open in silence.
+      this.ended = true;
+      logEvent("agent_silence_end", { demo: true });
+      this.say(outbound, DEMO_QUIET_END);
+      const delay = this.deps.wrapDelayMs ?? 6_000;
+      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+      outbound.end?.(DEMO_END_HANDOFF);
+      return false;
+    }
+    this.quietPrompts += 1;
+    logEvent("agent_silence_prompt", { demo: true, count: this.quietPrompts });
+    this.say(outbound, DEMO_STILL_THERE);
+    return true;
   }
 
   private async setup(message: RelayInbound, outbound: Outbound, signal: AbortSignal): Promise<void> {
@@ -204,6 +241,7 @@ export class Conversation {
     this.caller = next;
     if (!samePerson) this.pinOk = next.known && !next.pinHash;
     if (next.demo && this.startedAt === null) this.startedAt = this.clock();
+    if (next.demo && message.connectionType !== "reconnect") this.lastSpoken = DEMO_GREETING;
     if (message.connectionType === "reconnect") return;
     if (this.deps.prefetch) {
       try {
@@ -264,6 +302,7 @@ export class Conversation {
 
   private say(outbound: Outbound, line: string): void {
     const text = spokenText(line);
+    if (text) this.lastSpoken = text;
     if (text) outbound.text(text, false);
     outbound.text("", true);
   }
@@ -385,6 +424,7 @@ export class Conversation {
         continue;
       }
       const spoken = spokenText(result.text).trim() || spokenText(streamed).trim();
+      if (spoken) this.lastSpoken = spoken;
       if (spoken) this.messages.push({ role: "assistant", content: spoken });
       flush("", true);
       this.partial = "";

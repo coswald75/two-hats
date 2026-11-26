@@ -7,7 +7,7 @@ import { Conversation, callSummary, type RelayInbound, type Snapshot } from "./c
 import { createPastoralData } from "./data.ts";
 import { streamAgentTurn } from "./llm.ts";
 import { logEvent } from "./log.ts";
-import { DEMO_CALL_SECONDS, demoFacts, demoLineChurchId } from "./demo.ts";
+import { DEMO_CALL_SECONDS, DEMO_SILENCE_SECONDS, demoFacts, demoLineChurchId } from "./demo.ts";
 import { demoCallEnded } from "./demo-gate.ts";
 import { DEMO_VOICE_TOOL_SCHEMAS, runTool } from "./tools.ts";
 
@@ -30,6 +30,7 @@ export class CallSession implements DurableObject {
   private loading: Promise<Conversation> | null = null;
   private abort: AbortController | null = null;
   private wrapTimer: ReturnType<typeof setTimeout> | null = null;
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
@@ -52,6 +53,8 @@ export class CallSession implements DurableObject {
       logEvent("agent_relay_error", { reason: "relay" });
       return;
     }
+    // Anything from the caller's side means the line is not sitting in silence.
+    this.clearQuiet();
     const convo = await this.load();
     if (message.type === "interrupt") {
       this.abort?.abort();
@@ -68,6 +71,7 @@ export class CallSession implements DurableObject {
 
   async webSocketClose(): Promise<void> {
     this.abort?.abort();
+    this.clearQuiet();
     if (this.wrapTimer) clearTimeout(this.wrapTimer);
     this.wrapTimer = null;
     const convo = this.convo;
@@ -152,6 +156,27 @@ export class CallSession implements DurableObject {
     }, left);
   }
 
+  private clearQuiet(): void {
+    if (this.quietTimer) clearTimeout(this.quietTimer);
+    this.quietTimer = null;
+  }
+
+  /** On a demo call, if the caller says nothing after the line finishes talking, check in instead of leaving dead air. */
+  private armQuiet(ws: WebSocket, convo: Conversation): void {
+    this.clearQuiet();
+    if (!convo.caller.demo || convo.ended || ws.readyState !== WebSocket.OPEN) return;
+    this.quietTimer = setTimeout(() => {
+      this.quietTimer = null;
+      if (ws.readyState !== WebSocket.OPEN) return;
+      this.ctx.waitUntil(
+        convo.stillThere(this.outbound(ws)).then((again) => {
+          if (again) this.armQuiet(ws, convo);
+          return this.save(convo);
+        }),
+      );
+    }, convo.silenceDelayMs(DEMO_SILENCE_SECONDS));
+  }
+
   private async run(ws: WebSocket, convo: Conversation, message: RelayInbound, signal: AbortSignal): Promise<void> {
     try {
       await convo.handle(message, this.outbound(ws, signal), signal);
@@ -159,6 +184,8 @@ export class CallSession implements DurableObject {
       logEvent("agent_turn_failed", { reason: "run" });
     }
     this.armDemoTimer(ws, convo);
+    // Only after a full reply (or the greeting): a newer message clears this timer when it arrives.
+    if (!signal.aborted && this.abort?.signal === signal) this.armQuiet(ws, convo);
     await this.save(convo);
   }
 }
