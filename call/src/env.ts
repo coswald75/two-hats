@@ -27,6 +27,8 @@ export interface Env {
   BOOK_SEARCH_RPC?: string;
   /** Voyage key used the same way as ProvBot chat: voyage-3.5, 1024 dimensions, input_type query. */
   VOYAGE_API_KEY?: string;
+  /** Deepgram key for press-2 transcripts, including recordings longer than 120 seconds. `wrangler secret put DEEPGRAM_API_KEY`. */
+  DEEPGRAM_API_KEY?: string;
   /** Church id written on call_logs when the caller is not on the allowlist. */
   AGENT_CHURCH_ID?: string;
   /** Twilio account SID. Used with TWILIO_AUTH_TOKEN to fetch MMS media and, once allowed, to send texts. */

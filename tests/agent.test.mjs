@@ -206,7 +206,7 @@ describe("agent menu", () => {
     const recUrl = `https://api.twilio.com/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Recordings/${recSid}`;
     const fetchImpl = async (url, init = {}) => {
       const href = String(url);
-      if (href.includes("/v1/audio/transcriptions")) return new Response("should not be called", { status: 500 });
+      if (href.includes("/v1/audio/transcriptions") || href.includes("api.deepgram.com")) return new Response("should not be called", { status: 500 });
       if (href.startsWith(recUrl)) return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
       if (href.includes("/storage/v1/object/")) return new Response("{}", { status: 200 });
       if (href.includes("/rest/v1/inbox_items?message_sid=")) return Response.json([]);
@@ -268,7 +268,7 @@ describe("agent menu", () => {
     const patches = [];
     const fetchImpl = async (url, init = {}) => {
       const href = String(url);
-      if (href.includes("/v1/audio/transcriptions")) return new Response("should not be called", { status: 500 });
+      if (href.includes("/v1/audio/transcriptions") || href.includes("api.deepgram.com")) return new Response("should not be called", { status: 500 });
       if (href.includes("/rest/v1/inbox_items?message_sid=")) {
         return Response.json([{ id: "item-voice-1", body: null, storage_path: "church/person/voice/rec.mp3" }]);
       }
@@ -350,6 +350,211 @@ describe("agent menu", () => {
     assert.deepEqual(stored, []);
   });
 });
+
+
+  test("when a Deepgram key is set, a long recording is transcribed and filed, without logging the words", async () => {
+    const lines = [];
+    const log = console.log;
+    const err = console.error;
+    console.log = (...args) => lines.push(args.map(String).join(" "));
+    console.error = (...args) => lines.push(args.map(String).join(" "));
+    const SPEECH = "After the hospital visit meeting I debriefed with the family. They are doing better, and I will follow up on Friday.";
+    const recSid = "REaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const recUrl = `https://api.twilio.com/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Recordings/${recSid}`;
+    const audio = new Uint8Array([1, 2, 3, 4, 5]);
+    const stored = [];
+    const patches = [];
+    const deepgram = [];
+    const fetchImpl = async (url, init = {}) => {
+      const href = String(url);
+      if (href.includes("api.deepgram.com/v1/listen")) {
+        deepgram.push({ href, method: init.method, headers: init.headers, body: init.body });
+        return Response.json({ results: { channels: [{ alternatives: [{ transcript: SPEECH }] }] } });
+      }
+      if (href.startsWith(recUrl)) return new Response(audio, { status: 200 });
+      if (href.includes("/storage/v1/object/")) return new Response("{}", { status: 200 });
+      if (href.includes("/rest/v1/inbox_items?message_sid=")) return Response.json([]);
+      if (href.includes("/rest/v1/inbox_items?select=id") && init.method === "POST") {
+        stored.push(JSON.parse(init.body));
+        return Response.json([{ id: "item-voice-long-1" }]);
+      }
+      if (href.includes("/rest/v1/inbox_items?id=in.") && init.method === "PATCH") {
+        patches.push(JSON.parse(init.body));
+        return new Response(null, { status: 204 });
+      }
+      if (href.includes("/rest/v1/usage_events")) return new Response(null, { status: 201 });
+      return new Response("no", { status: 404 });
+    };
+    const pending = [];
+    try {
+      const thanks = await (
+        await handleAgent(
+          formRequest("https://call.example/agent?step=recorded", {
+            CallSid: "CA12345678",
+            From: "+19135550101",
+            RecordingSid: recSid,
+            RecordingUrl: recUrl,
+            RecordingDuration: "181",
+            RecordingStatus: "completed",
+          }),
+          env({
+            SUPABASE_URL: "https://example.supabase.co",
+            SUPABASE_AGENT_KEY: "test-key",
+            TWILIO_ACCOUNT_SID: "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            DEEPGRAM_API_KEY: "test-deepgram-key",
+          }),
+          { data: sampleData(), fetch: fetchImpl, waitUntil: (work) => pending.push(work) },
+        )
+      ).text();
+      assert.match(thanks, /Thanks. I have it/);
+      await Promise.all(pending);
+      assert.equal(stored.length, 1);
+      assert.equal(stored[0].body, null);
+      assert.equal(stored[0].item_type, "voice");
+      assert.equal(deepgram.length, 1);
+      const listen = new URL(deepgram[0].href);
+      assert.equal(listen.origin + listen.pathname, "https://api.deepgram.com/v1/listen");
+      assert.equal(listen.searchParams.get("model"), "nova-3");
+      assert.equal(listen.searchParams.get("smart_format"), "true");
+      assert.equal(listen.searchParams.get("punctuate"), "true");
+      assert.equal(deepgram[0].method, "POST");
+      assert.equal(deepgram[0].headers.authorization, "Token test-deepgram-key");
+      assert.equal(deepgram[0].headers["content-type"], "audio/mpeg");
+      assert.deepEqual(deepgram[0].body, audio);
+      assert.equal(patches.length, 1);
+      assert.equal(patches[0].body, SPEECH);
+      assert.equal(patches[0].extracted_text, SPEECH);
+      assert.equal(patches[0].kind, "debrief");
+      assert.equal(patches[0].summary, "Meeting debrief");
+      assert.equal(patches[0].status, "kept");
+      const joined = lines.join("\n");
+      assert.doesNotMatch(joined, /hospital visit/);
+      assert.doesNotMatch(joined, /follow up on Friday/);
+      assert.doesNotMatch(joined, /test-deepgram-key/);
+      assert.doesNotMatch(joined, /555/);
+    } finally {
+      console.log = log;
+      console.error = err;
+    }
+  });
+
+  test("Twilio's transcript is ignored when Deepgram already filed the message", async () => {
+    const patches = [];
+    const recSid = "REaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const already = "After the meeting we moved the work day to the 12th.";
+    const fetchImpl = async (url, init = {}) => {
+      const href = String(url);
+      if (href.includes("/rest/v1/inbox_items?message_sid=")) {
+        return Response.json([{ id: "item-voice-1", body: already, storage_path: "church/person/voice/rec.mp3" }]);
+      }
+      if (href.includes("/rest/v1/inbox_items?id=in.") && init.method === "PATCH") {
+        patches.push(JSON.parse(init.body));
+        return new Response(null, { status: 204 });
+      }
+      return new Response("no", { status: 404 });
+    };
+    const pending = [];
+    const reply = await (
+      await handleAgent(
+        formRequest("https://call.example/agent?step=transcript", {
+          CallSid: "CA12345678",
+          From: "+19135550101",
+          RecordingSid: recSid,
+          TranscriptionStatus: "completed",
+          TranscriptionText: "A later Twilio transcript should not replace the Deepgram text.",
+        }),
+        env({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_AGENT_KEY: "test-key" }),
+        { data: sampleData(), fetch: fetchImpl, waitUntil: (work) => pending.push(work) },
+      )
+    ).text();
+    assert.equal(reply, "ok");
+    await Promise.all(pending);
+    assert.deepEqual(patches, []);
+  });
+
+  test("if Deepgram fails, Twilio's later transcript is still filed", async () => {
+    const lines = [];
+    const log = console.log;
+    const err = console.error;
+    console.log = (...args) => lines.push(args.map(String).join(" "));
+    console.error = (...args) => lines.push(args.map(String).join(" "));
+    const SPEECH = "After the Saturday setup meeting we decided to move the work day to the 12th.";
+    const recSid = "REaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const recUrl = `https://api.twilio.com/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Recordings/${recSid}`;
+    const stored = [];
+    const patches = [];
+    const fetchImpl = async (url, init = {}) => {
+      const href = String(url);
+      if (href.includes("api.deepgram.com/v1/listen")) return new Response("unavailable", { status: 503 });
+      if (href.startsWith(recUrl)) return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
+      if (href.includes("/storage/v1/object/")) return new Response("{}", { status: 200 });
+      if (href.includes("/rest/v1/inbox_items?message_sid=")) {
+        if (stored.length) return Response.json([{ id: "item-voice-1", body: null, storage_path: "church/person/voice/rec.mp3" }]);
+        return Response.json([]);
+      }
+      if (href.includes("/rest/v1/inbox_items?select=id") && init.method === "POST") {
+        stored.push(JSON.parse(init.body));
+        return Response.json([{ id: "item-voice-1" }]);
+      }
+      if (href.includes("/rest/v1/inbox_items?id=in.") && init.method === "PATCH") {
+        patches.push(JSON.parse(init.body));
+        return new Response(null, { status: 204 });
+      }
+      if (href.includes("/rest/v1/usage_events")) return new Response(null, { status: 201 });
+      return new Response("no", { status: 404 });
+    };
+    const pending = [];
+    const deps = { data: sampleData(), fetch: fetchImpl, waitUntil: (work) => pending.push(work) };
+    const voiceEnv = env({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_AGENT_KEY: "test-key",
+      TWILIO_ACCOUNT_SID: "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      DEEPGRAM_API_KEY: "test-deepgram-key",
+    });
+    try {
+      await handleAgent(
+        formRequest("https://call.example/agent?step=recording", {
+          CallSid: "CA12345678",
+          From: "+19135550101",
+          RecordingSid: recSid,
+          RecordingUrl: recUrl,
+          RecordingDuration: "181",
+          RecordingStatus: "completed",
+        }),
+        voiceEnv,
+        deps,
+      );
+      await Promise.all(pending);
+      pending.length = 0;
+      assert.equal(stored.length, 1);
+      assert.equal(stored[0].body, null);
+      assert.deepEqual(patches, []);
+      const reply = await (
+        await handleAgent(
+          formRequest("https://call.example/agent?step=transcript", {
+            CallSid: "CA12345678",
+            From: "+19135550101",
+            RecordingSid: recSid,
+            TranscriptionStatus: "completed",
+            TranscriptionText: SPEECH,
+          }),
+          voiceEnv,
+          deps,
+        )
+      ).text();
+      assert.equal(reply, "ok");
+      await Promise.all(pending);
+      assert.equal(patches.length, 1);
+      assert.equal(patches[0].body, SPEECH);
+      assert.equal(patches[0].kind, "debrief");
+      const joined = lines.join("\n");
+      assert.doesNotMatch(joined, /work day/);
+      assert.doesNotMatch(joined, /test-deepgram-key/);
+    } finally {
+      console.log = log;
+      console.error = err;
+    }
+  });
 
 describe("long message classify", () => {
   test("classifies prayer first, then a debrief or a request, and never uses an em dash", async () => {
