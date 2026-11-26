@@ -1,12 +1,14 @@
 import { handleAgent, handleRelay } from "./agent/route.ts";
 import { handleAnnouncement } from "./agent/announce.ts";
 import { handleSms } from "./agent/sms.ts";
+import { handleDemoTest } from "./agent/demo-test.ts";
 import { handleWebChat } from "./agent/webchat.ts";
 import { CallSession } from "./agent/session.ts";
+import { DemoGate } from "./agent/demo-gate.ts";
 import type { Env } from "./env.ts";
 import { handleVoice } from "./voice.ts";
 
-export { CallSession };
+export { CallSession, DemoGate };
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -20,6 +22,7 @@ export default {
     if (url.pathname === "/announcement") return handleAnnouncement(request, env);
     if (url.pathname === "/sms") return handleSms(request, env, ctx);
     if (url.pathname === "/webchat") return handleWebChat(request, env);
+    if (url.pathname === "/demo-test") return handleDemoTest(request, env);
     if (url.pathname.startsWith("/relay/")) return handleRelay(request, env);
     return handleVoice(request, env, ctx);
   },

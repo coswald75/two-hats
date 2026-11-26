@@ -7,7 +7,9 @@ import { Conversation, callSummary, type RelayInbound, type Snapshot } from "./c
 import { createPastoralData } from "./data.ts";
 import { streamAgentTurn } from "./llm.ts";
 import { logEvent } from "./log.ts";
-import { runTool } from "./tools.ts";
+import { DEMO_CALL_SECONDS, demoFacts, demoLineChurchId } from "./demo.ts";
+import { demoCallEnded } from "./demo-gate.ts";
+import { DEMO_VOICE_TOOL_SCHEMAS, runTool } from "./tools.ts";
 
 const STORAGE = "session";
 
@@ -27,6 +29,7 @@ export class CallSession implements DurableObject {
   private convo: Conversation | null = null;
   private loading: Promise<Conversation> | null = null;
   private abort: AbortController | null = null;
+  private wrapTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
@@ -65,6 +68,13 @@ export class CallSession implements DurableObject {
 
   async webSocketClose(): Promise<void> {
     this.abort?.abort();
+    if (this.wrapTimer) clearTimeout(this.wrapTimer);
+    this.wrapTimer = null;
+    const convo = this.convo;
+    if (convo?.caller.demo && convo.callSid && convo.startedAt !== null) {
+      // Gives back the unused part of the five-minute hold on the daily demo minutes.
+      await demoCallEnded(this.env, convo.callSid, convo.demoSeconds());
+    }
     await this.ctx.storage.setAlarm(Date.now() + 20_000);
   }
 
@@ -91,10 +101,12 @@ export class CallSession implements DurableObject {
     const data = createPastoralData(this.env);
     return new Conversation({
       data,
-      stream: (system, messages, onText, signal, speed) => streamAgentTurn(this.env, system, messages, { onText, signal, speed }),
+      stream: (system, messages, onText, signal, speed, demo) =>
+        streamAgentTurn(this.env, system, messages, { onText, signal, speed, tools: demo ? DEMO_VOICE_TOOL_SCHEMAS : undefined }),
       runTool: (name, input, caller, pinOk, extras) =>
         runTool(name, input, { env: this.env, caller, pinOk, data, defer: (work) => this.ctx.waitUntil(work), facts: extras?.facts, already: extras?.already }),
-      prefetch: (churchId) => createChurchInfo(this.env).prefetch(churchId),
+      // The demo church's facts are the made-up sample, never ProvBot's service times or a live calendar.
+      prefetch: (churchId) => (churchId && churchId === demoLineChurchId(this.env) ? Promise.resolve(demoFacts(new Date())) : createChurchInfo(this.env).prefetch(churchId)),
     });
   }
 
@@ -116,26 +128,37 @@ export class CallSession implements DurableObject {
     await this.ctx.storage.put(STORAGE, convo.snapshot());
   }
 
+  private outbound(ws: WebSocket, signal?: AbortSignal) {
+    return {
+      text(token: string, last: boolean) {
+        if (signal?.aborted) return;
+        if (ws.readyState !== WebSocket.OPEN) return;
+        ws.send(JSON.stringify({ type: "text", token, last, interruptible: true }));
+      },
+      end(handoffData: string) {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        ws.send(JSON.stringify({ type: "end", handoffData }));
+      },
+    };
+  }
+
+  /** A demo call that goes quiet still gets the polite wrap-up at five minutes. Twilio's time limit is the backstop. */
+  private armDemoTimer(ws: WebSocket, convo: Conversation): void {
+    if (this.wrapTimer || !convo.caller.demo || convo.startedAt === null || convo.ended) return;
+    const left = Math.max(1_000, DEMO_CALL_SECONDS * 1000 - convo.demoSeconds() * 1000);
+    this.wrapTimer = setTimeout(() => {
+      this.wrapTimer = null;
+      this.ctx.waitUntil(convo.wrapUp(this.outbound(ws)).then(() => this.save(convo)));
+    }, left);
+  }
+
   private async run(ws: WebSocket, convo: Conversation, message: RelayInbound, signal: AbortSignal): Promise<void> {
     try {
-      await convo.handle(
-        message,
-        {
-          text(token, last) {
-            if (signal.aborted) return;
-            if (ws.readyState !== WebSocket.OPEN) return;
-            ws.send(JSON.stringify({ type: "text", token, last, interruptible: true }));
-          },
-          end(handoffData) {
-            if (ws.readyState !== WebSocket.OPEN) return;
-            ws.send(JSON.stringify({ type: "end", handoffData }));
-          },
-        },
-        signal,
-      );
+      await convo.handle(message, this.outbound(ws, signal), signal);
     } catch {
       logEvent("agent_turn_failed", { reason: "run" });
     }
+    this.armDemoTimer(ws, convo);
     await this.save(convo);
   }
 }

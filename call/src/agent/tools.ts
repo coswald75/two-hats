@@ -1,7 +1,18 @@
 import { buildDriverPrompt, completeWithLlm, safetyFlags, type DriverPrompt } from "../driver.ts";
 import type { Env } from "../env.ts";
 import { expandVerses } from "../esv.ts";
-import { createCallerMailer, createMailer, sendCallerNote, sendPlan, type Mailer } from "../mail.ts";
+import { createCallerMailer, createDemoMailer, createMailer, sendCallerNote, sendPlan, type Mailer } from "../mail.ts";
+import { DemoLinePastoralData } from "./data.ts";
+import {
+  DEMO_EMAIL_LABEL,
+  demoChurchInfo,
+  demoOpenSlots,
+  demoRecentSermons,
+  demoSchedule,
+  demoUpcomingDates,
+  validEmail,
+} from "./demo.ts";
+import { demoAdmit } from "./demo-gate.ts";
 import { recordCallerUsage } from "./usage.ts";
 import { createChurchInfo, speakDay, type ChurchInfo } from "./church.ts";
 import { examQuestionTool, saveExamAttemptTool } from "./exam.ts";
@@ -123,6 +134,13 @@ const EXAM_TOOLS: ToolName[] = ["exam_question", "save_exam_attempt"];
 export const VOICE_TOOL_NAMES: ToolName[] = ["church_schedule", "church_info", "contact_info", "upcoming_dates", "search_teaching", "email_report", ...EXAM_TOOLS];
 export const VOICE_TOOL_SCHEMAS: ToolSchema[] = [...AGENT_TOOL_SCHEMAS.filter((tool) => VOICE_TOOL_NAMES.includes(tool.name)), ...EXAM_TOOL_SCHEMAS];
 
+const DEMO_EMAIL_FIELD = { type: "string", description: "The demo guest's email address, as they gave it and you read back. Required the first time on a demo call." };
+
+/** The judge demo line: the same tools, and email_report also takes the guest's address. */
+export const DEMO_VOICE_TOOL_SCHEMAS: ToolSchema[] = VOICE_TOOL_SCHEMAS.map((tool) =>
+  tool.name === "email_report" ? { ...tool, input_schema: { ...tool.input_schema, properties: { ...tool.input_schema.properties, email: DEMO_EMAIL_FIELD } } } : tool,
+);
+
 export interface ToolContext {
   env: Env;
   caller: CallerRecord;
@@ -184,6 +202,18 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
   logEvent("agent_tool", { tool: name });
   const gated = gateTool(name, ctx.caller, ctx.pinOk);
   if (gated) return gated;
+  if (ctx.caller.demo) {
+    let answered: string | null;
+    try {
+      answered = await demoTool(name, input, ctx);
+    } catch {
+      logEvent("agent_tool_failed", { tool: name, demo: true });
+      return "That is not available on the demo right now. Say so, and do not invent the answer.";
+    }
+    if (answered !== null) return answered;
+    // Anything that reads people goes through the fixed demo directory, never the database.
+    if (!(ctx.data instanceof DemoLinePastoralData)) ctx = { ...ctx, data: new DemoLinePastoralData(ctx.data, ctx.env) };
+  }
   if (EXAM_TOOLS.includes(name) && ctx.channel === "sms") return "That tool is not available.";
   const live = ctx.caller.line?.live;
   const notLive = "That is not answered live on this line. Offer in one line to email him a report on it instead.";
@@ -239,6 +269,49 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
     logEvent("agent_tool_failed", { tool: name });
     return "That lookup is not available right now. Say so, and do not invent the answer.";
   }
+}
+
+const EMAIL_TOOLS: ToolName[] = ["email_report", "driver_plan", "send_summary"];
+
+/**
+ * The judge demo line answers church questions from the made-up demo church. Returns null when the
+ * normal tool should run (teaching search, the demo directory, and reports once an email is set).
+ */
+async function demoTool(name: ToolName, input: Record<string, unknown>, ctx: ToolContext): Promise<string | null> {
+  const now = new Date();
+  if (name === "church_info") {
+    const topic = String(input.topic ?? "");
+    if (ctx.facts?.serviceTimes && /service|sunday|worship|time/i.test(topic || "service")) return `Service times: ${ctx.facts.serviceTimes}`;
+    return demoChurchInfo(topic);
+  }
+  if (name === "church_schedule") return demoSchedule(now);
+  if (name === "recent_sermons") return demoRecentSermons(now, Number(input.limit ?? 5));
+  if (name === "teaching_topic") return searchTeaching(String(input.topic ?? ""), ctx);
+  if (name === "pastor_availability") return demoOpenSlots(now);
+  if (name === "upcoming_dates") {
+    const span = Math.min(Math.max(Math.trunc(Number(input.days ?? 14)) || 14, 1), 90);
+    const dates = demoUpcomingDates(now, span);
+    if (!dates.length) return `No birthdays, anniversaries, or follow-ups in the next ${span} days at the demo church. Say so.`;
+    const label = { birthday: "birthday", anniversary: "anniversary", follow_up: "follow-up due" } as const;
+    return `Give the few that matter most unless asked for all. ${spokenText(`In the next ${span} days: ${dates.map((item) => `${item.name}, ${label[item.kind]}, ${speakDay(item.date)}`).join("; ")}.`)}`;
+  }
+  if (name === "save_exam_attempt") {
+    return "Demo practice answers are not saved. Tell them in one short line that on the real line this answer would be saved to his practice answers in the app.";
+  }
+  if (EMAIL_TOOLS.includes(name)) {
+    const given = validEmail(input.email);
+    if (given) ctx.caller.email = given;
+    if (!ctx.caller.email) {
+      return "Ask for their email address first, read it back once to confirm the spelling, then call this tool again with the email field. Do not guess an address.";
+    }
+    const admitted = await demoAdmit(ctx.env, "email", ctx.caller.phone ?? "");
+    if (!admitted.ok) {
+      return "This demo number has used today's emailed reports. Say so politely in one line, and offer to answer briefly on the call instead.";
+    }
+    if (!ctx.callerMailer) ctx.callerMailer = createDemoMailer(ctx.env, DEMO_EMAIL_LABEL, ctx.fetchImpl);
+    return null;
+  }
+  return null;
 }
 
 async function searchTeaching(query: string, ctx: ToolContext): Promise<string> {

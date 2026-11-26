@@ -527,12 +527,23 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
     saved_at: d.created_at,
     audience: audienceOf(d.id),
   }));
+  // A message from someone not on the call-line roster (the demo line's guest caller) shows that
+  // person's name from the same church, instead of "A brother".
+  const strangers = [...new Set(voice.map((v) => v.person_id).filter((id): id is string => Boolean(id) && !r.men.some((m) => m.person_id === id)))];
+  const otherNames = new Map<string, string>();
+  if (strangers.length) {
+    const { data: others } = await db.from("people").select("id,first_name,last_name").eq("church_id", r.church_id).in("id", strangers.slice(0, 50));
+    for (const p of (others ?? []) as { id: string; first_name: string | null; last_name: string | null }[]) {
+      const name = `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim();
+      if (name) otherNames.set(p.id, name);
+    }
+  }
   const messages = voice.slice(0, 20).map((v) => {
     const man = r.men.find((m) => m.person_id === v.person_id);
     return {
       id: v.id,
       person_id: v.person_id ?? "",
-      name: man ? fullName(man) : "A brother",
+      name: man ? fullName(man) : otherNames.get(v.person_id ?? "") ?? "A brother",
       kind: v.kind || "other",
       body: messageBody(v),
       at: v.created_at,

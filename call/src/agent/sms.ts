@@ -6,7 +6,10 @@
 // off, the reply goes to the caller's email on file, or is only stored. If a text comes back
 // undelivered, the same reply is emailed so the caller is not left without an answer.
 import type { Env } from "../env.ts";
-import { createCallerMailer, sanitizePlan, type Mailer } from "../mail.ts";
+import { createCallerMailer, createDemoMailer, DemoMailer, sanitizePlan, type Mailer } from "../mail.ts";
+import { DEMO_EMAIL_LABEL, DEMO_TEXT_FULL, DEMO_TEXT_INTRO, DEMO_TEXT_NUMBER_FULL, emailIn } from "./demo.ts";
+import { demoAdmit } from "./demo-gate.ts";
+import { recordCallerUsage } from "./usage.ts";
 import type { DriverPrompt } from "../driver.ts";
 import { parseReportRequest, reportRecipient } from "./report.ts";
 import { composeTeachingReply } from "./source-report.ts";
@@ -140,6 +143,10 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
   } catch {
     caller = null;
   }
+  if (caller?.demo) {
+    await processDemoSms(message, env, caller, data, fetchImpl, deps);
+    return;
+  }
   if (!caller?.known || !caller.churchId) {
     // Unknown number: store nothing, never read the picture. Teaching answers only, and only by text once allowed.
     if (!message.body || !smsRepliesEnabled(env)) {
@@ -211,6 +218,74 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
     handled_at: new Date().toISOString(),
   });
   await reply(env, caller, message, answer, fetchImpl, deps);
+}
+
+/**
+ * The judge demo line by text. Nothing from the text or a photo is stored: the answer comes from the
+ * made-up demo church and the public teaching library, and is texted back. An email address in the
+ * same text is used for a report, labeled as a demo, within the number's daily email cap.
+ */
+export async function processDemoSms(message: InboundSms, env: Env, caller: CallerRecord, data: PastoralData, fetchImpl: typeof fetch, deps: SmsDeps = {}): Promise<void> {
+  if (!smsRepliesEnabled(env)) {
+    logEvent("sms_demo_ignored", { demo: true });
+    return;
+  }
+  if (!message.body && !message.media.length) return;
+  const admitted = await demoAdmit(env, "text", message.from);
+  if (!admitted.ok) {
+    if (admitted.notify) await sendSms(env, message.to, message.from, withCampaignPrefix(admitted.reason === "number" ? DEMO_TEXT_NUMBER_FULL : DEMO_TEXT_FULL), fetchImpl);
+    logEvent("sms_demo_refused", { demo: true, reason: admitted.reason ?? "none" });
+    return;
+  }
+  const guest: CallerRecord = { ...caller };
+  const email = emailIn(message.body);
+  if (email) guest.email = email;
+  let mailer: Mailer | undefined = deps.mailer ? new DemoMailer(deps.mailer, DEMO_EMAIL_LABEL, async () => (await demoAdmit(env, "email", message.from)).ok) : undefined;
+  if (!mailer) {
+    try {
+      mailer = createDemoMailer(env, DEMO_EMAIL_LABEL, fetchImpl, async () => (await demoAdmit(env, "email", message.from)).ok);
+    } catch {
+      mailer = undefined;
+    }
+  }
+  const question = (email ? message.body.replace(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ") : message.body).replace(/\s+/g, " ").trim();
+  let answer: string;
+  try {
+    if (message.media.length) {
+      answer = await demoPhotoAnswer(env, guest, message, question, data, fetchImpl, { ...deps, mailer });
+    } else if (question.replace(/[^A-Za-z]/g, "").length >= 2) {
+      answer = await answerText(env, guest, question, data, fetchImpl, { ...deps, mailer });
+    } else {
+      answer = email
+        ? "Got your email. Text a question or ask for a meeting guide, and put your email in the same text, and I'll send a report labeled as a demo."
+        : "Ask me about the demo church's calendar, look someone up, or ask a theology question.";
+    }
+  } catch {
+    logEvent("sms_demo_failed", { demo: true });
+    answer = "I could not finish that one. Try asking a shorter question.";
+  }
+  const text = admitted.first ? `${DEMO_TEXT_INTRO} ${answer}` : answer;
+  await sendSms(env, message.to, message.from, withCampaignPrefix(withoutAiPrayer(text)), fetchImpl);
+  logEvent("sms_reply", { channel: "sms", known: false, demo: true, media: message.media.length });
+  await recordCallerUsage(env, guest.churchId, guest.personId, "Demo texts", message.media.length ? "photo" : "text", fetchImpl);
+}
+
+/** Read the first readable photo for the demo and answer from it. The picture is not saved. */
+async function demoPhotoAnswer(env: Env, caller: CallerRecord, message: InboundSms, question: string, data: PastoralData, fetchImpl: typeof fetch, deps: SmsDeps): Promise<string> {
+  for (const item of message.media.slice(0, 2)) {
+    if (!READABLE.has(item.contentType)) continue;
+    const bytes = await fetchMedia(env, item.url, fetchImpl);
+    if (!bytes || bytes.byteLength > MAX_MEDIA_BYTES) continue;
+    const reading = await readMedia(env, bytes, item.contentType, question, fetchImpl).catch(() => null);
+    if (!reading) continue;
+    logEvent("sms_demo_photo", { demo: true, kind: reading.kind.replace(/[^a-z_]/g, "").slice(0, 20) || "other" });
+    const seen = `A photo they texted. What it shows: ${reading.summary.slice(0, 400)} Text in it: ${reading.text.slice(0, 2_500)}`;
+    const ask = question
+      ? `${question}\n\n${seen}`
+      : `They texted a photo with no words. Say in a sentence what it shows, then offer one helpful thing you could do with it, like explaining a verse or turning notes into a study outline.\n\n${seen}`;
+    return answerText(env, caller, ask, data, fetchImpl, deps);
+  }
+  return "I got your photo but could not read it. Try a clearer picture, a JPEG or PNG.";
 }
 
 function describeRow(row: PendingRow): string {

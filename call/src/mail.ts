@@ -192,3 +192,31 @@ export async function sendReport(mailer: Mailer, to: string, report: { subject: 
     .join("\n");
   await mailer.send({ to: address, subject: report.subject.slice(0, 120), text });
 }
+
+/**
+ * The judge demo line's mailer. Every message is labeled as a Two Hats demo. The daily email cap is
+ * checked before a report is queued (see the demo tools), not here, so the caller is told the truth.
+ */
+export class DemoMailer implements Mailer {
+  inner: Mailer;
+  label: string;
+  /** When set, each send must be allowed by the daily cap first (texts, where the send is the first check). */
+  admit?: () => Promise<boolean>;
+
+  constructor(inner: Mailer, label: string, admit?: () => Promise<boolean>) {
+    this.inner = inner;
+    this.label = label;
+    this.admit = admit;
+  }
+
+  async send(message: OutboundMail): Promise<{ id: string }> {
+    if (!EMAIL.test(message.to.trim())) throw new Error("demo_email_missing");
+    if (this.admit && !(await this.admit())) throw new Error("demo_email_limit");
+    const subject = `[Two Hats demo] ${message.subject}`.slice(0, 140);
+    return this.inner.send({ to: message.to.trim(), subject, text: `${this.label}\n\n${message.text}` });
+  }
+}
+
+export function createDemoMailer(env: { AGENTMAIL_API_KEY?: string; AGENTMAIL_INBOX_ID?: string }, label: string, fetchImpl: typeof fetch = fetch, admit?: () => Promise<boolean>): Mailer {
+  return new DemoMailer(createCallerMailer(env, fetchImpl), label, admit);
+}

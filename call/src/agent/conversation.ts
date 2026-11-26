@@ -7,6 +7,7 @@ import type { CallerRecord, ChatMessage, PastoralData, ToolCall } from "./types.
 import { isToolName, unknownCaller } from "./types.ts";
 import { logEvent } from "./log.ts";
 import { MESSAGE_HANDOFF, MESSAGE_UNKNOWN } from "./message.ts";
+import { DEMO_CALL_SECONDS, DEMO_END_HANDOFF, DEMO_WARN, DEMO_WARN_SECONDS, DEMO_WRAP } from "./demo.ts";
 
 export interface Outbound {
   text(token: string, last: boolean): void;
@@ -17,6 +18,7 @@ export interface Outbound {
 export interface RelayInbound {
   type?: string;
   from?: string;
+  callSid?: string;
   voicePrompt?: string;
   last?: boolean;
   digit?: string;
@@ -38,11 +40,15 @@ export interface ToolExtras {
 
 export interface ConversationDeps {
   data: PastoralData;
-  stream: (system: string, messages: ChatMessage[], onText: (delta: string) => void, signal: AbortSignal, speed?: "fast" | "default") => Promise<StreamResult>;
+  stream: (system: string, messages: ChatMessage[], onText: (delta: string) => void, signal: AbortSignal, speed?: "fast" | "default", demo?: boolean) => Promise<StreamResult>;
   runTool: (name: string, input: Record<string, unknown>, caller: CallerRecord, pinOk: boolean, extras?: ToolExtras) => Promise<string>;
   prefetch?: (churchId: string | null) => Promise<CallFacts>;
   /** How long to wait after a tool is chosen before speaking a filler. Tests can shorten this. */
   fillerDelayMs?: number;
+  /** Clock for the demo call limit. Tests can move it. */
+  now?: () => number;
+  /** Pause after the demo wrap-up line before the call is ended, so it is heard. */
+  wrapDelayMs?: number;
 }
 
 export const TOOL_FILLERS = ["Let me pull that up.", "One moment.", "I'll check.", "Give me a second.", "Looking that up now."];
@@ -65,6 +71,11 @@ export interface Snapshot {
   partial: string;
   logged: boolean;
   facts?: CallFacts | null;
+  callSid?: string | null;
+  /** Demo calls only: when the call connected, and whether the one-minute notice was given. */
+  startedAt?: number | null;
+  warned?: boolean;
+  ended?: boolean;
 }
 
 const MAX_MESSAGES = 24;
@@ -86,6 +97,10 @@ export class Conversation {
   partial = "";
   logged = false;
   facts: CallFacts | null = null;
+  callSid: string | null = null;
+  startedAt: number | null = null;
+  warned = false;
+  ended = false;
   private cancel = 0;
   private deps: ConversationDeps;
 
@@ -105,6 +120,10 @@ export class Conversation {
       partial: this.partial,
       logged: this.logged,
       facts: this.facts,
+      callSid: this.callSid,
+      startedAt: this.startedAt,
+      warned: this.warned,
+      ended: this.ended,
     };
   }
 
@@ -119,6 +138,31 @@ export class Conversation {
     this.partial = snapshot.partial;
     this.logged = snapshot.logged;
     this.facts = snapshot.facts ?? null;
+    this.callSid = snapshot.callSid ?? null;
+    this.startedAt = snapshot.startedAt ?? null;
+    this.warned = snapshot.warned ?? false;
+    this.ended = snapshot.ended ?? false;
+  }
+
+  private clock(): number {
+    return this.deps.now ? this.deps.now() : Date.now();
+  }
+
+  /** Seconds since a demo call connected. Zero for a real caller. */
+  demoSeconds(): number {
+    if (!this.caller.demo || this.startedAt === null) return 0;
+    return Math.max(0, (this.clock() - this.startedAt) / 1000);
+  }
+
+  /** Say the demo wrap-up, then end the session so the call hangs up. */
+  async wrapUp(outbound: Outbound): Promise<void> {
+    if (this.ended) return;
+    this.ended = true;
+    this.say(outbound, DEMO_WRAP);
+    logEvent("demo_call_wrap", { demo: true });
+    const delay = this.deps.wrapDelayMs ?? 6_000;
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    outbound.end?.(DEMO_END_HANDOFF);
   }
 
   /** Stop the in-flight reply and keep only what the caller actually heard. */
@@ -153,11 +197,13 @@ export class Conversation {
   private async setup(message: RelayInbound, outbound: Outbound, signal: AbortSignal): Promise<void> {
     const from = message.from?.trim() || "";
     if (from) this.phone = from;
+    if (message.callSid) this.callSid = message.callSid;
     const found = from ? onTheLine(await this.deps.data.findCaller(from), "calls") : null;
     const next = found ?? unknownCaller();
     const samePerson = Boolean(next.personId && next.personId === this.caller.personId);
     this.caller = next;
     if (!samePerson) this.pinOk = next.known && !next.pinHash;
+    if (next.demo && this.startedAt === null) this.startedAt = this.clock();
     if (message.connectionType === "reconnect") return;
     if (this.deps.prefetch) {
       try {
@@ -237,6 +283,10 @@ export class Conversation {
   }
 
   private async turn(speech: string, outbound: Outbound, signal: AbortSignal): Promise<void> {
+    if (this.caller.demo && (this.ended || this.demoSeconds() >= DEMO_CALL_SECONDS)) {
+      await this.wrapUp(outbound);
+      return;
+    }
     const token = this.cancel;
     const still = () => token === this.cancel && !signal.aborted;
     this.messages.push({ role: "user", content: speech.slice(0, MAX_SPEECH) });
@@ -286,6 +336,7 @@ export class Conversation {
           },
           signal,
           speed,
+          this.caller.demo,
         );
       } catch (error) {
         if (!still() || (error instanceof Error && error.name === "AbortError")) return;
@@ -338,6 +389,10 @@ export class Conversation {
       flush("", true);
       this.partial = "";
       this.trim();
+      if (this.caller.demo && !this.warned && this.demoSeconds() >= DEMO_WARN_SECONDS && still()) {
+        this.warned = true;
+        this.say(outbound, DEMO_WARN);
+      }
       return;
     }
     } finally {

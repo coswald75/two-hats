@@ -4,16 +4,27 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-05",
   "durable_objects": {
-    "bindings": [{ "name": "CALL_SESSION", "class_name": "CallSession" }]
+    "bindings": [
+      { "name": "CALL_SESSION", "class_name": "CallSession" },
+      { "name": "DEMO_GATE", "class_name": "DemoGate" }
+    ]
   },
-  "migrations": [{ "tag": "v1-call-session", "new_sqlite_classes": ["CallSession"] }],
+  "migrations": [
+    { "tag": "v1-call-session", "new_sqlite_classes": ["CallSession"] },
+    { "tag": "v2-demo-gate", "new_sqlite_classes": ["DemoGate"] }
+  ],
   // workers.dev only. A custom domain would be a DNS change, which needs Chris's OK.
   "workers_dev": true,
   "services": [{ "binding": "WEB_WORKER", "service": "two-hats-web" }],
   // Texted replies are on (A2P campaign verified Nov 23 2026). Set this to "false" and deploy to stop them.
   // Voice: ElevenLabs "Brian" on v4 Turbo. Rollback: AGENT_TTS_PROVIDER "Amazon", AGENT_VOICE "Joanna-Neural",
   // AGENT_GREETING_MODE "gather", then npx wrangler deploy.
+  // Judge demo line: any number not on twohats.agent_callers gets Demo Community Church (all made up),
+  // with daily caps in the DemoGate object. Set DEMO_LINE to "off" and deploy to go back to the
+  // old public-only answer for unknown numbers.
   "vars": {
+    "DEMO_LINE": "on",
+    "DEMO_LINE_CHURCH_ID": "be49e573-958e-4d53-a096-f3759b4d611a",
     "SMS_REPLIES_ENABLED": "true",
     "TWILIO_MESSAGING_SERVICE_SID": "MG529e00d08aaae4f1949ce89e88b6769f",
     "AGENT_TTS_PROVIDER": "ElevenLabs",

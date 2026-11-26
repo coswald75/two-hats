@@ -60,7 +60,8 @@ const notOnTeam = "Exam practice is for the men on the team page. Say that in on
 
 export async function examQuestionTool(deps: ExamDeps): Promise<string> {
   if (!deps.caller.known || !deps.caller.personId || !deps.caller.churchId) return notOnTeam;
-  const week = await weekOf(deps);
+  // The demo guest has no study path: always the first question, and nothing is read.
+  const week = deps.caller.demo ? 1 : await weekOf(deps);
   const q = questionForWeek(week);
   if (!q) return "There's no exam question ready yet. Say so in one line.";
   return [
