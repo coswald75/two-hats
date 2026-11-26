@@ -44,3 +44,7 @@ VOYAGE_API_KEY=
 
 # Optional. Church id stored on call_logs when the caller is not on the allowlist.
 AGENT_CHURCH_ID=
+
+# Optional. Deepgram pre-recorded transcription for press-2 messages, including those over 120 seconds.
+# Without it, Twilio still transcribes 2 to 120 second recordings.
+DEEPGRAM_API_KEY=

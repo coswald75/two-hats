@@ -1,5 +1,7 @@
-// Press 2: record a longer message, let Twilio transcribe it when it can,
-// classify it lightly, and log it for the leader. Transcripts stay in
+// Press 2: record a longer message, transcribe it, classify it lightly, and
+// log it for the leader. If DEEPGRAM_API_KEY is set, Deepgram nova-3 handles
+// any length, including messages over 120 seconds. Twilio remains the
+// fallback for 2 to 120 second recordings. Transcripts stay in
 // twohats.inbox_items (leader view only). Logs and usage_events never get
 // the words, a phone number, or a key.
 import type { Env } from "../env.ts";
@@ -32,6 +34,8 @@ const RECORDING_PATH =
 const RECORDING_SID = /^RE[A-Za-z0-9]{32}$/;
 const MAX_AUDIO = 25 * 1024 * 1024;
 const MAX_TRANSCRIPT = 20_000;
+const DEEPGRAM_LISTEN = "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true";
+const DEEPGRAM_TIMEOUT_MS = 45_000;
 
 export function kindSummary(kind: MessageKind): string {
   return KIND_SUMMARY[kind];
@@ -86,15 +90,11 @@ export interface ProcessRecordingDeps {
   now?: () => Date;
 }
 
-async function uploadRecording(
+async function loadRecordingBytes(
   env: Env,
-  store: InboxStore,
-  churchId: string,
-  personId: string,
-  sid: string,
   audioUrl: string | null,
   fetchImpl: typeof fetch,
-): Promise<string | null> {
+): Promise<Uint8Array | null> {
   if (!audioUrl) return null;
   const bytes = await fetchMedia(env, audioUrl, fetchImpl);
   if (!bytes || bytes.byteLength === 0) {
@@ -105,6 +105,16 @@ async function uploadRecording(
     logEvent("agent_message_failed", { reason: "too_large" });
     return null;
   }
+  return bytes;
+}
+
+async function storeRecording(
+  store: InboxStore,
+  churchId: string,
+  personId: string,
+  sid: string,
+  bytes: Uint8Array,
+): Promise<string | null> {
   const path = `${churchId}/${personId}/voice/${sid}.mp3`;
   try {
     await store.upload(path, bytes, "audio/mpeg");
@@ -123,8 +133,8 @@ async function storeVoice(
   text: string | null,
   kind: MessageKind,
   path: string | null,
-): Promise<void> {
-  await store.insert({
+): Promise<string> {
+  return store.insert({
     church_id: churchId,
     person_id: personId,
     message_sid: sid,
@@ -137,6 +147,19 @@ async function storeVoice(
     summary: kindSummary(kind),
     status: "kept",
   });
+}
+
+async function applyTranscript(store: InboxStore, id: string, text: string): Promise<MessageKind> {
+  const kind = classifyMessage(text);
+  await store.update([id], {
+    body: text,
+    extracted_text: text,
+    kind,
+    summary: kindSummary(kind),
+    status: "kept",
+  });
+  logEvent("agent_message_transcribed", { kind });
+  return kind;
 }
 
 async function logSaved(
@@ -162,7 +185,45 @@ async function logSaved(
   logEvent("agent_message_saved", { kind, known: true });
 }
 
-/** Save the recording as soon as Twilio has it. A transcript, if any, arrives later. */
+/** Send already-fetched Twilio audio to Deepgram nova-3. Returns null when the key is missing or the call fails. */
+export async function transcribeWithDeepgram(
+  env: Env,
+  bytes: Uint8Array | null,
+  fetchImpl: typeof fetch,
+): Promise<string | null> {
+  const key = env.DEEPGRAM_API_KEY?.trim() ?? "";
+  if (!key || !bytes?.byteLength) return null;
+  let response: Response;
+  try {
+    response = await fetchImpl(DEEPGRAM_LISTEN, {
+      method: "POST",
+      headers: {
+        authorization: `Token ${key}`,
+        "content-type": "audio/mpeg",
+      },
+      body: bytes as unknown as BodyInit,
+      signal: AbortSignal.timeout(DEEPGRAM_TIMEOUT_MS),
+    });
+  } catch {
+    logEvent("agent_message_failed", { reason: "deepgram" });
+    return null;
+  }
+  if (!response.ok) {
+    logEvent("agent_message_failed", { reason: "deepgram" });
+    return null;
+  }
+  try {
+    const data = (await response.json()) as {
+      results?: { channels?: Array<{ alternatives?: Array<{ transcript?: string }> }> };
+    };
+    return clipTranscript(data.results?.channels?.[0]?.alternatives?.[0]?.transcript);
+  } catch {
+    logEvent("agent_message_failed", { reason: "deepgram" });
+    return null;
+  }
+}
+
+/** Save the recording as soon as Twilio has it. Transcribe with Deepgram in this same background job when a key is set. */
 export async function processRecording(
   env: Env,
   form: URLSearchParams,
@@ -196,22 +257,34 @@ export async function processRecording(
 
   const store = new InboxStore(env, fetchImpl);
   const existing = await store.findByMessageSid(sid);
-  const path = existing?.storage_path
-    ? existing.storage_path
-    : await uploadRecording(env, store, found.churchId, found.personId, sid, audioUrl, fetchImpl);
+  let path = existing?.storage_path ?? null;
+  let bytes: Uint8Array | null = null;
+  if (!path) {
+    bytes = await loadRecordingBytes(env, audioUrl, fetchImpl);
+    if (bytes) path = await storeRecording(store, found.churchId, found.personId, sid, bytes);
+  }
+
+  let itemId = existing?.id ?? null;
   if (existing) {
     if (path && !existing.storage_path) {
       await store.update([existing.id], { storage_path: path, content_type: "audio/mpeg" });
     }
-    return true;
+  } else {
+    itemId = await storeVoice(store, found.churchId, found.personId, sid, null, "other", path);
+    await logSaved(env, data, found.churchId, found.personId, from, "other", fetchImpl);
   }
 
-  await storeVoice(store, found.churchId, found.personId, sid, null, "other", path);
-  await logSaved(env, data, found.churchId, found.personId, from, "other", fetchImpl);
+  if (clipTranscript(existing?.body) || !itemId) return true;
+  if (!bytes && env.DEEPGRAM_API_KEY?.trim()) {
+    bytes = await loadRecordingBytes(env, audioUrl, fetchImpl);
+  }
+  const text = await transcribeWithDeepgram(env, bytes, fetchImpl);
+  if (!text) return true;
+  await applyTranscript(store, itemId, text);
   return true;
 }
 
-/** Twilio posts this after Record transcribe finishes, or reports that it could not. */
+/** Twilio posts this after Record transcribe finishes, or reports that it could not. Used as a fallback when Deepgram is missing or fails. */
 export async function processTranscription(
   env: Env,
   form: URLSearchParams,
@@ -234,15 +307,7 @@ export async function processTranscription(
   const existing = await store.findByMessageSid(sid);
   if (existing) {
     if (text && !clipTranscript(existing.body)) {
-      const kind = classifyMessage(text);
-      await store.update([existing.id], {
-        body: text,
-        extracted_text: text,
-        kind,
-        summary: kindSummary(kind),
-        status: "kept",
-      });
-      logEvent("agent_message_transcribed", { kind });
+      await applyTranscript(store, existing.id, text);
     } else if (!text) {
       logEvent("agent_message_failed", { reason: "transcribe" });
     }
@@ -255,7 +320,8 @@ export async function processTranscription(
   }
 
   const audioUrl = safeRecordingUrl(form.get("RecordingUrl") ?? "");
-  const path = await uploadRecording(env, store, found.churchId, found.personId, sid, audioUrl, fetchImpl);
+  const bytes = await loadRecordingBytes(env, audioUrl, fetchImpl);
+  const path = bytes ? await storeRecording(store, found.churchId, found.personId, sid, bytes) : null;
   const kind = text ? classifyMessage(text) : "other";
   await storeVoice(store, found.churchId, found.personId, sid, text, kind, path);
   await logSaved(env, data, found.churchId, found.personId, from, kind, fetchImpl);
