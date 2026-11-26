@@ -21,7 +21,8 @@ import {
 import { admit, demoLimits, emptyState, endCall } from "../call/src/agent/demo-gate.ts";
 import { agentSystemPrompt } from "../call/src/agent/prompt.ts";
 import { reportRecipient } from "../call/src/agent/report.ts";
-import { greetingFor } from "../call/src/agent/route.ts";
+import { greetingFor, setDemoTimeLimit } from "../call/src/agent/route.ts";
+import { callFrom } from "../call/src/agent/message.ts";
 import { DEMO_VOICE_TOOL_SCHEMAS, runTool, VOICE_TOOL_SCHEMAS } from "../call/src/agent/tools.ts";
 import { DemoMailer } from "../call/src/mail.ts";
 import { PROVIDENCE_CHURCH_ID } from "../call/src/agent/church.ts";
@@ -280,5 +281,36 @@ describe("demo call time limit", () => {
     clock += 3_600_000;
     await convo.handle({ type: "prompt", voicePrompt: "Still there?", last: true }, outbound, signal);
     assert.equal(spoken.join(""), "Sure.");
+  });
+});
+
+describe("demo line follow-ups from live testing", () => {
+  const TW = { TWILIO_ACCOUNT_SID: "AC" + "a".repeat(32), TWILIO_AUTH_TOKEN: "t" };
+  const SID = "CA" + "b".repeat(32);
+
+  test("the recording callback has no From, so the caller comes from the call", async () => {
+    const seen = [];
+    const fetchImpl = async (url) => {
+      seen.push(String(url));
+      return Response.json({ from: "+15005550006" });
+    };
+    assert.equal(await callFrom(TW, SID, fetchImpl), "+15005550006");
+    assert.match(seen[0], /\/Calls\/CAb+\.json$/);
+    assert.equal(await callFrom(TW, "nope", fetchImpl), "");
+    assert.equal(await callFrom({}, SID, fetchImpl), "");
+    assert.equal(await callFrom(TW, SID, async () => new Response("x", { status: 404 })), "");
+  });
+
+  test("the Twilio time limit is retried until the call is answered", async () => {
+    let calls = 0;
+    const fetchImpl = async () => {
+      calls += 1;
+      return calls < 3 ? Response.json({ code: 21220 }, { status: 400 }) : Response.json({ sid: SID });
+    };
+    await setDemoTimeLimit(TW, SID, fetchImpl, async () => {});
+    assert.equal(calls, 3);
+    let other = 0;
+    await setDemoTimeLimit(TW, SID, async () => (other++, new Response("no", { status: 401 })), async () => {});
+    assert.equal(other, 1);
   });
 });
