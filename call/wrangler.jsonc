@@ -15,6 +15,7 @@
   // AGENT_GREETING_MODE "gather", then npx wrangler deploy.
   "vars": {
     "SMS_REPLIES_ENABLED": "true",
+    "TWILIO_MESSAGING_SERVICE_SID": "MG529e00d08aaae4f1949ce89e88b6769f",
     "AGENT_TTS_PROVIDER": "ElevenLabs",
     "AGENT_VOICE": "nPczCjzI2devNBz1zQrb-v4_turbo",
     "AGENT_GREETING_MODE": "relay"

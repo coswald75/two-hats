@@ -31,6 +31,8 @@ export interface Env {
   AGENT_CHURCH_ID?: string;
   /** Twilio account SID. Used with TWILIO_AUTH_TOKEN to fetch MMS media and, once allowed, to send texts. */
   TWILIO_ACCOUNT_SID?: string;
+  /** Messaging Service that holds the verified A2P 10DLC campaign. Outbound texts must use this, not a bare From. */
+  TWILIO_MESSAGING_SERVICE_SID?: string;
   /** "true" only after the A2P 10DLC campaign is approved. Until then replies go by email or are only stored. */
   SMS_REPLIES_ENABLED?: string;
   /** Church whose public data ProvBot holds (faq_content, sermons, topics, slots). Default Providence. */
