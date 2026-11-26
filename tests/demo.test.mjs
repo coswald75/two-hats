@@ -314,3 +314,64 @@ describe("demo line follow-ups from live testing", () => {
     assert.equal(other, 1);
   });
 });
+
+describe("demo silence", () => {
+  const make = (clock = () => 1_000_000) =>
+    new Conversation({
+      data: withDemoLine(ON, liveSource()),
+      stream: async (_s, _m, onText) => { onText("Sure thing."); return { text: "Sure thing.", toolCalls: [], stop: "end" }; },
+      runTool: async () => "",
+      now: clock,
+      wrapDelayMs: 0,
+    });
+
+  test("a quiet caller hears two check-ins, then a polite goodbye, never dead air", async () => {
+    const convo = make();
+    const spoken = [];
+    let handoff = null;
+    const outbound = { text: (token) => spoken.push(token), end: (value) => { handoff = value; } };
+    const signal = new AbortController().signal;
+    await convo.handle({ type: "setup", from: "+15005550006", callSid: "CA200" }, outbound, signal);
+    // Waits for the greeting to finish (about 45 words) plus the quiet gap.
+    assert.ok(convo.silenceDelayMs(9) > 20_000);
+    assert.equal(await convo.stillThere(outbound), true);
+    assert.match(spoken.join(""), /Are you still there\?/);
+    assert.ok(convo.silenceDelayMs(9) < 20_000);
+    // Speech resets the count.
+    await convo.handle({ type: "prompt", voicePrompt: "What's coming up?", last: true }, outbound, signal);
+    assert.equal(convo.quietPrompts, 0);
+    assert.equal(await convo.stillThere(outbound), true);
+    assert.equal(await convo.stillThere(outbound), true);
+    spoken.length = 0;
+    assert.equal(await convo.stillThere(outbound), false);
+    assert.match(spoken.join(""), /let you go/);
+    assert.equal(handoff, DEMO_END_HANDOFF);
+    assert.equal(await convo.stillThere(outbound), false);
+  });
+
+  test("a team caller never gets the check-in", async () => {
+    const convo = make();
+    const outbound = { text: () => assert.fail("no check-in for a team caller"), end: () => assert.fail("no end") };
+    await convo.handle({ type: "setup", from: "+19135550199", callSid: "CA201" }, outbound, new AbortController().signal);
+    assert.equal(await convo.stillThere(outbound), false);
+  });
+
+  test("what the caller said is logged by length only", async () => {
+    const lines = [];
+    const log = console.log;
+    console.log = (line) => lines.push(String(line));
+    try {
+      const convo = make();
+      const outbound = { text: () => {}, end: () => {} };
+      const signal = new AbortController().signal;
+      await convo.handle({ type: "setup", from: "+15005550006", callSid: "CA202" }, outbound, signal);
+      await convo.handle({ type: "prompt", voicePrompt: "Tell me about Walt Hammond", last: true }, outbound, signal);
+    } finally {
+      console.log = log;
+    }
+    const heard = lines.find((line) => line.includes('"agent_heard"'));
+    assert.ok(heard);
+    assert.match(heard, /"chars":26,"words":5/);
+    assert.doesNotMatch(lines.join("\n"), /Walt Hammond/);
+  });
+});

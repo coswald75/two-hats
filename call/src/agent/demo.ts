@@ -28,6 +28,11 @@ export const DEMO_GREETING =
 export const DEMO_FULL = "Thanks for calling the Two Hats demo. The demo is at capacity today. Please try again tomorrow.";
 export const DEMO_NUMBER_FULL = "Thanks for calling the Two Hats demo. This number has used today's demo calls. Please try again tomorrow.";
 export const DEMO_WRAP = "We're at the five minute limit for the demo, so I'll let you go. Thanks for trying Two Hats.";
+export const DEMO_STILL_THERE = "Are you still there? You can ask what's coming up this week, look someone up in the directory, or ask a theology question.";
+/** Quiet seconds after the line stops talking before it checks in, and how many check-ins in a row. */
+export const DEMO_QUIET_END = "I haven't heard anything, so I'll let you go. Call back any time to try Two Hats.";
+export const DEMO_SILENCE_SECONDS = 9;
+export const DEMO_SILENCE_PROMPTS = 2;
 export const DEMO_WARN = "Quick heads up, this demo call ends in about a minute.";
 export const DEMO_MESSAGE_PROMPT =
   "Leave a short demo message after the tone, up to two minutes. Try a meeting debrief, a request, or a prayer need. Press pound when you are done, or just hang up.";
