@@ -144,7 +144,7 @@ describe("demo tools", () => {
       { topic: "hospital visit with Linda Park", kind: "driver_plan", email: "Judge@Example.com" },
       { env: ON, caller, pinOk: true, data, fetchImpl: noNetwork, callerMailer: mailer, complete: async () => "Data\nAsk how she is sleeping.\n\nVerses\nPsalm 46:1" },
     );
-    assert.match(done, /emailed/);
+    assert.match(done, /sent to your email/);
     assert.equal(caller.email, "judge@example.com");
     assert.equal(reportRecipient(ON, caller), "judge@example.com");
     assert.equal(sent.length, 1);

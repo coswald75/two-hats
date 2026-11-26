@@ -1120,6 +1120,7 @@ describe("spoken cleanup", () => {
       const prompt = agentSystemPrompt({ ...unknownCaller(), known: true, firstName: "Chris" }, true, channel);
       assert.match(prompt, /AIs do not pray/);
       assert.match(prompt, /Hope the meeting goes well/);
+      assert.match(prompt, /On a call, never sign off after an answer/);
     }
   });
 

@@ -352,7 +352,7 @@ async function emailReport(input: Record<string, unknown>, ctx: ToolContext, fet
     return `Report queued on: ${request.topic}. Say in one short line that you'll email him a report on that, then ask if there's anything quick you can look up. Do not answer the question itself, and do not read the address.`;
   }
   const sent = await work;
-  return sent ? `The report on ${request.topic} was emailed to the address on file. Say so in one line.` : "The report could not be sent. Say so, and suggest trying again later.";
+  return sent ? `The report on ${request.topic} was sent to your email. Say so in one line, as "sent to your email". Do not say "address on file".` : "The report could not be sent. Say so, and suggest trying again later.";
 }
 
 async function contact(name: string, ctx: ToolContext): Promise<string> {
@@ -439,5 +439,5 @@ async function summary(text: string, ctx: ToolContext, fetchImpl: typeof fetch):
   if (!ctx.caller.email) return "There is no email on file for this caller. Do not invent an address.";
   const mailer = ctx.callerMailer ?? createCallerMailer(ctx.env, fetchImpl);
   await sendCallerNote(mailer, ctx.caller.email, { callerName: ctx.caller.name, text: note });
-  return "The summary was emailed to the address on file. Tell him that. Do not read the address aloud.";
+  return "The summary was sent to your email. Tell him it went to his email (say \"your email\", not \"address on file\"). Do not read the address aloud.";
 }

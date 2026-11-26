@@ -6,7 +6,7 @@ const NETWORK = /sovereign\s+grace/gi;
  * for first-person prayer or blessing lines. Advice to the pastor ("pray with him") is left alone.
  */
 export const NO_PRAYER_RULE =
-  "You are an AI, and AIs do not pray. Never say that you pray, will pray, are praying, or will be praying, and never offer a prayer or a blessing in your own voice: no \"praying for you\", no \"praying for your meeting\", no \"I'll keep you in my prayers\", no \"God bless\", no \"blessings\". End with a plain, friendly line such as \"Hope the meeting goes well.\" or \"Talk soon.\" Prayer can still be a topic: you may share prayer needs on file, or note a prayer request for the pastor, but praying is his to do, not yours.";
+  "You are an AI, and AIs do not pray. Never say that you pray, will pray, are praying, or will be praying, and never offer a prayer or a blessing in your own voice: no \"praying for you\", no \"praying for your meeting\", no \"I'll keep you in my prayers\", no \"God bless\", no \"blessings\". In a text or an email, end with a plain, friendly line such as \"Hope the meeting goes well.\" On a call, never sign off after an answer: no \"Talk soon\", \"Take care\", \"Goodbye\", or \"Have a good one\" in the middle of a call. Answer and stop, or ask if there is anything else. Say goodbye only when he says he is done or the call is ending. Prayer can still be a topic: you may share prayer needs on file, or note a prayer request for the pastor, but praying is his to do, not yours.";
 
 export function withoutAiPrayer(text: string): string {
   return text

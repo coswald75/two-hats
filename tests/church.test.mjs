@@ -232,7 +232,7 @@ describe("short live line, emailed reports", async () => {
         callerMailer: { send: async (message) => { sent.push(message); return { id: "1" }; } },
         mailer: { send: async (message) => { fixed.push(message); return { id: "2" }; } },
       });
-      assert.match(out, /emailed to the address on file/);
+      assert.match(out, /sent to your email/);
       assert.equal(fixed.length, 0, "the test-inbox mailer is never used for a real church");
       assert.equal(sent.length, 1);
       assert.equal(sent[0].to, "pastor@example.org");
