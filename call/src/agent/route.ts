@@ -112,20 +112,33 @@ export async function buildGreeting(env: Env, from: string, deps: GreetingDeps =
 }
 
 /** Twilio hangs up a demo call at this many seconds, even if the polite wrap-up never ran. */
-export async function setDemoTimeLimit(env: Pick<Env, "TWILIO_ACCOUNT_SID" | "TWILIO_AUTH_TOKEN">, callSid: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function setDemoTimeLimit(
+  env: Pick<Env, "TWILIO_ACCOUNT_SID" | "TWILIO_AUTH_TOKEN">,
+  callSid: string,
+  fetchImpl: typeof fetch = fetch,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<void> {
   const account = env.TWILIO_ACCOUNT_SID?.trim() ?? "";
   const token = env.TWILIO_AUTH_TOKEN ?? "";
   if (!/^AC[A-Za-z0-9]{32}$/.test(account) || !token || !CALL_SID.test(callSid)) return;
-  try {
-    const response = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${account}/Calls/${callSid}.json`, {
-      method: "POST",
-      headers: { authorization: `Basic ${btoa(`${account}:${token}`)}`, "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ TimeLimit: String(DEMO_HARD_LIMIT_SECONDS) }).toString(),
-      signal: AbortSignal.timeout(8_000),
-    });
-    logEvent("demo_time_limit", { demo: true, ok: response.ok, status: response.status });
-  } catch {
-    logEvent("demo_time_limit_failed");
+  // While the first webhook is still running the call is not in progress yet, and Twilio refuses
+  // the update (21220). Try again for a few seconds until it is answered.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt) await sleep(4_000);
+    try {
+      const response = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${account}/Calls/${callSid}.json`, {
+        method: "POST",
+        headers: { authorization: `Basic ${btoa(`${account}:${token}`)}`, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ TimeLimit: String(DEMO_HARD_LIMIT_SECONDS) }).toString(),
+        signal: AbortSignal.timeout(8_000),
+      });
+      let code = 0;
+      if (!response.ok) code = Number(((await response.json().catch(() => ({}))) as { code?: number }).code ?? 0);
+      logEvent("demo_time_limit", { demo: true, ok: response.ok, status: response.status, code, attempt });
+      if (response.ok || response.status !== 400) return;
+    } catch {
+      logEvent("demo_time_limit_failed", { attempt });
+    }
   }
 }
 

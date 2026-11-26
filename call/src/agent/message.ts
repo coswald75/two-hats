@@ -84,6 +84,27 @@ function clipTranscript(raw: string | null | undefined): string | null {
   return text || null;
 }
 
+/** The caller's number for a call, from Twilio. Empty when it cannot be found. */
+export async function callFrom(env: Env, callSid: string, fetchImpl: typeof fetch): Promise<string> {
+  const account = env.TWILIO_ACCOUNT_SID?.trim() ?? "";
+  const token = env.TWILIO_AUTH_TOKEN ?? "";
+  if (!/^AC[A-Za-z0-9]{32}$/.test(account) || !token || !/^CA[A-Za-z0-9]{32}$/.test(callSid.trim())) return "";
+  try {
+    const response = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${account}/Calls/${callSid.trim()}.json`, {
+      headers: { authorization: `Basic ${btoa(`${account}:${token}`)}` },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) {
+      logEvent("agent_message_failed", { reason: `call_lookup_${response.status}` });
+      return "";
+    }
+    return String(((await response.json()) as { from?: string }).from ?? "").trim();
+  } catch {
+    logEvent("agent_message_failed", { reason: "call_lookup" });
+    return "";
+  }
+}
+
 export interface ProcessRecordingDeps {
   fetchImpl?: typeof fetch;
   data?: ReturnType<typeof createPastoralData>;
@@ -245,8 +266,9 @@ export async function processRecording(
     logEvent("agent_message_skip", { reason: "bad_url" });
     return false;
   }
-  const from = (form.get("From") ?? "").trim();
   const fetchImpl = deps.fetchImpl ?? fetch;
+  // Twilio's recording status callback carries no From, so look the caller up from the call.
+  const from = (form.get("From") ?? "").trim() || (await callFrom(env, form.get("CallSid") ?? "", fetchImpl));
   const data = deps.data ?? createPastoralData(env);
   const found = from ? await data.findCaller(from) : null;
   // Same rule as the live line: a known man whose calls are switched off is treated as unknown.
