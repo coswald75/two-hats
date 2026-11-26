@@ -59,7 +59,12 @@ const SCRIPT = [
 
 function scriptTwiml(lines: string[]): string {
   const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return `<Response><Pause length="16"/>${lines.map((line) => `<Say voice="Polly.Matthew">${esc(line)}</Say><Pause length="14"/>`).join("")}<Say voice="Polly.Matthew">Thanks, goodbye.</Say><Pause length="2"/><Hangup/></Response>`;
+  return `<Response><Pause length="16"/>${lines
+    .map((line) => {
+      const digits = /^DTMF:([0-9w#*]{1,12})$/.exec(line);
+      return digits ? `<Play digits="${digits[1]}"/><Pause length="5"/>` : `<Say voice="Polly.Matthew">${esc(line)}</Say><Pause length="14"/>`;
+    })
+    .join("")}<Say voice="Polly.Matthew">Thanks, goodbye.</Say><Pause length="2"/><Hangup/></Response>`;
 }
 
 async function deepgram(env: Env, bytes: ArrayBuffer): Promise<string | null> {

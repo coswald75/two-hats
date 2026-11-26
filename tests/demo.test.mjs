@@ -15,6 +15,7 @@ import {
   demoLineReady,
   demoLookup,
   emailIn,
+  withoutEmail,
   validEmail,
 } from "../call/src/agent/demo.ts";
 import { admit, demoLimits, emptyState, endCall } from "../call/src/agent/demo-gate.ts";
@@ -177,6 +178,7 @@ describe("demo tools", () => {
   test("emails in a text are found; bad ones are refused", () => {
     assert.equal(emailIn("what is grace? me@Example.org thanks"), "me@example.org");
     assert.equal(emailIn("no email here"), null);
+    assert.equal(withoutEmail("Email me a guide for Dan at me@example.org", "me@example.org"), "Email me a guide for Dan (to the email in this text)");
     assert.equal(validEmail("not an email"), null);
     assert.equal(validEmail(" a.b@c.io "), "a.b@c.io");
   });
