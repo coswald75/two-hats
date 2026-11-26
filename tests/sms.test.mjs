@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { describe, test } from "node:test";
-import { handleSms, parseReading, smsRepliesEnabled, welcomeTexts, WELCOME_TEXT_2, WELCOME_TEXT_3 } from "../call/src/agent/sms.ts";
+import { formatOutboundSms, handleSms, parseReading, smsRepliesEnabled, welcomeTexts, withCampaignPrefix, WELCOME_TEXT_2, WELCOME_TEXT_3 } from "../call/src/agent/sms.ts";
 
 const TOKEN = "test-auth-token";
 const URL_SMS = "https://call.example/sms";
@@ -37,7 +37,7 @@ const mms = (from, extra = {}) => ({
   ...extra,
 });
 
-function harness({ reading, instruction, pending = [], welcomeSent = null, photos } = {}) {
+function harness({ reading, instruction, pending = [], welcomeSent = null, photos, smsStatus = "delivered" } = {}) {
   const calls = [];
   const mail = [];
   const fetchImpl = async (input, init = {}) => {
@@ -64,7 +64,10 @@ function harness({ reading, instruction, pending = [], welcomeSent = null, photo
       const text = body.system?.includes("choose one action") ? instruction : reading;
       return Response.json({ content: [{ type: "text", text }], stop_reason: "end_turn" });
     }
-    if (url.includes("/Messages.json")) return Response.json({ sid: "SM1" }, { status: 201 });
+    if (url.includes("/Messages.json") && method === "POST") return Response.json({ sid: "SM1" }, { status: 201 });
+    if (/\/Messages\/SM[A-Za-z0-9]+\.json$/.test(url) && method === "GET") {
+      return Response.json({ sid: "SM1", status: smsStatus });
+    }
     return Response.json([]);
   };
   const mailer = { async send(message) { mail.push(message); return { id: "m1" }; } };
@@ -83,7 +86,7 @@ const env = (extra = {}) => ({
 
 async function run(request, h, extraEnv) {
   let work;
-  const response = await handleSms(request, env(extraEnv), { waitUntil() {} }, { fetchImpl: h.fetchImpl, mailer: h.mailer, onBackground: (p) => (work = p) });
+  const response = await handleSms(request, env(extraEnv), { waitUntil() {} }, { fetchImpl: h.fetchImpl, mailer: h.mailer, onBackground: (p) => (work = p), sleep: async () => {} });
   if (work) await work;
   return response;
 }
@@ -221,9 +224,49 @@ describe("sms webhook", () => {
   test("a first picture from a known caller gets the welcome, then the picture question", async () => {
     const h = harness({ reading: RECEIPT });
     await run(smsRequest(mms(KNOWN)), h, { SMS_REPLIES_ENABLED: "true" });
-    const sent = h.calls.filter((c) => c.url.includes("/Messages.json")).map((c) => new URLSearchParams(c.body).get("Body"));
+    const sent = h.calls.filter((c) => c.url.includes("/Messages.json") && c.method === "POST").map((c) => new URLSearchParams(c.body).get("Body"));
     assert.deepEqual(sent.slice(0, 3), welcomeTexts("Test"));
     assert.equal(sent.length, 4);
     assert.match(sent[3], /What do you want me to do with this\?/);
+  });
+
+  test("formatOutboundSms turns kebab titles into words, and replies get the campaign prefix", () => {
+    assert.equal(formatOutboundSms('Chris Oswald\'s sermon "the-offer" is on God\'s love.'), 'Chris Oswald\'s sermon "The Offer" is on God\'s love.');
+    assert.equal(withCampaignPrefix('Chris Oswald\'s sermon "the-offer" is on God\'s love.'), 'Two Hats: Chris Oswald\'s sermon "The Offer" is on God\'s love.');
+    assert.equal(withCampaignPrefix("Hi Test, this is Two Hats. Text me about the schedule."), "Hi Test, this is Two Hats. Text me about the schedule.");
+    assert.equal(formatOutboundSms(WELCOME_TEXT_2), WELCOME_TEXT_2);
+    assert.equal(formatOutboundSms(WELCOME_TEXT_3), WELCOME_TEXT_3);
+    assert.equal(formatOutboundSms(""), "");
+  });
+
+  test("a texted reply goes out through the messaging service, with the same From number", async () => {
+    const h = harness({ reading: "Sunday worship is at 10 AM.", welcomeSent: "2026-11-24T12:00:00.000Z" });
+    await run(
+      smsRequest({ MessageSid: "SM0123456789abcdef0123456789abcdef", From: KNOWN, To: LINE, Body: "When is church?", NumMedia: "0" }),
+      h,
+      { SMS_REPLIES_ENABLED: "true", TWILIO_MESSAGING_SERVICE_SID: "MG123" },
+    );
+    const sent = h.calls.filter((c) => c.url.includes("/Messages.json") && c.method === "POST");
+    assert.equal(sent.length, 1);
+    const params = new URLSearchParams(sent[0].body);
+    assert.equal(params.get("MessagingServiceSid"), "MG123");
+    assert.equal(params.get("From"), LINE);
+    assert.equal(params.get("To"), KNOWN);
+    assert.equal(params.get("Body"), "Two Hats: Sunday worship is at 10 AM.");
+    assert.equal(h.mail.length, 0);
+  });
+
+  test("an undelivered text is emailed to the caller so the answer is not lost", async () => {
+    const h = harness({ reading: "Sunday worship is at 10 AM.", welcomeSent: "2026-11-24T12:00:00.000Z", smsStatus: "undelivered" });
+    await run(
+      smsRequest({ MessageSid: "SM0123456789abcdef0123456789abcdef", From: KNOWN, To: LINE, Body: "When is church?", NumMedia: "0" }),
+      h,
+      { SMS_REPLIES_ENABLED: "true", TWILIO_MESSAGING_SERVICE_SID: "MG123" },
+    );
+    assert.equal(h.mail.length, 1);
+    assert.equal(h.mail[0].to, "pastor@example.com");
+    assert.equal(h.mail[0].subject, "Two Hats: your text reply");
+    assert.match(h.mail[0].text, /Two Hats: Sunday worship is at 10 AM/);
+    assert.match(h.mail[0].text, /didn't go through/);
   });
 });

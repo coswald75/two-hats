@@ -2,8 +2,9 @@
 // Known callers: pictures are saved privately, read by the model, logged in twohats.inbox_items,
 // and the agent asks what to do with them. Unknown numbers: nothing personal is stored, teaching only.
 // Texted replies follow SMS_REPLIES_ENABLED. When it is "true", the Worker texts back through the
-// Twilio API after an empty TwiML response. When it is off, the reply goes to the caller's email
-// on file, or is only stored.
+// Twilio Messaging Service (the verified A2P campaign) after an empty TwiML response. When it is
+// off, the reply goes to the caller's email on file, or is only stored. If a text comes back
+// undelivered, the same reply is emailed so the caller is not left without an answer.
 import type { Env } from "../env.ts";
 import { createCallerMailer, sanitizePlan, type Mailer } from "../mail.ts";
 import { twilioSignatureValid } from "../twilio.ts";
@@ -60,6 +61,8 @@ export interface SmsDeps {
   mailer?: Mailer;
   /** Test hook: the promise the background work runs on. */
   onBackground?: (work: Promise<void>) => void;
+  /** Test hook: replace the pause between delivery-status checks. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface InboundMedia {
@@ -140,7 +143,7 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
       return;
     }
     const answer = await answerText(env, unknownCaller(), message.body, data, fetchImpl);
-    await sendSms(env, message.to, message.from, answer, fetchImpl);
+    await sendSms(env, message.to, message.from, withCampaignPrefix(answer), fetchImpl);
     logEvent("sms_reply", { channel: "sms", known: false });
     return;
   }
@@ -155,7 +158,7 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
   if (message.media.length && caller.line?.photos === false) {
     // The church turned photo intake off: nothing is saved or read.
     logEvent("sms_media_off", { count: message.media.length });
-    await reply(env, caller, message, "Photos by text are turned off for this line, so I didn't save that picture.", fetchImpl, deps.mailer);
+    await reply(env, caller, message, "Photos by text are turned off for this line, so I didn't save that picture.", fetchImpl, deps);
     if (!message.body) return;
   } else if (message.media.length) {
     const summaries: string[] = [];
@@ -170,11 +173,11 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
     logEvent("sms_media_saved", { count: ids.length });
     if (message.body && ids.length) {
       const outcome = await handleInstruction(env, store, caller, ids, message.body, summaries, fetchImpl, deps.mailer);
-      await reply(env, caller, message, outcome, fetchImpl, deps.mailer);
+      await reply(env, caller, message, outcome, fetchImpl, deps);
       return;
     }
     const intro = ids.length ? `Got it. ${summaries.join(" ")}` : "I got your message, but I could not open the picture.";
-    await reply(env, caller, message, ids.length ? `${intro} ${ASK}` : intro, fetchImpl, deps.mailer);
+    await reply(env, caller, message, ids.length ? `${intro} ${ASK}` : intro, fetchImpl, deps);
     return;
   }
   if (!message.body) return;
@@ -190,7 +193,7 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
       fetchImpl,
       deps.mailer,
     );
-    await reply(env, caller, message, outcome, fetchImpl, deps.mailer);
+    await reply(env, caller, message, outcome, fetchImpl, deps);
     return;
   }
   const answer = await answerText(env, caller, message.body, data, fetchImpl);
@@ -203,7 +206,7 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
     status: "answered",
     handled_at: new Date().toISOString(),
   });
-  await reply(env, caller, message, answer, fetchImpl, deps.mailer);
+  await reply(env, caller, message, answer, fetchImpl, deps);
 }
 
 function describeRow(row: PendingRow): string {
@@ -467,11 +470,16 @@ export async function answerText(env: Env, caller: CallerRecord, question: strin
 }
 
 /** Texts back when the campaign is approved, otherwise emails the caller, otherwise only stores. */
-export async function reply(env: Env, caller: CallerRecord, message: InboundSms, text: string, fetchImpl: typeof fetch, mailer?: Mailer): Promise<string> {
-  text = withoutAiPrayer(text);
+export async function reply(env: Env, caller: CallerRecord, message: InboundSms, text: string, fetchImpl: typeof fetch, deps: SmsDeps = {}): Promise<string> {
+  text = withCampaignPrefix(withoutAiPrayer(text));
+  const mailer = deps.mailer;
   if (smsRepliesEnabled(env)) {
-    await sendSms(env, message.to, message.from, text, fetchImpl);
+    const sid = await sendSms(env, message.to, message.from, text, fetchImpl);
     logEvent("sms_reply", { channel: "sms", known: true });
+    if (sid && caller.email) {
+      const delivered = await smsWasDelivered(env, sid, fetchImpl, deps.sleep);
+      if (!delivered) await emailUndelivered(env, caller, text, fetchImpl, mailer);
+    }
     return "sms";
   }
   if (caller.email) {
@@ -509,11 +517,38 @@ export async function sendWelcome(
   logEvent("sms_welcome", { photos: caller.line?.photos !== false });
 }
 
-export async function sendSms(env: Env, from: string, to: string, text: string, fetchImpl: typeof fetch): Promise<void> {
+/** Turn kebab-case titles like "the-offer" into readable words. */
+export function formatOutboundSms(text: string): string {
+  return text
+    .replace(/"([a-z0-9]+(?:-[a-z0-9]+)+)"/g, (_, slug: string) => `"${titleFromSlug(slug)}"`)
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 1_500);
+}
+
+/** Replies start with the campaign name, matching the registered A2P samples. Welcome texts are left alone. */
+export function withCampaignPrefix(text: string): string {
+  const cleaned = formatOutboundSms(text);
+  if (!cleaned || /two hats/i.test(cleaned)) return cleaned;
+  return `Two Hats: ${cleaned}`.slice(0, 1_500);
+}
+
+function titleFromSlug(slug: string): string {
+  return slug.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+}
+
+export async function sendSms(env: Env, from: string, to: string, text: string, fetchImpl: typeof fetch): Promise<string> {
   const sid = env.TWILIO_ACCOUNT_SID?.trim() ?? "";
   const token = env.TWILIO_AUTH_TOKEN ?? "";
   if (!sid || !token || !from || !to) throw new Error("sms_not_configured");
-  const params = new URLSearchParams({ From: from, To: to, Body: text.slice(0, 1_500) });
+  const params = new URLSearchParams({ To: to, Body: formatOutboundSms(text) });
+  const messagingService = env.TWILIO_MESSAGING_SERVICE_SID?.trim() ?? "";
+  if (messagingService) {
+    params.set("MessagingServiceSid", messagingService);
+    params.set("From", from);
+  } else {
+    params.set("From", from);
+  }
   const response = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
     method: "POST",
     headers: { authorization: `Basic ${btoa(`${sid}:${token}`)}`, "content-type": "application/x-www-form-urlencoded" },
@@ -521,6 +556,61 @@ export async function sendSms(env: Env, from: string, to: string, text: string, 
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) throw new Error(`twilio_sms_http_${response.status}`);
+  try {
+    const body = (await response.json()) as { sid?: string };
+    return (body.sid ?? "").trim();
+  } catch {
+    return "";
+  }
+}
+
+const FAILED_SMS = new Set(["undelivered", "failed"]);
+const FINAL_SMS = new Set(["delivered", "undelivered", "failed", "canceled"]);
+
+/** Wait briefly for a delivery receipt. Carriers often reject a filtered message within a couple of seconds. */
+async function smsWasDelivered(env: Env, messageSid: string, fetchImpl: typeof fetch, sleep: (ms: number) => Promise<void> = sleepMs): Promise<boolean> {
+  const sid = env.TWILIO_ACCOUNT_SID?.trim() ?? "";
+  const token = env.TWILIO_AUTH_TOKEN ?? "";
+  const safe = messageSid.replace(/[^A-Za-z0-9]/g, "").slice(0, 40);
+  if (!sid || !token || !safe) return true;
+  let status = "";
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await sleep(2_000);
+    try {
+      const response = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages/${encodeURIComponent(safe)}.json`, {
+        headers: { authorization: `Basic ${btoa(`${sid}:${token}`)}` },
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!response.ok) continue;
+      const body = (await response.json()) as { status?: string };
+      status = (body.status ?? "").trim().toLowerCase();
+      if (FINAL_SMS.has(status)) return !FAILED_SMS.has(status);
+    } catch {
+      // Try again. A missed check should not email a text that may still be on its way.
+    }
+  }
+  return !FAILED_SMS.has(status);
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function emailUndelivered(env: Env, caller: CallerRecord, text: string, fetchImpl: typeof fetch, mailer?: Mailer): Promise<void> {
+  if (!caller.email) return;
+  try {
+    const send = mailer ?? createCallerMailer(env, fetchImpl);
+    await send.send({
+      to: caller.email,
+      subject: "Two Hats: your text reply",
+      text: sanitizePlan(`${formatOutboundSms(text)}
+
+This is the reply I tried to text you. It didn't go through, so I'm sending it here.`),
+    });
+    logEvent("sms_reply", { channel: "email_fallback", known: true });
+  } catch {
+    logEvent("sms_fallback_failed");
+  }
 }
 
 interface PendingRow {
