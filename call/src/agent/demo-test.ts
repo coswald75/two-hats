@@ -160,6 +160,34 @@ export async function handleDemoTest(request: Request, env: Env): Promise<Respon
       }
       return Response.json({ count: results.length, results });
     }
+    if (op === "recent_calls") {
+      // Calls to the line. Only the last four digits of the caller, so a team number never comes back whole.
+      const list = (await twilio(env, `/Calls.json?To=${encodeURIComponent(LINE)}&PageSize=12`)) as { calls?: { sid: string; from: string; start_time: string; duration: string; status: string }[] };
+      return Response.json({ calls: (list.calls ?? []).map((c) => ({ sid: c.sid, from: `...${c.from.slice(-4)}`, start: c.start_time, duration: c.duration, status: c.status })) });
+    }
+    if (op === "call_events") {
+      // The webhooks Twilio sent for one call: path, step, status, and the relay's session fields. No speech text.
+      const sid = String(body.sid ?? "");
+      if (!/^CA[0-9a-f]{32}$/i.test(sid)) return Response.json({ error: "bad sid" }, { status: 400 });
+      const data = (await twilio(env, `/Calls/${sid}/Events.json?PageSize=50`)) as { events?: { request?: { url?: string; parameters?: Record<string, string> }; response?: { response_code?: number; content_type?: string; response_body?: string } }[] };
+      const keep = /^(CallStatus|SessionStatus|SessionDuration|HandoffData|ErrorCode|ErrorMessage|Digits|RecordingDuration|direction|CallDuration|SpeechResult)$/;
+      const events = (data.events ?? []).map((e) => {
+        const params: Record<string, string> = {};
+        for (const [k, v] of Object.entries(e.request?.parameters ?? {})) if (keep.test(k)) params[k] = k === "SpeechResult" ? `${String(v).length} chars` : String(v).slice(0, 200);
+        const url = e.request?.url ?? "";
+        return { path: url.replace(/^https:\/\/[^/]+/, "").slice(0, 80), params, code: e.response?.response_code ?? null, body: (e.response?.response_body ?? "").replace(/<Say[^>]*>[\s\S]*?<\/Say>/g, "<Say/>").replace(/welcomeGreeting="[^"]*"/, 'welcomeGreeting="..."').slice(0, 600) };
+      });
+      const notices = (await twilio(env, `/Notifications.json?PageSize=20`).catch(() => ({ notifications: [] }))) as { notifications?: { call_sid: string; error_code: string; message_text: string; date_created: string }[] };
+      return Response.json({ events, notifications: (notices.notifications ?? []).filter((n) => n.call_sid === sid).map((n) => ({ code: n.error_code, at: n.date_created, text: decodeURIComponent(n.message_text ?? "").slice(0, 300) })) });
+    }
+    if (op === "insights") {
+      const sid = String(body.sid ?? "");
+      if (!/^CA[0-9a-f]{32}$/i.test(sid)) return Response.json({ error: "bad sid" }, { status: 400 });
+      const { header } = twilioAuth(env);
+      const r = await fetch(`https://insights.twilio.com/v1/Voice/${sid}/Summary`, { headers: { authorization: header } });
+      const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+      return Response.json({ status: r.status, tags: j.tags ?? null, properties: j.properties ?? null, carrier_edge: j.carrier_edge ?? null, from_carrier: (j.from as Record<string, unknown> | undefined)?.carrier ?? null, call_type: j.call_type ?? null });
+    }
     if (op === "stats") {
       if (!env.DEMO_GATE) return Response.json({ error: "no gate" });
       const stub = env.DEMO_GATE.get(env.DEMO_GATE.idFromName("demo-line"));
