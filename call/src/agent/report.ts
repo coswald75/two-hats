@@ -6,6 +6,7 @@ import type { Env } from "../env.ts";
 import { expandVerses } from "../esv.ts";
 import { createCallerMailer, fixedRecipient, sendReport, type Mailer } from "../mail.ts";
 import { logEvent } from "./log.ts";
+import { composeTeachingReply } from "./source-report.ts";
 import { recordCallerUsage } from "./usage.ts";
 import type { CallerRecord, PastoralData, PersonBrief } from "./types.ts";
 
@@ -103,6 +104,19 @@ export async function writeAndSendReport(request: ReportRequest, deps: ReportDep
     if (!to) throw new Error("no_recipient");
     const complete = deps.complete ?? ((built: DriverPrompt) => completeWithLlm(deps.env, built, deps.fetchImpl));
     const mailer = deps.mailer ?? createCallerMailer(deps.env, deps.fetchImpl);
+    if (request.kind === "study") {
+      const result = await composeTeachingReply({
+        env: deps.env,
+        caller: deps.caller,
+        question: [request.topic, request.details].filter(Boolean).join(". "),
+        data: deps.data,
+        fetchImpl: deps.fetchImpl,
+        complete: deps.complete,
+        mailer,
+        to,
+      });
+      return result.emailSent;
+    }
     let prompt: DriverPrompt;
     let subject: string;
     if (request.kind === "driver_plan") {

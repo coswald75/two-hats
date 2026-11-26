@@ -42,6 +42,13 @@ export interface TeachingHit {
   excerpt: string;
 }
 
+export interface TeachingSearchOpts {
+  /** How many unique hits to keep. Voice stays at the default of 3. Source reports ask for more. */
+  limit?: number;
+  /** Excerpt length in characters. Voice stays at the default of 160. */
+  excerpt?: number;
+}
+
 export interface PrayerNeed {
   name: string;
   need: string;
@@ -62,7 +69,7 @@ export interface PastoralData {
   hasPeople(churchId: string | null): Promise<boolean>;
   lookupPerson(name: string, churchId: string | null): Promise<PersonBrief | null>;
   prayerNeeds(churchId: string | null): Promise<PrayerNeed[]>;
-  searchTeaching(query: string): Promise<TeachingHit[]>;
+  searchTeaching(query: string, opts?: TeachingSearchOpts): Promise<TeachingHit[]>;
   recordCall(record: CallRecordInput): Promise<void>;
 }
 

@@ -7,7 +7,7 @@ import type { Env } from "../env.ts";
 import { aaDefaults, callerLine, normalizeAa, type AaSettings } from "../../../packages/shared/src/bot-settings.ts";
 import { normalizePhone } from "../directory.ts";
 import { spokenText, speakDate } from "./speak.ts";
-import type { CallerRecord, CallRecordInput, PastoralData, PersonBrief, PrayerNeed, TeachingHit } from "./types.ts";
+import type { CallerRecord, CallRecordInput, PastoralData, PersonBrief, PrayerNeed, TeachingHit, TeachingSearchOpts } from "./types.ts";
 
 export const DEFAULT_SERMON_RPC = "bot_search_sermons";
 export const DEFAULT_BOOK_RPC = "book_semantic_search_text";
@@ -154,16 +154,16 @@ function rpcRequest(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGENT_KEY">, name:
   };
 }
 
-export function libraryTextRequest(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGENT_KEY">, query: string): { url: string; init: RequestInit } {
-  return rpcRequest(env, "search_library_text", { p_query: query, p_limit: 3 });
+export function libraryTextRequest(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGENT_KEY">, query: string, limit = SEARCH_MAX_HITS): { url: string; init: RequestInit } {
+  return rpcRequest(env, "search_library_text", { p_query: query, p_limit: searchLimit(limit, SEARCH_MAX_HITS) });
 }
 
-export function librarySemanticRequest(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGENT_KEY">, query: string): { url: string; init: RequestInit } {
-  return rpcRequest(env, "semantic_search", { p_query: query, p_source: "library", p_limit: 3 });
+export function librarySemanticRequest(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGENT_KEY">, query: string, limit = SEARCH_MAX_HITS): { url: string; init: RequestInit } {
+  return rpcRequest(env, "semantic_search", { p_query: query, p_source: "library", p_limit: searchLimit(limit, SEARCH_MAX_HITS) });
 }
 
-export function matchSermonUnitsRequest(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGENT_KEY">, embedding: number[]): { url: string; init: RequestInit } {
-  return rpcRequest(env, "match_sermon_units", { query_embedding: vectorString(embedding), match_threshold: 0.3, match_count: 3 });
+export function matchSermonUnitsRequest(env: Pick<Env, "SUPABASE_URL" | "SUPABASE_AGENT_KEY">, embedding: number[], limit = SEARCH_MAX_HITS): { url: string; init: RequestInit } {
+  return rpcRequest(env, "match_sermon_units", { query_embedding: vectorString(embedding), match_threshold: 0.3, match_count: searchLimit(limit, SEARCH_MAX_HITS) });
 }
 
 export function ftsQuery(query: string): string {
@@ -197,6 +197,17 @@ export const SEARCH_TIMEOUT_MS = 2_500;
 export const PROVIDENCE_CHURCH_SLUG = "providence-community-church";
 export const SEARCH_MAX_HITS = 3;
 export const SEARCH_EXCERPT = 160;
+/** Candidate pool for a ranked source report, after deduping the three RPCs. */
+export const SEARCH_CANDIDATE_LIMIT = 20;
+export const SEARCH_CANDIDATE_PER_RPC = 8;
+export const SEARCH_REPORT_EXCERPT = 500;
+/** Parsers keep this much text; trimHits then clips to the caller's excerpt length. */
+export const SEARCH_STORE_EXCERPT = 800;
+
+export function searchLimit(value: number | undefined, fallback: number): number {
+  const n = Math.trunc(value ?? fallback);
+  return Math.min(Math.max(Number.isFinite(n) ? n : fallback, 1), SEARCH_CANDIDATE_LIMIT);
+}
 
 const embeddingCache = new Map<string, number[]>();
 const MAX_EMBED_CACHE = 80;
@@ -229,16 +240,29 @@ export function clip(text: string, max = SEARCH_EXCERPT): string {
   return `${clean.slice(0, Math.max(0, max - 3))}...`;
 }
 
-export function trimHits(hits: TeachingHit[], limit = SEARCH_MAX_HITS): TeachingHit[] {
+/** Kebab-case slugs such as "the-offer" become readable titles. Mixed or already titled names are left alone. */
+export function readableTeachingTitle(title: string): string {
+  const trimmed = title.replace(/\s+/g, " ").trim();
+  if (!trimmed) return trimmed;
+  if (/^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(trimmed)) {
+    return trimmed.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+  }
+  return trimmed;
+}
+
+export function trimHits(hits: TeachingHit[], limit = SEARCH_MAX_HITS, excerpt = SEARCH_EXCERPT): TeachingHit[] {
   const seen = new Set<string>();
   const out: TeachingHit[] = [];
+  const keep = searchLimit(limit, SEARCH_MAX_HITS);
+  const excerptLen = Math.min(Math.max(Math.trunc(excerpt || SEARCH_EXCERPT), 40), SEARCH_STORE_EXCERPT);
   for (const hit of hits) {
-    const excerpt = clip(hit.excerpt);
-    const key = `${hit.kind}:${hit.title}:${excerpt}`.toLowerCase();
-    if (seen.has(key) || !excerpt) continue;
+    const title = readableTeachingTitle(hit.title);
+    const clipped = clip(hit.excerpt, excerptLen);
+    const key = `${hit.kind}:${title}:${clipped}`.toLowerCase();
+    if (seen.has(key) || !clipped) continue;
     seen.add(key);
-    out.push({ ...hit, excerpt });
-    if (out.length >= limit) break;
+    out.push({ ...hit, title, excerpt: clipped });
+    if (out.length >= keep) break;
   }
   return out;
 }
@@ -256,7 +280,7 @@ export function parseSermonRows(data: unknown): TeachingHit[] {
       title,
       author: typeof record.author === "string" ? record.author : null,
       date: typeof record.ref_date === "string" ? record.ref_date : null,
-      excerpt: clip(typeof record.snippet === "string" ? record.snippet : ""),
+      excerpt: clip(typeof record.snippet === "string" ? record.snippet : "", SEARCH_STORE_EXCERPT),
     });
   }
   return hits;
@@ -275,7 +299,7 @@ export function parseBookRows(data: unknown): TeachingHit[] {
       title,
       author: typeof record.author === "string" ? record.author : null,
       date: null,
-      excerpt: clip(typeof record.content === "string" ? record.content : ""),
+      excerpt: clip(typeof record.content === "string" ? record.content : "", SEARCH_STORE_EXCERPT),
     });
   }
   return hits;
@@ -283,7 +307,7 @@ export function parseBookRows(data: unknown): TeachingHit[] {
 
 function excerptFromUnit(row: { summary?: unknown; key_claim?: unknown; content?: unknown }): string {
   for (const value of [row.summary, row.key_claim, row.content]) {
-    if (typeof value === "string" && value.trim()) return clip(value);
+    if (typeof value === "string" && value.trim()) return clip(value, SEARCH_STORE_EXCERPT);
   }
   return "";
 }
@@ -355,7 +379,7 @@ export function parseLibraryRows(data: unknown): TeachingHit[] {
     const author = firstString(record, ["author", "attribution", "preacher"]) || work || null;
     const excerpt = firstString(record, ["snippet", "content", "excerpt"]);
     if (!title || !excerpt) continue;
-    hits.push({ kind: "book", title, author, date: null, excerpt: clip(excerpt) });
+    hits.push({ kind: "book", title, author, date: null, excerpt: clip(excerpt, SEARCH_STORE_EXCERPT) });
   }
   return hits;
 }
@@ -372,7 +396,7 @@ export function parseMatchSermonRows(data: unknown): TeachingHit[] {
     if (!title || !isPublicTeachingPreacher(author)) continue;
     const excerpt = firstString(record, ["summary", "key_claim", "excerpt", "content", "snippet"]);
     if (!excerpt) continue;
-    hits.push({ kind: "sermon", title, author, date: typeof record.sermon_date === "string" ? record.sermon_date : typeof record.ref_date === "string" ? record.ref_date : null, excerpt: clip(excerpt) });
+    hits.push({ kind: "sermon", title, author, date: typeof record.sermon_date === "string" ? record.sermon_date : typeof record.ref_date === "string" ? record.ref_date : null, excerpt: clip(excerpt, SEARCH_STORE_EXCERPT) });
   }
   return hits;
 }
@@ -522,31 +546,34 @@ export class SupabasePastoralData implements PastoralData {
       .map((row) => ({ name: `${row.first_name ?? ""} ${row.last_name ?? ""}`.trim() || "A brother", need: row.prayer_need!.trim() }));
   }
 
-  async searchTeaching(query: string): Promise<TeachingHit[]> {
+  async searchTeaching(query: string, opts?: TeachingSearchOpts): Promise<TeachingHit[]> {
     const text = query.trim().slice(0, 500);
     if (!text) return [];
+    const limit = searchLimit(opts?.limit, SEARCH_MAX_HITS);
+    const perRpc = limit > SEARCH_MAX_HITS ? SEARCH_CANDIDATE_PER_RPC : SEARCH_MAX_HITS;
+    const excerpt = opts?.excerpt ?? SEARCH_EXCERPT;
     // Library RPCs embed in the database and usually return in well under 2.5s.
     // Sermon units need a Voyage query vector, then match_sermon_units (~1s).
     const [library, semantic, sermons] = await Promise.all([
-      settleHits(this.libraryText(text), SEARCH_TIMEOUT_MS),
-      settleHits(this.librarySemantic(text), SEARCH_TIMEOUT_MS),
-      settleHits(this.matchSermonUnits(text), SEARCH_TIMEOUT_MS),
+      settleHits(this.libraryText(text, perRpc), SEARCH_TIMEOUT_MS),
+      settleHits(this.librarySemantic(text, perRpc), SEARCH_TIMEOUT_MS),
+      settleHits(this.matchSermonUnits(text, perRpc), SEARCH_TIMEOUT_MS),
     ]);
-    return trimHits([...sermons, ...library, ...semantic]);
+    return trimHits([...sermons, ...library, ...semantic], limit, excerpt);
   }
 
-  private async libraryText(query: string): Promise<TeachingHit[]> {
-    return parseLibraryRows(await this.fetchRpc(libraryTextRequest(this.env, query)));
+  private async libraryText(query: string, limit = SEARCH_MAX_HITS): Promise<TeachingHit[]> {
+    return parseLibraryRows(await this.fetchRpc(libraryTextRequest(this.env, query, limit)));
   }
 
-  private async librarySemantic(query: string): Promise<TeachingHit[]> {
-    return parseLibraryRows(await this.fetchRpc(librarySemanticRequest(this.env, query)));
+  private async librarySemantic(query: string, limit = SEARCH_MAX_HITS): Promise<TeachingHit[]> {
+    return parseLibraryRows(await this.fetchRpc(librarySemanticRequest(this.env, query, limit)));
   }
 
-  private async matchSermonUnits(query: string): Promise<TeachingHit[]> {
+  private async matchSermonUnits(query: string, limit = SEARCH_MAX_HITS): Promise<TeachingHit[]> {
     const embedding = await this.embedQuery(query);
     if (!embedding.length) return [];
-    return parseMatchSermonRows(await this.fetchRpc(matchSermonUnitsRequest(this.env, embedding)));
+    return parseMatchSermonRows(await this.fetchRpc(matchSermonUnitsRequest(this.env, embedding, limit)));
   }
 
   private async embedQuery(query: string): Promise<number[]> {

@@ -7,6 +7,9 @@
 // undelivered, the same reply is emailed so the caller is not left without an answer.
 import type { Env } from "../env.ts";
 import { createCallerMailer, sanitizePlan, type Mailer } from "../mail.ts";
+import type { DriverPrompt } from "../driver.ts";
+import { parseReportRequest, reportRecipient } from "./report.ts";
+import { composeTeachingReply } from "./source-report.ts";
 import { twilioSignatureValid } from "../twilio.ts";
 import { createPastoralData } from "./data.ts";
 import { agentModel } from "./llm.ts";
@@ -63,6 +66,7 @@ export interface SmsDeps {
   onBackground?: (work: Promise<void>) => void;
   /** Test hook: replace the pause between delivery-status checks. */
   sleep?: (ms: number) => Promise<void>;
+  complete?: (prompt: DriverPrompt) => Promise<string>;
 }
 
 export interface InboundMedia {
@@ -142,7 +146,7 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
       logEvent("sms_unknown_ignored", { media: message.media.length });
       return;
     }
-    const answer = await answerText(env, unknownCaller(), message.body, data, fetchImpl);
+    const answer = await answerText(env, unknownCaller(), message.body, data, fetchImpl, deps);
     await sendSms(env, message.to, message.from, withCampaignPrefix(answer), fetchImpl);
     logEvent("sms_reply", { channel: "sms", known: false });
     return;
@@ -196,7 +200,7 @@ export async function processSms(message: InboundSms, env: Env, deps: SmsDeps = 
     await reply(env, caller, message, outcome, fetchImpl, deps);
     return;
   }
-  const answer = await answerText(env, caller, message.body, data, fetchImpl);
+  const answer = await answerText(env, caller, message.body, data, fetchImpl, deps);
   await store.insert({
     church_id: caller.churchId,
     person_id: caller.personId,
@@ -450,14 +454,28 @@ export async function handleInstruction(
 }
 
 /** A text question, answered with the same tools as the phone. PIN-protected callers get teaching only by text. */
-export async function answerText(env: Env, caller: CallerRecord, question: string, data: PastoralData, fetchImpl: typeof fetch): Promise<string> {
+export async function answerText(env: Env, caller: CallerRecord, question: string, data: PastoralData, fetchImpl: typeof fetch, deps: SmsDeps = {}): Promise<string> {
   const pinOk = caller.known && !caller.pinHash;
-  const system = `${agentSystemPrompt(caller, pinOk, "sms")}\n\nThis question came in by text message. For a study question, meeting prep, or anything long, call email_report and say the report is on its way. Answer in plain text, at most four short sentences. A PIN cannot be keyed by text.`;
+  const system = `${agentSystemPrompt(caller, pinOk, "sms")}\n\nThis question came in by text message. For a teaching, doctrine, sermon, or resources question, call search_teaching once with the question and then wait; the text reply and any source report are written for you. For meeting prep or a DRIVER plan, call email_report. Otherwise answer in plain text, at most four short sentences. Do not list sources, titles, or authors in a text. Mention an emailed report only if a tool has already confirmed it was sent. A PIN cannot be keyed by text.`;
   const messages: Array<{ role: "user" | "assistant"; content: unknown }> = [{ role: "user", content: question.slice(0, 1_500) }];
   for (let round = 0; round < 4; round += 1) {
     const result = await anthropic(env, { max_tokens: 800, system, tools: AGENT_TOOL_SCHEMAS, messages }, fetchImpl);
     const uses = (result.content ?? []).filter((part) => part.type === "tool_use");
     if (!uses.length || result.stop_reason !== "tool_use") return textOf(result.content) || "I could not find an answer to that.";
+    const teaching = teachingQuestionFromTools(uses, question);
+    if (teaching) {
+      const composed = await composeTeachingReply({
+        env,
+        caller,
+        question: teaching,
+        data,
+        fetchImpl,
+        complete: deps.complete,
+        mailer: deps.mailer,
+        to: reportRecipient(env, caller),
+      });
+      return composed.sms;
+    }
     messages.push({ role: "assistant", content: result.content });
     const results = [];
     for (const use of uses) {
@@ -467,6 +485,21 @@ export async function answerText(env: Env, caller: CallerRecord, question: strin
     messages.push({ role: "user", content: results });
   }
   return "I could not finish that one. Try asking a shorter question.";
+}
+
+function teachingQuestionFromTools(uses: Array<Record<string, unknown>>, fallback: string): string | null {
+  for (const use of uses) {
+    const name = String(use.name ?? "");
+    const input = (use.input as Record<string, unknown> | undefined) ?? {};
+    if (name === "search_teaching") {
+      return String(input.query ?? fallback).trim().slice(0, 500) || fallback;
+    }
+    if (name === "email_report") {
+      const request = parseReportRequest(input);
+      if (request && request.kind === "study") return request.topic || fallback;
+    }
+  }
+  return null;
 }
 
 /** Texts back when the campaign is approved, otherwise emails the caller, otherwise only stores. */
