@@ -39,6 +39,8 @@ export interface ReportDeps {
  */
 export function reportRecipient(env: Pick<Env, "TEST_EMAIL_TO">, caller: CallerRecord): string | null {
   if (!caller.known) return null;
+  // A demo guest gets reports only at the address they gave on this call or text.
+  if (caller.demo) return caller.email?.trim() || null;
   const realChurch = Boolean(caller.churchId && caller.churchId !== DEMO_CHURCH_ID);
   if (realChurch) return caller.email?.trim() ? caller.email.trim() : null;
   try {

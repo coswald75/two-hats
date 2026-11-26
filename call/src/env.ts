@@ -53,4 +53,19 @@ export interface Env {
   WEB_WORKER?: { fetch: (input: string, init?: RequestInit) => Promise<Response> };
   /** Origin of the web worker, used when the service binding is not present (tests). */
   WEB_WORKER_URL?: string;
+  /** "on": a number not on twohats.agent_callers gets the judge demo (Demo Community Church, all made up). */
+  DEMO_LINE?: string;
+  /** The made-up demo church. Default be49e573-958e-4d53-a096-f3759b4d611a. Never a real church. */
+  DEMO_LINE_CHURCH_ID?: string;
+  /** Daily demo caps. Defaults: 3 calls, 20 texts, 5 emails per number; 60 call minutes, 300 texts, 100 emails in all. */
+  DEMO_CALLS_PER_NUMBER?: string;
+  DEMO_TEXTS_PER_NUMBER?: string;
+  DEMO_EMAILS_PER_NUMBER?: string;
+  DEMO_CALL_MINUTES_PER_DAY?: string;
+  DEMO_TEXTS_PER_DAY?: string;
+  DEMO_EMAILS_PER_DAY?: string;
+  /** Turns on POST /demo-test, the demo line self-test. Leave unset in normal running. 32+ characters. */
+  DEMO_TEST_TOKEN?: string;
+  /** One Durable Object that counts demo usage. Bound in wrangler.jsonc. */
+  DEMO_GATE?: DurableObjectNamespace;
 }

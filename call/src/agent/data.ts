@@ -1,5 +1,6 @@
 import type { Env } from "../env.ts";
 import { DEMO_CHURCH_ID } from "../../../packages/shared/src/seed.ts";
+import { demoCaller, demoLineChurchId, demoLineReady, demoLookup, demoPrayerNeeds } from "./demo.ts";
 import { sampleCaller, sampleLookup, samplePrayer, sampleTeaching } from "./sample.ts";
 import { sourceAbsent, SupabasePastoralData } from "./supabase.ts";
 import type { CallerRecord, CallRecordInput, PastoralData, PersonBrief, PrayerNeed, TeachingHit, TeachingSearchOpts } from "./types.ts";
@@ -99,6 +100,56 @@ export class FallbackPastoralData implements PastoralData {
   }
 }
 
+/**
+ * The judge demo line. A number the live table does not know becomes a demo guest of the made-up
+ * demo church. People and prayer reads for that church come from the fixed sample in demo.ts and
+ * never touch the database. Every other church, and every known number, goes to the inner source
+ * unchanged. A lookup error is not treated as unknown: it still throws.
+ */
+export class DemoLinePastoralData implements PastoralData {
+  inner: PastoralData;
+  env: Env;
+  now: () => Date;
+  constructor(inner: PastoralData, env: Env, now: () => Date = () => new Date()) {
+    this.inner = inner;
+    this.env = env;
+    this.now = now;
+  }
+  private demoChurch(churchId: string | null): boolean {
+    return Boolean(churchId) && churchId === demoLineChurchId(this.env);
+  }
+  configured(): boolean {
+    return this.inner.configured();
+  }
+  async findCaller(phone: string): Promise<CallerRecord | null> {
+    const found = await this.inner.findCaller(phone);
+    if (found?.known) return found;
+    if (!phone.trim() || !demoLineReady(this.env)) return found;
+    return demoCaller(this.env, phone);
+  }
+  async hasPeople(churchId: string | null): Promise<boolean> {
+    return this.demoChurch(churchId) ? true : this.inner.hasPeople(churchId);
+  }
+  async lookupPerson(name: string, churchId: string | null): Promise<PersonBrief | null> {
+    return this.demoChurch(churchId) ? demoLookup(name, this.now()) : this.inner.lookupPerson(name, churchId);
+  }
+  async prayerNeeds(churchId: string | null): Promise<PrayerNeed[]> {
+    return this.demoChurch(churchId) ? demoPrayerNeeds() : this.inner.prayerNeeds(churchId);
+  }
+  searchTeaching(query: string, opts?: TeachingSearchOpts): Promise<TeachingHit[]> {
+    return this.inner.searchTeaching(query, opts);
+  }
+  recordCall(record: CallRecordInput): Promise<void> {
+    if (this.demoChurch(record.churchId)) return this.inner.recordCall({ ...record, summary: `Demo line. ${record.summary}` });
+    return this.inner.recordCall(record);
+  }
+}
+
+/** Wraps any source with the demo line when DEMO_LINE is on. Off, the source is returned as is. */
+export function withDemoLine(env: Env, data: PastoralData, now: () => Date = () => new Date()): PastoralData {
+  return demoLineReady(env) ? new DemoLinePastoralData(data, env, now) : data;
+}
+
 export function createPastoralData(env: Env, fetchImpl: typeof fetch = fetch, now: () => Date = () => new Date()): PastoralData {
-  return new FallbackPastoralData(new SupabasePastoralData(env, fetchImpl), new SamplePastoralData(now));
+  return withDemoLine(env, new FallbackPastoralData(new SupabasePastoralData(env, fetchImpl), new SamplePastoralData(now)), now);
 }

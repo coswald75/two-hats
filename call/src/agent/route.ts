@@ -5,6 +5,16 @@ import { escapeXml, say, twilioSignatureValid, twimlDocument, twimlResponse } fr
 import type { ChurchInfo } from "./church.ts";
 import { createPastoralData } from "./data.ts";
 import { logEvent } from "./log.ts";
+import {
+  DEMO_FULL,
+  DEMO_GREETING,
+  DEMO_HARD_LIMIT_SECONDS,
+  DEMO_MESSAGE_PROMPT,
+  DEMO_MESSAGE_THANKS,
+  DEMO_NUMBER_FULL,
+  DEMO_RECORD_MAX_SECONDS,
+} from "./demo.ts";
+import { demoAdmit } from "./demo-gate.ts";
 import type { CallerRecord, PastoralData } from "./types.ts";
 import {
   MESSAGE_HANDOFF,
@@ -72,16 +82,62 @@ export interface GreetingDeps {
   waitUntil?: (promise: Promise<unknown>) => void;
 }
 
+export interface Greeting {
+  text: string;
+  demo: boolean;
+  /** A demo call over its daily cap: say the text and hang up. */
+  refused: boolean;
+}
+
 /** Caller by number, then that church's announcement. Any failure or slow read falls back to a plain welcome. */
-export async function buildGreeting(env: Env, from: string, deps: GreetingDeps = {}): Promise<string> {
+export async function greetingFor(env: Env, from: string, deps: GreetingDeps = {}, callSid?: string): Promise<Greeting> {
   const data = deps.data ?? createPastoralData(env);
   const budget = deps.budgetMs ?? GREETING_BUDGET_MS;
   const caller: CallerRecord | null = from ? await withBudget(data.findCaller(from), null, budget, "caller") : null;
   const allowed = onTheLine(caller, "calls");
+  if (allowed?.demo) {
+    const admitted = await demoAdmit(env, "call", from, callSid);
+    logEvent("agent_greeting", { known: false, demo: true, ok: admitted.ok });
+    if (!admitted.ok) return { text: admitted.reason === "number" ? DEMO_NUMBER_FULL : DEMO_FULL, demo: true, refused: true };
+    return { text: DEMO_GREETING, demo: true, refused: false };
+  }
   const known = Boolean(allowed?.known);
   const firstName = known && allowed?.firstName && allowed.firstName !== "pastor" ? allowed.firstName : null;
   logEvent("agent_greeting", { known });
-  return greetingCopy(firstName, known, allowed?.line);
+  return { text: greetingCopy(firstName, known, allowed?.line), demo: false, refused: false };
+}
+
+export async function buildGreeting(env: Env, from: string, deps: GreetingDeps = {}): Promise<string> {
+  return (await greetingFor(env, from, deps)).text;
+}
+
+/** Twilio hangs up a demo call at this many seconds, even if the polite wrap-up never ran. */
+export async function setDemoTimeLimit(env: Pick<Env, "TWILIO_ACCOUNT_SID" | "TWILIO_AUTH_TOKEN">, callSid: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const account = env.TWILIO_ACCOUNT_SID?.trim() ?? "";
+  const token = env.TWILIO_AUTH_TOKEN ?? "";
+  if (!/^AC[A-Za-z0-9]{32}$/.test(account) || !token || !CALL_SID.test(callSid)) return;
+  try {
+    const response = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${account}/Calls/${callSid}.json`, {
+      method: "POST",
+      headers: { authorization: `Basic ${btoa(`${account}:${token}`)}`, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ TimeLimit: String(DEMO_HARD_LIMIT_SECONDS) }).toString(),
+      signal: AbortSignal.timeout(8_000),
+    });
+    logEvent("demo_time_limit", { demo: true, ok: response.ok, status: response.status });
+  } catch {
+    logEvent("demo_time_limit_failed");
+  }
+}
+
+async function isDemoFrom(env: Env, form: URLSearchParams, deps: GreetingDeps): Promise<boolean> {
+  const from = (form.get("From") ?? "").trim();
+  if (!from) return false;
+  try {
+    const data = deps.data ?? createPastoralData(env);
+    return Boolean(onTheLine(await data.findCaller(from), "calls")?.demo);
+  } catch {
+    return false;
+  }
 }
 
 const WELCOME = "I'm here. What's your question?";
@@ -236,10 +292,10 @@ export function transcribeCallback(requestUrl: string): string {
 }
 
 /** After the relay hands off, or after press 2 on the gather menu, record up to ten minutes. */
-export function recordMessageTwiml(requestUrl: string): string {
+export function recordMessageTwiml(requestUrl: string, demo = false): string {
   return twimlDocument(
-    say(MESSAGE_PROMPT) +
-      `<Record maxLength="${RECORD_MAX_SECONDS}" finishOnKey="#" playBeep="true" ` +
+    say(demo ? DEMO_MESSAGE_PROMPT : MESSAGE_PROMPT) +
+      `<Record maxLength="${demo ? DEMO_RECORD_MAX_SECONDS : RECORD_MAX_SECONDS}" finishOnKey="#" playBeep="true" ` +
       `action="${escapeXml(recordAction(requestUrl))}" method="POST" ` +
       `recordingStatusCallback="${escapeXml(recordingCallback(requestUrl))}" recordingStatusCallbackMethod="POST" ` +
       `recordingStatusCallbackEvent="completed" transcribe="true" ` +
@@ -247,8 +303,12 @@ export function recordMessageTwiml(requestUrl: string): string {
   );
 }
 
-export function recordedThanksTwiml(): string {
-  return twimlDocument(say(MESSAGE_THANKS) + "<Hangup/>");
+export function recordedThanksTwiml(demo = false): string {
+  return twimlDocument(say(demo ? DEMO_MESSAGE_THANKS : MESSAGE_THANKS) + "<Hangup/>");
+}
+
+export function demoRefusedTwiml(text: string): string {
+  return twimlDocument(say(text) + "<Hangup/>");
 }
 
 export function messageUnknownTwiml(): string {
@@ -281,7 +341,7 @@ export async function handleAgent(request: Request, env: Env, deps: GreetingDeps
     }
     if (handoff.includes('"message"')) {
       logEvent("agent_message", { via: "relay" });
-      return twimlResponse(recordMessageTwiml(request.url));
+      return twimlResponse(recordMessageTwiml(request.url, await isDemoFrom(env, form, deps)));
     }
     return twimlResponse(twimlDocument("<Hangup/>"));
   }
@@ -289,7 +349,7 @@ export async function handleAgent(request: Request, env: Env, deps: GreetingDeps
     // The caller pressed pound. Thank him and hang up. The recording callback also saves the message.
     queueRecording(env, form, deps);
     logEvent("agent_message_recorded");
-    return twimlResponse(recordedThanksTwiml());
+    return twimlResponse(recordedThanksTwiml(await isDemoFrom(env, form, deps)));
   }
   if (step === "recording") {
     // Hangup or a finished recording. Always 200, work continues in the background.
@@ -304,8 +364,18 @@ export async function handleAgent(request: Request, env: Env, deps: GreetingDeps
   if (step !== "menu") {
     const relay = relayGreeting(env);
     logEvent("agent_menu", { mode: relay ? "relay" : "gather", tts: voice.provider.toLowerCase() });
-    const greeting = await buildGreeting(env, (form.get("From") ?? "").trim(), deps);
+    const opening = await greetingFor(env, (form.get("From") ?? "").trim(), deps, callSid);
+    if (opening.refused) return twimlResponse(demoRefusedTwiml(opening.text));
+    if (opening.demo) {
+      const limit = setDemoTimeLimit(env, callSid, deps.fetch);
+      if (deps.waitUntil) deps.waitUntil(limit);
+    }
+    const greeting = opening.text;
     return twimlResponse(relay ? relayMenuTwiml(request.url, callSid, greeting, voice) : menuTwiml(request.url, callSid, greeting, voice));
+  }
+  if (digits === "1" && (await isDemoFrom(env, form, deps))) {
+    // The gather menu's report path is the old fixed-inbox DRIVER call. A demo guest asks on the live line instead.
+    return twimlResponse(liveTwiml(request.url, callSid, "I pressed 1. I'd like a report emailed to me.", voice));
   }
   if (digits === "1") {
     logEvent("agent_report");
@@ -319,8 +389,8 @@ export async function handleAgent(request: Request, env: Env, deps: GreetingDeps
       logEvent("agent_message", { known: false });
       return twimlResponse(messageUnknownTwiml());
     }
-    logEvent("agent_message", { known: true });
-    return twimlResponse(recordMessageTwiml(request.url));
+    logEvent("agent_message", { known: true, demo: Boolean(caller.demo) });
+    return twimlResponse(recordMessageTwiml(request.url, Boolean(caller.demo)));
   }
   logEvent("agent_connect", { opening: speech.length > 0 });
   return twimlResponse(liveTwiml(request.url, callSid, speech, voice));

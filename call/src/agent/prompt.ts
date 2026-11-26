@@ -1,4 +1,5 @@
 import { spokenFacts, type CallFacts } from "./church.ts";
+import { demoTextPrompt, demoVoicePrompt } from "./demo.ts";
 import { NO_PRAYER_RULE } from "./speak.ts";
 import type { CallerRecord } from "./types.ts";
 
@@ -7,6 +8,7 @@ import type { CallerRecord } from "./types.ts";
  * knows which words to leave out. Nothing here is read aloud as a greeting.
  */
 export function agentSystemPrompt(caller: CallerRecord, pinOk: boolean, channel: "voice" | "sms" = "voice", facts?: CallFacts | null): string {
+  if (caller.demo) return channel === "voice" ? demoVoicePrompt(caller, facts) : demoTextPrompt(caller);
   if (channel === "voice") return voicePrompt(caller, pinOk, facts);
   const who = caller.known
     ? `You are speaking with ${caller.firstName}. Church on file: ${caller.churchName}.`

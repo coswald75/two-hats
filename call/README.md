@@ -160,6 +160,25 @@ Twilio signs `POST /agent` and the gather callback `POST /agent?step=menu`. It a
 
 To roll back, set "A call comes in" back to `https://<that-host>/voice` and save. `/voice` itself does not need a code change.
 
+## Judge demo line
+
+With `DEMO_LINE` set to `"on"` (wrangler.jsonc), any number that is not on `twohats.agent_callers`
+gets the demo: Demo Community Church, a made-up church. Team callers are unchanged.
+
+- Calendar, Sunday info, directory, prayer list, team and exam questions are static, made-up data in
+  `src/agent/demo.ts`. A demo caller never reads Providence people, notes, inbox or prayer data.
+- Theology answers use the same public teaching search as everyone else.
+- Press 1 or "email me a report": the bot asks for an email (or takes one from a text) and sends it
+  through AgentMail with a "[Two Hats demo]" subject.
+- Press 2: the message is filed to the demo church's Lead tab under "Demo line caller".
+- Caps (DemoGate Durable Object, one per Chicago day): 5 minute calls with a spoken wrap-up and a
+  Twilio TimeLimit backstop, 3 calls / 20 texts / 5 emails per number, 60 call minutes / 300 texts /
+  100 emails in all. Override with the `DEMO_*` vars in `env.ts`. Usage is logged as `demo_usage`.
+- Turn it off: set `DEMO_LINE` to `"off"` and deploy. Unknown numbers go back to the public ProvBot answers.
+- Self-test: `POST /demo-test` with `Authorization: Bearer $DEMO_TEST_TOKEN` (ops: numbers, call,
+  call_result, sms, inbox, sms_dry, route_check, stats). It is off unless that secret is set; delete
+  the secret after testing.
+
 ## Tests
 
 ```sh

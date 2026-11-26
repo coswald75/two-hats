@@ -1,6 +1,10 @@
 import type { CallerLine } from "../../../packages/shared/src/bot-settings.ts";
 export interface CallerRecord {
   known: boolean;
+  /** The judge demo line: Demo Community Church, all made up. Never set for a real church's man. */
+  demo?: boolean;
+  /** The demo caller's own number, kept only to count daily demo caps. */
+  phone?: string | null;
   personId: string | null;
   churchId: string | null;
   churchName: string;

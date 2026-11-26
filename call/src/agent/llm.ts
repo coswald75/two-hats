@@ -4,7 +4,7 @@
 import { chooseProvider, DEFAULT_ANTHROPIC_MODEL, DEFAULT_FAST_MODEL, DEFAULT_OPENAI_MODEL, type LlmProvider } from "../driver.ts";
 import type { Env } from "../env.ts";
 import { logEvent } from "./log.ts";
-import { VOICE_TOOL_SCHEMAS } from "./tools.ts";
+import { VOICE_TOOL_SCHEMAS, type ToolSchema } from "./tools.ts";
 import type { ChatMessage, ToolCall } from "./types.ts";
 
 const ANTHROPIC_VERSION = "2026-10-21";
@@ -20,6 +20,8 @@ export interface StreamHooks {
   signal?: AbortSignal;
   /** Fast path uses Haiku, with a one-second fallback to Sonnet if the first token is late. */
   speed?: "fast" | "default";
+  /** The tool list for this call. Default VOICE_TOOL_SCHEMAS; the demo line passes its own. */
+  tools?: ToolSchema[];
 }
 
 export const FAST_MODEL_DEADLINE_MS = 1_000;
@@ -30,9 +32,9 @@ export function agentModel(env: Pick<Env, "AGENT_MODEL" | "AGENT_FAST_MODEL" | "
   return env.AGENT_MODEL?.trim() || DEFAULT_ANTHROPIC_MODEL;
 }
 
-export function agentAnthropicRequest(apiKey: string, model: string, system: string, messages: ChatMessage[]): { url: string; init: RequestInit } {
-  const tools = VOICE_TOOL_SCHEMAS.map((tool, index) =>
-    index === VOICE_TOOL_SCHEMAS.length - 1 ? { ...tool, cache_control: { type: "ephemeral" } } : tool,
+export function agentAnthropicRequest(apiKey: string, model: string, system: string, messages: ChatMessage[], schemas: ToolSchema[] = VOICE_TOOL_SCHEMAS): { url: string; init: RequestInit } {
+  const tools = schemas.map((tool, index) =>
+    index === schemas.length - 1 ? { ...tool, cache_control: { type: "ephemeral" } } : tool,
   );
   return {
     url: "https://api.anthropic.com/v1/messages",
@@ -79,7 +81,7 @@ function openAiMessages(messages: ChatMessage[]): unknown[] {
   return out;
 }
 
-export function agentOpenaiRequest(apiKey: string, model: string, system: string, messages: ChatMessage[]): { url: string; init: RequestInit } {
+export function agentOpenaiRequest(apiKey: string, model: string, system: string, messages: ChatMessage[], schemas: ToolSchema[] = VOICE_TOOL_SCHEMAS): { url: string; init: RequestInit } {
   return {
     url: "https://api.openai.com/v1/chat/completions",
     init: {
@@ -91,7 +93,7 @@ export function agentOpenaiRequest(apiKey: string, model: string, system: string
         store: false,
         stream: true,
         messages: [{ role: "system", content: system }, ...openAiMessages(messages)],
-        tools: VOICE_TOOL_SCHEMAS.map((tool) => ({
+        tools: schemas.map((tool) => ({
           type: "function",
           function: { name: tool.name, description: tool.description, parameters: tool.input_schema },
         })),
@@ -219,7 +221,7 @@ async function streamOnce(
   const provider = chooseProvider(env);
   const apiKey = (provider === "anthropic" ? env.ANTHROPIC_API_KEY : env.OPENAI_API_KEY)?.trim() ?? "";
   if (!apiKey) throw new Error(provider === "openai" ? "openai_key_missing" : "anthropic_key_missing");
-  const request = provider === "anthropic" ? agentAnthropicRequest(apiKey, model, system, messages) : agentOpenaiRequest(apiKey, model, system, messages);
+  const request = provider === "anthropic" ? agentAnthropicRequest(apiKey, model, system, messages, hooks.tools) : agentOpenaiRequest(apiKey, model, system, messages, hooks.tools);
   const started = Date.now();
   let marked = false;
   const local = new AbortController();
