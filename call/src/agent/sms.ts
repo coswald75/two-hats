@@ -7,7 +7,7 @@
 // undelivered, the same reply is emailed so the caller is not left without an answer.
 import type { Env } from "../env.ts";
 import { createCallerMailer, createDemoMailer, DemoMailer, sanitizePlan, type Mailer } from "../mail.ts";
-import { DEMO_EMAIL_LABEL, DEMO_TEXT_FULL, DEMO_TEXT_INTRO, DEMO_TEXT_NUMBER_FULL, emailIn } from "./demo.ts";
+import { DEMO_EMAIL_LABEL, DEMO_TEXT_FULL, DEMO_TEXT_INTRO, DEMO_TEXT_NUMBER_FULL, emailIn, withoutEmail } from "./demo.ts";
 import { demoAdmit } from "./demo-gate.ts";
 import { recordCallerUsage } from "./usage.ts";
 import type { DriverPrompt } from "../driver.ts";
@@ -248,7 +248,7 @@ export async function processDemoSms(message: InboundSms, env: Env, caller: Call
       mailer = undefined;
     }
   }
-  const question = (email ? message.body.replace(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ") : message.body).replace(/\s+/g, " ").trim();
+  const question = email ? withoutEmail(message.body, email) : message.body.replace(/\s+/g, " ").trim();
   let answer: string;
   try {
     if (message.media.length) {

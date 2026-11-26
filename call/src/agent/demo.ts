@@ -82,6 +82,12 @@ export function emailIn(text: string): string | null {
   return EMAIL.test(value) ? value : null;
 }
 
+/** The text with the email taken out, so the model does not read "send it to" as a cut-off message. */
+export function withoutEmail(text: string, email: string): string {
+  const escaped = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(new RegExp(`(?:\\s+(?:at|to|is|:))?\\s*${escaped}`, "i"), " (to the email in this text)").replace(/\s+/g, " ").trim();
+}
+
 export function validEmail(value: unknown): string | null {
   const text = String(value ?? "").trim().toLowerCase().replace(/\s+/g, "");
   if (!text || text.length > 120) return null;
