@@ -265,7 +265,13 @@ describe("short live line, emailed reports", async () => {
       caller,
       pinOk: true,
       data,
-      complete: async (prompt) => { assert.match(prompt.user, /On Forgiveness/); return "Forgiveness\n\nVerses\nMatthew 18:21-22"; },
+      complete: async (prompt) => {
+        assert.match(prompt.user, /On Forgiveness/);
+        return JSON.stringify({
+          sms: "God forgives us in Christ, and we forgive because we have been forgiven.",
+          sources: [{ title: "On Forgiveness", author: "A Preacher", paragraph: "This sermon says we forgive as we were forgiven, which is the heart of the question." }],
+        });
+      },
       callerMailer: { send: async (message) => { sent.push(message); return { id: "1" }; } },
       defer: (work) => deferred.push(work),
     });
@@ -274,7 +280,10 @@ describe("short live line, emailed reports", async () => {
     await Promise.all(deferred);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].to, "pastor@example.org");
-    assert.match(sent[0].subject, /Two Hats report: forgiveness/);
+    assert.match(sent[0].subject, /Two Hats: sources on forgiveness/);
+    assert.match(sent[0].text, /1\. On Forgiveness/);
+    assert.match(sent[0].text, /A Preacher/);
+    assert.match(sent[0].text, /forgive as we were forgiven/);
     assert.doesNotMatch(sent[0].text, /\u2014|Sovereign Grace/);
   });
 

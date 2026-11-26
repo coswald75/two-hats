@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { describe, test } from "node:test";
 import { formatOutboundSms, handleSms, parseReading, smsRepliesEnabled, welcomeTexts, withCampaignPrefix, WELCOME_TEXT_2, WELCOME_TEXT_3 } from "../call/src/agent/sms.ts";
+import { EMAIL_NOTE, formatSourceReport, parseTeachingModel } from "../call/src/agent/source-report.ts";
 
 const TOKEN = "test-auth-token";
 const URL_SMS = "https://call.example/sms";
@@ -37,7 +38,7 @@ const mms = (from, extra = {}) => ({
   ...extra,
 });
 
-function harness({ reading, instruction, pending = [], welcomeSent = null, photos, smsStatus = "delivered" } = {}) {
+function harness({ reading, instruction, pending = [], welcomeSent = null, photos, smsStatus = "delivered", toolUse = null, complete, data } = {}) {
   const calls = [];
   const mail = [];
   const fetchImpl = async (input, init = {}) => {
@@ -61,6 +62,12 @@ function harness({ reading, instruction, pending = [], welcomeSent = null, photo
     if (url.includes("/rest/v1/inbox_items?") && url.includes("status=eq.awaiting_instruction")) return Response.json(pending);
     if (url.startsWith("https://api.anthropic.com/")) {
       const body = JSON.parse(init.body);
+      if (toolUse && !body.system?.includes("choose one action")) {
+        return Response.json({
+          content: [{ type: "tool_use", id: "tu1", name: toolUse.name, input: toolUse.input }],
+          stop_reason: "tool_use",
+        });
+      }
       const text = body.system?.includes("choose one action") ? instruction : reading;
       return Response.json({ content: [{ type: "text", text }], stop_reason: "end_turn" });
     }
@@ -71,7 +78,7 @@ function harness({ reading, instruction, pending = [], welcomeSent = null, photo
     return Response.json([]);
   };
   const mailer = { async send(message) { mail.push(message); return { id: "m1" }; } };
-  return { calls, mail, fetchImpl, mailer };
+  return { calls, mail, fetchImpl, mailer, complete, data };
 }
 
 const env = (extra = {}) => ({
@@ -86,7 +93,7 @@ const env = (extra = {}) => ({
 
 async function run(request, h, extraEnv) {
   let work;
-  const response = await handleSms(request, env(extraEnv), { waitUntil() {} }, { fetchImpl: h.fetchImpl, mailer: h.mailer, onBackground: (p) => (work = p), sleep: async () => {} });
+  const response = await handleSms(request, env(extraEnv), { waitUntil() {} }, { fetchImpl: h.fetchImpl, mailer: h.mailer, onBackground: (p) => (work = p), sleep: async () => {}, complete: h.complete, data: h.data });
   if (work) await work;
   return response;
 }
@@ -268,5 +275,117 @@ describe("sms webhook", () => {
     assert.equal(h.mail[0].subject, "Two Hats: your text reply");
     assert.match(h.mail[0].text, /Two Hats: Sunday worship is at 10 AM/);
     assert.match(h.mail[0].text, /didn't go through/);
+  });
+
+  test("parseTeachingModel keeps a ranked source list and turns slugs into titles", () => {
+    const parsed = parseTeachingModel('```json\n{"sms":"God loves us in Christ.","sources":[{"title":"the-offer","author":"Chris Oswald","paragraph":"God\'s love has more than one degree."},{"title":"","paragraph":""}]}\n```');
+    assert.equal(parsed.sms, "God loves us in Christ.");
+    assert.equal(parsed.sources.length, 1);
+    assert.equal(parsed.sources[0].title, "The Offer");
+    const report = formatSourceReport("God's love", parsed.sources);
+    assert.match(report, /Sources on God's love/);
+    assert.match(report, /1\. The Offer/);
+    assert.match(report, /Chris Oswald/);
+    assert.doesNotMatch(report, /\u2014|Sovereign Grace/);
+  });
+
+  test("a resources text gets a synthesized reply with no citations, and a ranked source email", async () => {
+    const caller = {
+      known: true,
+      personId: PERSON,
+      churchId: CHURCH,
+      churchName: "Test Church",
+      name: "Test Pastor",
+      firstName: "Test",
+      email: "pastor@example.com",
+      pinHash: null,
+      upcoming: null,
+      smsWelcomeSentAt: "2026-11-24T12:00:00.000Z",
+    };
+    const hits = [
+      { kind: "book", title: "Desiring God - Lesson 1", author: "John Piper", date: null, excerpt: "Piper asks how God's pursuit of his own glory is loving." },
+      { kind: "sermon", title: "the-offer", author: "Chris Oswald", date: null, excerpt: "God has more than one degree of love." },
+      { kind: "book", title: "The Relationship of Marriage", author: "Charles Haddon Spurgeon", date: null, excerpt: "Spurgeon preaches on Peter and our love for God in the marriage of Christ and the church." },
+      { kind: "book", title: "1 John 4", author: "Matthew Henry", date: null, excerpt: "God is love, and he first loved us in the sending of his Son." },
+    ];
+    const h = harness({
+      welcomeSent: "2026-11-24T12:00:00.000Z",
+      toolUse: { name: "search_teaching", input: { query: "resources on God's love" } },
+      data: {
+        findCaller: async () => caller,
+        searchTeaching: async (query, opts) => {
+          assert.match(query, /God's love/);
+          assert.equal(opts.limit, 20);
+          return hits;
+        },
+      },
+      complete: async (prompt) => {
+        assert.match(prompt.user, /The Relationship of Marriage/);
+        assert.match(prompt.user, /the-offer|The Offer/);
+        return JSON.stringify({
+          sms: "God's love is not a thin feeling. He sets his love on sinners in Christ and keeps it there.",
+          sources: [
+            { title: "The Offer", author: "Chris Oswald", paragraph: "This sermon shows that God's love has more than one degree, so a pastor can help people see its different facets." },
+            { title: "Desiring God, Lesson 1", author: "John Piper", paragraph: "Piper takes up how God's pursuit of his own glory is loving, which belongs at the center of a study on God's love." },
+            { title: "1 John 4", author: "Matthew Henry", paragraph: "Henry opens the claim that God is love and that he first loved us in the sending of his Son." },
+          ],
+        });
+      },
+    });
+    await run(
+      smsRequest({ MessageSid: "SM0123456789abcdef0123456789abcdef", From: KNOWN, To: LINE, Body: "Can you show me some resources on gods love", NumMedia: "0" }),
+      h,
+      { SMS_REPLIES_ENABLED: "true", TWILIO_MESSAGING_SERVICE_SID: "MG123", TEST_EMAIL_TO: "plans@example.com" },
+    );
+    const sent = h.calls.filter((c) => c.url.includes("/Messages.json") && c.method === "POST");
+    assert.equal(sent.length, 1);
+    const body = new URLSearchParams(sent[0].body).get("Body");
+    assert.equal(new URLSearchParams(sent[0].body).get("MessagingServiceSid"), "MG123");
+    assert.match(body, /^Two Hats: God's love is not a thin feeling/);
+    assert.match(body, new RegExp(EMAIL_NOTE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.doesNotMatch(body, /Piper|Oswald|Henry|Spurgeon|The Offer|Desiring God|Relationship of Marriage|the-offer/);
+    assert.doesNotMatch(body, /\u2014|Sovereign Grace/);
+    assert.equal(h.mail.length, 1);
+    assert.equal(h.mail[0].to, "pastor@example.com");
+    assert.match(h.mail[0].subject, /Two Hats: sources on God's love/);
+    assert.match(h.mail[0].text, /1\. The Offer/);
+    assert.match(h.mail[0].text, /2\. Desiring God, Lesson 1/);
+    assert.match(h.mail[0].text, /3\. 1 John 4/);
+    assert.doesNotMatch(h.mail[0].text, /Relationship of Marriage/);
+    assert.doesNotMatch(h.mail[0].text, /the-offer/);
+    assert.doesNotMatch(h.mail[0].text, /\u2014|Sovereign Grace/);
+  });
+
+  test("a teaching text with no address on file still answers, and does not mention an email", async () => {
+    const caller = {
+      known: true,
+      personId: PERSON,
+      churchId: CHURCH,
+      churchName: "Test Church",
+      name: "Test Pastor",
+      firstName: "Test",
+      email: null,
+      pinHash: null,
+      upcoming: null,
+      smsWelcomeSentAt: "2026-11-24T12:00:00.000Z",
+    };
+    const h = harness({
+      welcomeSent: "2026-11-24T12:00:00.000Z",
+      toolUse: { name: "search_teaching", input: { query: "justification" } },
+      data: {
+        findCaller: async () => caller,
+        searchTeaching: async () => [{ kind: "sermon", title: "Justified", author: "Chris Oswald", date: null, excerpt: "Justified by faith." }],
+      },
+      complete: async () => JSON.stringify({ sms: "We are justified by faith in Christ, not by our own works.", sources: [{ title: "Justified", author: "Chris Oswald", paragraph: "The sermon teaches justification by faith." }] }),
+    });
+    await run(
+      smsRequest({ MessageSid: "SM0123456789abcdef0123456789abcdef", From: KNOWN, To: LINE, Body: "What is justification?", NumMedia: "0" }),
+      h,
+      { SMS_REPLIES_ENABLED: "true" },
+    );
+    const body = new URLSearchParams(h.calls.find((c) => c.url.includes("/Messages.json") && c.method === "POST").body).get("Body");
+    assert.match(body, /^Two Hats: We are justified by faith in Christ/);
+    assert.doesNotMatch(body, /source report|email/);
+    assert.equal(h.mail.length, 0);
   });
 });

@@ -11,7 +11,7 @@ import { handleAgent, handleRelay, MENU_COPY, relaySignatureOk } from "../call/s
 import { classifyMessage, safeRecordingUrl } from "../call/src/agent/message.ts";
 import { sampleLookup, samplePrayer } from "../call/src/agent/sample.ts";
 import { spokenText, TokenBuffer } from "../call/src/agent/speak.ts";
-import { bookSearchRequest, cachedEmbedding, cacheKeyForQuery, clearEmbeddingCache, DataError, isAllowedTeachingRpc, isPublicTeachingPreacher, librarySemanticRequest, libraryTextRequest, matchSermonUnitsRequest, parseLibraryRows, parseMatchSermonRows, rememberEmbedding, sermonSearchRequest, SupabasePastoralData, trimHits, voyageRequest } from "../call/src/agent/supabase.ts";
+import { bookSearchRequest, cachedEmbedding, cacheKeyForQuery, clearEmbeddingCache, DataError, isAllowedTeachingRpc, isPublicTeachingPreacher, librarySemanticRequest, libraryTextRequest, matchSermonUnitsRequest, parseLibraryRows, parseMatchSermonRows, rememberEmbedding, sermonSearchRequest, SupabasePastoralData, readableTeachingTitle, trimHits, voyageRequest } from "../call/src/agent/supabase.ts";
 import { runTool } from "../call/src/agent/tools.ts";
 import { unknownCaller } from "../call/src/agent/types.ts";
 import worker from "../call/src/index.ts";
@@ -542,6 +542,11 @@ describe("teaching requests", () => {
     const out = trimHits(hits);
     assert.equal(out.length, 3);
     assert.ok(out.every((hit) => hit.excerpt.length <= 160));
+    assert.equal(readableTeachingTitle("the-offer"), "The Offer");
+    assert.equal(readableTeachingTitle("When Depravity Meets Divinity"), "When Depravity Meets Divinity");
+    const wider = trimHits(hits, 20, 500);
+    assert.equal(wider.length, 4);
+    assert.ok(wider.every((hit) => hit.excerpt.length <= 500));
     rememberEmbedding("Total Depravity", [1, 2, 3]);
     assert.deepEqual(cachedEmbedding("total   depravity"), [1, 2, 3]);
     assert.equal(cacheKeyForQuery("  Total   Depravity "), "total depravity");
@@ -586,6 +591,9 @@ describe("teaching requests", () => {
     assert.ok(!urls.some((u) => u.includes("/rest/v1/units?") || u.includes("/rest/v1/sermons?") || u.includes("/rpc/bot_search_sermons")));
     const library = libraryTextRequest({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, "total depravity");
     assert.match(library.url, /\/rpc\/search_library_text$/);
+    assert.equal(JSON.parse(library.init.body).p_limit, 3);
+    assert.equal(JSON.parse(libraryTextRequest({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, "total depravity", 8).init.body).p_limit, 8);
+    assert.equal(JSON.parse(matchSermonUnitsRequest({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, [1, 2], 8).init.body).match_count, 8);
     const semantic = librarySemanticRequest({ SUPABASE_URL: "https://db.example", SUPABASE_AGENT_KEY: "k" }, "election");
     assert.match(semantic.url, /\/rpc\/semantic_search$/);
     assert.equal(JSON.parse(semantic.init.body).p_source, "library");

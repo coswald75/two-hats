@@ -2,7 +2,7 @@ import type { Env } from "../env.ts";
 import { DEMO_CHURCH_ID } from "../../../packages/shared/src/seed.ts";
 import { sampleCaller, sampleLookup, samplePrayer, sampleTeaching } from "./sample.ts";
 import { sourceAbsent, SupabasePastoralData } from "./supabase.ts";
-import type { CallerRecord, CallRecordInput, PastoralData, PersonBrief, PrayerNeed, TeachingHit } from "./types.ts";
+import type { CallerRecord, CallRecordInput, PastoralData, PersonBrief, PrayerNeed, TeachingHit, TeachingSearchOpts } from "./types.ts";
 
 /** Sample people may only be spoken to the sample church (or when no church is known, as in tests). Never to a real church. */
 export function sampleAllowed(churchId: string | null): boolean {
@@ -29,7 +29,7 @@ export class SamplePastoralData implements PastoralData {
   prayerNeeds(churchId: string | null): Promise<PrayerNeed[]> {
     return Promise.resolve(sampleAllowed(churchId) ? samplePrayer(this.now()) : []);
   }
-  searchTeaching(): Promise<TeachingHit[]> {
+  searchTeaching(_query?: string, _opts?: TeachingSearchOpts): Promise<TeachingHit[]> {
     return Promise.resolve(sampleTeaching());
   }
   recordCall(): Promise<void> {
@@ -67,10 +67,10 @@ export class FallbackPastoralData implements PastoralData {
   async prayerNeeds(churchId: string | null): Promise<PrayerNeed[]> {
     return this.orSample(churchId, () => this.live.prayerNeeds(churchId), () => this.sample.prayerNeeds(churchId), []);
   }
-  async searchTeaching(query: string): Promise<TeachingHit[]> {
-    if (!this.live.configured()) return this.sample.searchTeaching(query);
+  async searchTeaching(query: string, opts?: TeachingSearchOpts): Promise<TeachingHit[]> {
+    if (!this.live.configured()) return this.sample.searchTeaching(query, opts);
     try {
-      return await this.live.searchTeaching(query);
+      return await this.live.searchTeaching(query, opts);
     } catch (error) {
       if (sourceAbsent(error)) return this.sample.searchTeaching(query);
       throw error;
