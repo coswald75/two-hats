@@ -308,22 +308,15 @@ function WebBot({ go, hideInternals }: { go: (path: string) => void; hideInterna
   return (
     <>
       <Head eyebrow="Church website chat" title="Web Bot" intro={WEB_SUMMARY} go={go} />
-      {hideInternals ? (
-        <div class="bot-soon-banner" role="note">
-          <p class="bot-soon-kicker">Sample plan</p>
-          <p>
-            This page is where a pastor decides what the church's website chat may read, and who may see each answer. For the made-up church it's a sample, not a live switch.
-          </p>
-        </div>
-      ) : (
-        <div class="bot-soon-banner" role="note">
-          <p class="bot-soon-kicker">Not enforced yet</p>
-          <p>
-            These boxes are a plan, not a switch. Choices are saved for your church but don't change the live website chat. Making them enforce access needs a chat update, and that waits on your OK.
-            {flash && <span class="bot-saved" role="status"> Saved.</span>}
-          </p>
-        </div>
-      )}
+      <div class="bot-soon-banner" role="note">
+        <p class="bot-soon-kicker">{hideInternals ? "Sample plan" : "Not enforced yet"}</p>
+        <p>
+          {hideInternals
+            ? "This page is where a pastor decides what the church's website chat may read, and who may see each answer. For the made-up church it's a sample, not a live switch."
+            : "These boxes are a plan, not a switch. Choices are saved for your church but don't change the live website chat. Making them enforce access needs a chat update, and that waits on your OK."}
+          {flash && <span class="bot-saved" role="status"> Saved.</span>}
+        </p>
+      </div>
       {error && <p class="error" role="alert">{error}</p>}
       {hideInternals ? <DemoPermissions /> : <section class="bot-section" aria-labelledby="web-perms">
         <h2 id="web-perms">Permissions</h2>
