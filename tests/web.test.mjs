@@ -2326,6 +2326,38 @@ describe("with Supabase secrets", () => {
       }
     });
 
+    test("open demo: the drive shows how far in you are, and the demo never posts a listen (Nov 27 QA)", async () => {
+      const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+        const page = await ctx.newPage();
+        // Four seconds of silence stands in for every clip.
+        const rate = 8000, samples = rate * 4;
+        const wav = Buffer.alloc(44 + samples);
+        wav.write("RIFF", 0); wav.writeUInt32LE(36 + samples, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16);
+        wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate, 28);
+        wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write("data", 36); wav.writeUInt32LE(samples, 40); wav.fill(128, 44);
+        await page.route("**/api/team/audio/**", (route) => route.fulfill({ status: 200, contentType: "audio/wav", body: wav }));
+        const posts = [];
+        page.on("request", (r) => r.method() === "POST" && posts.push(new URL(r.url()).pathname));
+        await page.goto("/demo");
+        await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+        await page.goto("/demo/whammond");
+        const play = page.getByRole("button", { name: /^Play .*'s drive$/ });
+        await play.click();
+        const bar = page.getByRole("progressbar", { name: /'s drive: listened$/ });
+        await bar.waitFor();
+        await page.locator(".hb-drive-time").waitFor();
+        await page.waitForFunction(() => Number(document.querySelector(".hb-drive-playbar")?.getAttribute("aria-valuenow")) >= 1, null, { timeout: 10000 });
+        assert.match(await page.locator(".hb-drive-time").innerText(), /0:0\d/);
+        await page.getByRole("button", { name: /^Pause .*'s drive$/ }).click();
+        assert.equal(posts.filter((p) => p === "/api/team/played").length, 0, "the open demo doesn't ask to record a listen");
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("demo men use the demo password only, and see only their own page", async () => {
       assert.equal((await client(base).post("/api/team/sign-in", { email: WALT_EMAIL, password: TEAM_PASSWORD })).status, 401);
       assert.equal((await client(base).post("/api/team/sign-in", { email: "dave@example.com", password: DEMO_TEAM_PASSWORD })).status, 401);

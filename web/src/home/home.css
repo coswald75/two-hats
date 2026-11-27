@@ -310,3 +310,9 @@ button.hb-tick.on { background: none; }
 .hb-sample-brief:hover { border-color: var(--th-teal, #14546f); }
 .hb-sample-brief img { flex: none; width: 72px; height: auto; border-radius: 4px; box-shadow: 0 1px 3px rgb(0 0 0 / 15%); }
 .hb-sample-brief > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+/* The drive's own playback line (Nov 27 QA): how far into this drive, under the Play button. */
+.hb-drive-now { margin-top: 12px; }
+.hb-drive-playbar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
+.hb-drive-playbar > span { display: block; height: 100%; background: #f6ecd0; transition: width 0.25s linear; }
+.hb-drive-time { display: flex; justify-content: space-between; margin: 6px 0 0; font-size: 0.8rem; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.85); }

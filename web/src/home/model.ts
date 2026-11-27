@@ -1,5 +1,5 @@
 // The home base's data, as the Worker sends it, and the calls that change it.
-import { call } from "../api";
+import { ApiError, call } from "../api";
 
 export interface Note {
   id: string;
@@ -286,12 +286,20 @@ export function nowPlaying(title: string) {
 }
 
 const heardIds = new Set<string>();
+let playLogOff = false;
+/** The open demo records nothing, so it doesn't ask to (its team writes are refused). */
+export const stopPlayLog = () => {
+  playLogOff = true;
+};
 /** Record one web-player listen per clip per visit, and set the lock-screen title. */
 export function heard(id: string, title: string) {
   nowPlaying(title);
-  if (heardIds.has(id)) return;
+  if (playLogOff || heardIds.has(id)) return;
   heardIds.add(id);
-  home.played(id).catch(() => {});
+  home.played(id).catch((failure) => {
+    // Refused here (a demo or a read-only view): stop asking for the rest of the visit.
+    if (failure instanceof ApiError && failure.status === 403) playLogOff = true;
+  });
 }
 
 // ---------- The week's rhythm: a coach, not a library ----------
