@@ -258,7 +258,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
         {bots && <Bots pathname={pathname} go={go} board={board} demo={!!session.demo} />}
         {connectors && <Connectors />}
         {library && <Library inShell />}
-        {onboarding && !bots && !connectors && !library && <Onboarding pathname={pathname} go={go} />}
+        {onboarding && !bots && !connectors && !library && <Onboarding pathname={pathname} go={go} demo={!!session.demo} />}
         {/* The planner brings its own heading once the board is there. */}
         {!onboarding && !activity && (page.tab !== "podcasts" || !board) && (
           <header class="page-head">

@@ -23,14 +23,16 @@ const FIELDS: [keyof ColumnMapping, string][] = [
   ["childFlag", "Child column"],
 ];
 
-export function DatabaseSection({ database, onChange, locked = false }: { database: DatabaseConnection; onChange: (next: DatabaseConnection) => void; locked?: boolean }) {
+/** demo: the open demo's walk-through. Planning Center sign-in and Google Sheets stay off; uploads read in this browser only. */
+export function DatabaseSection({ database, onChange, locked = false, demo = false }: { database: DatabaseConnection; onChange: (next: DatabaseConnection) => void; locked?: boolean; demo?: boolean }) {
   const [clientId, setClientId] = useState<string | null | "loading">("loading");
   const [authorizeHref, setAuthorizeHref] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => {
-    if (locked) {
+    if (locked || demo) {
       setClientId(null);
       return;
     }
@@ -48,12 +50,12 @@ export function DatabaseSection({ database, onChange, locked = false }: { databa
     return () => {
       cancel = true;
     };
-  }, [locked]);
+  }, [locked, demo]);
 
   useEffect(() => {
     if (locked) return;
     if (database.kind !== "planning-center" || clientId !== null || database.status === "coming-soon") return;
-    onChange({ ...database, status: "coming-soon", directory: [], label: "Sample church database" });
+    onChange({ ...database, status: "coming-soon", directory: [], label: "Made-up sample church list" });
   }, [locked, clientId, database, onChange]);
 
   useEffect(() => {
@@ -114,7 +116,7 @@ export function DatabaseSection({ database, onChange, locked = false }: { databa
     onChange({
       ...emptyDatabase(),
       kind,
-      label: kind === "planning-center" && clientId === null ? "Sample church database" : databaseLabel(kind),
+      label: kind === "planning-center" && clientId === null ? "Made-up sample church list" : databaseLabel(kind),
       status: kind === "planning-center" && clientId === null ? "coming-soon" : "idle",
     });
   }
@@ -163,6 +165,11 @@ export function DatabaseSection({ database, onChange, locked = false }: { databa
 
   async function readSheet() {
     if (locked) return;
+    if (demo) {
+      setError(null);
+      setNote("Demo: on a real church, Two Hats reads a shared Google Sheet here. In the demo, download the sheet as CSV and upload it above, or use the sample list.");
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -203,7 +210,7 @@ export function DatabaseSection({ database, onChange, locked = false }: { databa
           {clientId === null && (
             <>
               <p class="ob-nav"><button type="button" class="primary" disabled={busy}>Connect Planning Center</button></p>
-              <p class="notice" role="status">Coming soon. This demo uses sample data.</p>
+              <p class="notice" role="status">{demo ? "Demo: on a real church, this opens Planning Center's sign-in, and the lookup uses your people there. The demo uses the made-up sample church list." : "Coming soon. This demo uses sample data."}</p>
             </>
           )}
           {database.status === "connected" && <p class="details">Planning Center is connected for this browser session. The team lookup will use it.</p>}
@@ -243,6 +250,7 @@ export function DatabaseSection({ database, onChange, locked = false }: { databa
         />
       )}
 
+      {note && <p class="notice" role="status">{note}</p>}
       {database.fileName && <p class="details">File: {database.fileName}</p>}
       {database.status === "connected" && database.directory.length > 0 && (
         <p class="notice" role="status">Read {database.directory.length} {database.directory.length === 1 ? "person" : "people"} from {database.label}. The team lookup will use this list.</p>

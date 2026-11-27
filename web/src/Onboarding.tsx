@@ -51,7 +51,9 @@ function touch(draft: OnboardingDraft, furthest?: StepId): OnboardingDraft {
   return { ...draft, furthest: next, updatedAt: new Date().toISOString(), finishedAt: null };
 }
 
-export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: string; go: (path: string) => void; connector?: CrmConnector }) {
+export function Onboarding({ pathname, go, connector = mockCrm, demo = false }: { pathname: string; go: (path: string) => void; connector?: CrmConnector; demo?: boolean }) {
+  // The open demo can walk the whole intake on the sample church list: it lives in this browser only.
+  const locked = ONBOARDING_LOCKED && !demo;
   const [draft, setDraft] = useState<OnboardingDraft>(() => loadDraft());
   const [pulling, setPulling] = useState(false);
   const [pullError, setPullError] = useState<string | null>(null);
@@ -69,7 +71,7 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
 
   const preview = useRef<HTMLFieldSetElement>(null);
   useLayoutEffect(() => {
-    if (!ONBOARDING_LOCKED) return;
+    if (!locked) return;
     const root = preview.current;
     if (!root) return;
     root.querySelectorAll("input, textarea, select, button").forEach((el) => el.setAttribute("disabled", ""));
@@ -90,15 +92,22 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
   };
 
   return (
-    <div class="onboarding ob-locked">
+    <div class={locked ? "onboarding ob-locked" : "onboarding"}>
       {step !== "church" && <BackLink to="/onboarding" label="Onboarding" go={go} />}
-      <div class="ob-soon-banner" role="status">
-        <p class="ob-soon-kicker">Not open yet</p>
-        <p>Onboarding isn't open yet. You can look around, but you can't enter anything.</p>
-      </div>
+      {locked ? (
+        <div class="ob-soon-banner" role="status">
+          <p class="ob-soon-kicker">Not open yet</p>
+          <p>Onboarding isn't open yet. You can look around, but you can't enter anything.</p>
+        </div>
+      ) : (
+        <div class="ob-soon-banner" role="status">
+          <p class="ob-soon-kicker">Demo walk-through</p>
+          <p>Try the whole setup with a made-up church list. What you type stays in this browser. Nothing is sent or saved to Two Hats.</p>
+        </div>
+      )}
       <ol class="ob-steps" aria-label="Onboarding steps">
         {ONBOARDING_STEPS.map((item, index) => {
-          const reachable = ONBOARDING_LOCKED || index <= stepIndex(draft.furthest);
+          const reachable = locked || index <= stepIndex(draft.furthest);
           return (
             <li class={item.id === step ? "current" : undefined} key={item.id}>
               {reachable ? (
@@ -114,8 +123,8 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
         })}
       </ol>
       <div class="ob-stage">
-        <fieldset class="ob-preview" disabled ref={preview}>
-          {step === "church" && <ChurchStep draft={draft} setDraft={setDraft} onContinue={() => jump("team")} />}
+        <fieldset class="ob-preview" disabled={locked} ref={preview}>
+          {step === "church" && <ChurchStep draft={draft} setDraft={setDraft} locked={locked} demo={demo} onContinue={() => jump("team")} />}
           {step === "team" && (
             <TeamStep
               draft={draft}
@@ -123,7 +132,7 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
               pulling={pulling}
               pullError={pullError}
               onBack={() => jump("church")}
-              onLookup={() => lookup(draft, setDraft, setPulling, setPullError, activeConnector(draft, connector), () => jump("matches"))}
+              onLookup={() => lookup(locked, draft, setDraft, setPulling, setPullError, activeConnector(draft, connector), () => jump("matches"))}
             />
           )}
           {step === "matches" && <MatchesStep draft={draft} setDraft={setDraft} onBack={() => jump("team")} onContinue={() => jump("elders")} onLookup={() => jump("team")} />}
@@ -163,7 +172,7 @@ function Resume({ draft }: { draft: OnboardingDraft }) {
   );
 }
 
-function ChurchStep({ draft, setDraft, onContinue }: { draft: OnboardingDraft; setDraft: (next: OnboardingDraft | ((current: OnboardingDraft) => OnboardingDraft)) => void; onContinue: () => void }) {
+function ChurchStep({ draft, setDraft, onContinue, locked, demo }: { draft: OnboardingDraft; setDraft: (next: OnboardingDraft | ((current: OnboardingDraft) => OnboardingDraft)) => void; onContinue: () => void; locked: boolean; demo: boolean }) {
   const church = draft.church;
   const setChurch = (patch: Partial<typeof church>) => setDraft(touch({ ...draft, church: { ...church, ...patch } }, "church"));
   const ready = church.name.trim().length > 0;
@@ -264,7 +273,7 @@ function ChurchStep({ draft, setDraft, onContinue }: { draft: OnboardingDraft; s
             </label>
           )}
         </fieldset>
-        <DatabaseSection locked={ONBOARDING_LOCKED} database={draft.database} onChange={(database) => setDraft((current) => touch({ ...current, database }))} />
+        <DatabaseSection locked={locked} demo={demo} database={draft.database} onChange={(database) => setDraft((current) => touch({ ...current, database }))} />
         {!ready && <p class="details">Add a church name to continue.</p>}
         <div class="ob-nav">
           <button class="primary" disabled={!ready}>Continue</button>
@@ -356,6 +365,7 @@ function TeamStep({ draft, setDraft, pulling, pullError, onBack, onLookup }: {
 }
 
 async function lookup(
+  locked: boolean,
   draft: OnboardingDraft,
   setDraft: (next: OnboardingDraft) => void,
   setPulling: (value: boolean) => void,
@@ -363,7 +373,7 @@ async function lookup(
   connector: CrmConnector,
   done: () => void,
 ) {
-  if (ONBOARDING_LOCKED) return;
+  if (locked) return;
   const men = namedTeam(draft.team);
   setPulling(true);
   setPullError(null);
@@ -401,7 +411,7 @@ function MatchesStep({ draft, setDraft, onBack, onContinue, onLookup }: {
     onContinue();
   };
   return (
-    <Frame step="matches" lede="Each name was checked against a sample church database. Confirm the record, or say no and pick another match. Birthdays, anniversaries, and children's names come from that database. You do not type them.">
+    <Frame step="matches" lede="Each name was checked against a made-up sample church list. Confirm the record, or say no and pick another match. Birthdays, anniversaries, and children's names come from that database. You do not type them.">
       {!men.length && (
         <p class="notice">Name the guys on your team before this step. <button type="button" class="text-link" onClick={onLookup}>Go to your team</button></p>
       )}
@@ -410,7 +420,7 @@ function MatchesStep({ draft, setDraft, onBack, onContinue, onLookup }: {
       )}
       {fresh && draft.crm && (
         <form onSubmit={submit}>
-          <p class="notice">{draft.crm.source === "mock" ? "Sample church database. A Planning Center or Breeze connector can take this same spot later." : `${draft.crm.label}. These records came from the list you connected.`}</p>
+          <p class="notice">{draft.crm.source === "mock" ? "These matches come from a made-up sample church list. On a real church, Planning Center, Breeze or a spreadsheet takes its place." : `${draft.crm.label}. These records came from the list you connected.`}</p>
           {men.map((man) => {
             const review = draft.reviews.find((row) => row.localId === man.id);
             return review ? <MatchCard key={man.id} review={review} directory={draft.crm!.directory} onChange={setReview} /> : null;
@@ -848,7 +858,7 @@ function ReviewStep({ draft, setDraft, confirmClear, setConfirmClear, onBack, on
         {!ready && <p class="details">Finish is ready once the matches and the elder questions are filled in.</p>}
         <div class="ob-nav">
           <button type="button" class="quiet" onClick={onBack}>Back</button>
-          <button class="primary" disabled={!ready || !!draft.finishedAt}>{draft.finishedAt ? "Finished" : "Finish intake"}</button>
+          <button class="primary" disabled={!ready || !!draft.finishedAt}>{draft.finishedAt ? "Finished" : "Finish setup"}</button>
         </div>
       </form>
       <div class="ob-nav">
