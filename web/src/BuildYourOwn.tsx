@@ -25,6 +25,9 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
   useEffect(() => { load(); }, []);
   if (!view) return null;
   const count = words(script);
+  const voiceCap = view.demo?.voice_chars ?? null;
+  const shortLine = voiceCap == null ? "" : "Good morning, men. Take one quiet evening this week, and read Hebrews 4:9-10.".slice(0, voiceCap).trim();
+  const overDemo = voiceCap != null && script.length > voiceCap;
   const tooLong = count > view.limits.script_words;
   const write = async (shorter = false) => {
     setWriting(true);
@@ -64,7 +67,7 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
       <p class="tf-lead">{embedded
         ? "One segment of the episode above. Say what this part should do. Two Hats writes a script you can edit, then Brian can voice it on its own or with the rest of the episode. Drafts stay on this page. They are not added to the men's feed."
         : "Say what you want an episode to be about and what you want it to accomplish. Two Hats writes a script for you to edit, then Brian voices it as a private draft. Drafts stay here; they don't go to the men's feed."}</p>
-      {view.demo && <p class="byo-meta">Demo visit: {view.demo.voicings_per_visitor} {view.demo.voicings_per_visitor === 1 ? "voicing" : "voicings"} of up to {view.demo.voice_chars.toLocaleString("en-US")} characters. {view.demo.voicings_per_day} voicings across every visitor today. {view.demo.scripts_per_visitor} scripts for this visit.</p>}
+      {view.demo && <p class="byo-meta">In this demo Brian can read a short draft for you: {view.demo.voicings_per_visitor} {view.demo.voicings_per_visitor === 1 ? "voicing" : "voicings"} of up to {view.demo.voice_chars.toLocaleString("en-US")} characters for this visit ({view.demo.voicings_per_day} across everyone today). It stays on this page and is not added to the feed.</p>}
       <p class="pp-label" id="byo-prompt-l">Your instructions</p>
       <textarea
         id="byo-prompt"
@@ -73,9 +76,15 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
         rows={4}
         maxLength={view.limits.prompt_chars}
         value={prompt}
-        placeholder="A 5-minute episode for the men on keeping the Sabbath when work runs long. Encourage them, give one practical step, and end with Hebrews 4:9-10."
+        placeholder={view.demo ? shortLine : "A 5-minute episode for the men on keeping the Sabbath when work runs long. Encourage them, give one practical step, and end with Hebrews 4:9-10."}
         onInput={(e) => setPrompt(e.currentTarget.value)}
       />
+      {view.demo && shortLine && (
+        <div class="byo-row">
+          <button type="button" class="quiet" onClick={() => setScript(shortLine)}>Use a short line ({shortLine.length.toLocaleString("en-US")} characters)</button>
+          <span class="byo-meta">Fits this visit's voicing limit of {view.demo.voice_chars.toLocaleString("en-US")} characters.</span>
+        </div>
+      )}
       <div class="byo-row">
         <button class="pp-ship-btn" disabled={writing || voicing || !prompt.trim() || view.scripts_left === 0} onClick={() => write(false)}>
           {writing ? "Writing the script… (about 30 seconds)" : script ? "Write a new script" : "Write the script"}
@@ -90,10 +99,10 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
           <label class="pp-label" for="byo-script">Script (edit anything before it's voiced)</label>
           <textarea id="byo-script" class="byo-script" rows={16} value={script} onInput={(e) => setScript(e.currentTarget.value)} />
           <div class="byo-row">
-            <button class={tooLong || (view.demo && script.length > view.demo.voice_chars) || !view.voicing_ready ? "pp-ship-btn locked" : "pp-ship-btn"} disabled={voicing || writing || tooLong || (view.demo != null && script.length > view.demo.voice_chars) || !view.voicing_ready || view.voicings_left === 0 || !script.trim()} onClick={voice}>
+            <button class={tooLong || overDemo || !view.voicing_ready ? "pp-ship-btn locked" : "pp-ship-btn"} disabled={voicing || writing || tooLong || overDemo || !view.voicing_ready || view.voicings_left === 0 || !script.trim()} onClick={voice}>
               {voicing ? "Voicing with Brian… (a few minutes for a long script)" : "Voice it with Brian"}
             </button>
-            <span class={tooLong || (view.demo && script.length > view.demo.voice_chars) ? "byo-meta pp-warn-small" : "byo-meta"}>
+            <span class={tooLong || overDemo ? "byo-meta pp-warn-small" : "byo-meta"}>
               {view.demo
                 ? `${script.length.toLocaleString("en-US")} / ${view.demo.voice_chars.toLocaleString("en-US")} characters`
                 : `${count.toLocaleString("en-US")} of ${view.limits.script_words.toLocaleString("en-US")} words`}

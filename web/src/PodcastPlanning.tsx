@@ -2,7 +2,7 @@
 // tabs. His greeting, the dates and prayer requests, and his farewell across the top; then a card per
 // drive (Monday, Wednesday, Friday) with the premade series, his time budget and Ship it.
 // Nothing here is public: a shipped episode goes only to the team's private feed.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiError, api, appleLink, connectorApi, feedApi, overcastLink, podcastApi, type TeamFeed, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
 import { EpisodeBuilder } from "./EpisodeBuilder";
 import "./podcast-planning.css";
@@ -23,17 +23,25 @@ function TextCell({ week, field, label, helper, hint, placeholder, onSaved, impo
   const [value, setValue] = useState(week[field]);
   const [status, setStatus] = useState<string | null>(null);
   const [found, setFound] = useState<{ name: string; text: string; count: number } | null>(null);
+  const saveGen = useRef(0);
+  const saveChain = useRef(Promise.resolve());
   useEffect(() => setValue(week[field]), [week.week_start, week[field]]);
-  const save = async (next = value) => {
+  const save = (next = value) => {
     if (next === week[field]) return;
+    const gen = ++saveGen.current;
     setStatus("Saving…");
-    try {
-      await podcastApi.save(week.week_start, field, next);
-      onSaved(next);
-      setStatus("Saved");
-    } catch (error) {
-      setStatus(error instanceof ApiError ? error.message : "Couldn't save. Try again.");
-    }
+    saveChain.current = saveChain.current.then(async () => {
+      if (gen !== saveGen.current) return;
+      try {
+        await podcastApi.save(week.week_start, field, next);
+        if (gen !== saveGen.current) return;
+        onSaved(next);
+        setStatus("Saved");
+      } catch (error) {
+        if (gen !== saveGen.current) return;
+        setStatus(error instanceof ApiError ? error.message : "Couldn't save. Try again.");
+      }
+    });
   };
   const put = (next: string) => {
     setValue(next);
@@ -194,44 +202,13 @@ function ShipButton({ week, day, voicing, onShipped }: { week: PodcastWeek; day:
   );
 }
 
-function WeekView({ week, voicing, onChange, importers }: { week: PodcastWeek; voicing: boolean; onChange: (week: PodcastWeek) => void; importers: ConnectorView[] }) {
-  const set = (field: Field) => (value: string) => onChange({ ...week, [field]: value });
-  // Empty slots across the week's drives, said once above the boxes where he'd cover them.
-  const cover = [...new Set(week.days.flatMap((d) => d.aristoi?.needs_new ?? []))];
-  const coverDays = week.days.filter((d) => d.aristoi?.needs_new.length).map((d) => DAY_NAME[d.day]);
-  return (
-    <section class="pp-week" aria-label={`Week of ${short(week.week_start)}`}>
-      <div class="pp-fields">
-        {cover.length > 0 && (
-          <p class="pp-needs">You cover: {cover.join(", ")}<span class="pp-needs-days"> ({coverDays.join(", ")})</span></p>
-        )}
-        <TextCell week={week} field="greeting" label="Your weekly greeting" placeholder="Good morning, men. ..." onSaved={set("greeting")} />
-        <TextCell
-          week={week}
-          field="notes"
-          label="Dates and prayer requests"
-          helper="Pulls from Google Calendar or Planning Center when connected."
-          importers={importers}
-          hint={importers.length ? null : <a href="/connectors">Connect a calendar</a>}
-          placeholder="Elders meeting Thursday 7 PM. Pray for ..."
-          onSaved={set("notes")}
-        />
-        <TextCell week={week} field="farewell" label="Your weekly farewell" placeholder="See you Sunday. ..." onSaved={set("farewell")} />
-      </div>
-      <div class="pp-days3">
-        {week.days.map((d) => (
-          <DayCard key={d.day} week={week} day={d} voicing={voicing} onShipped={(shipped) => onChange({ ...week, days: week.days.map((x) => (x.day === d.day ? { ...x, shipped } : x)) })} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
 const addedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Chicago" });
 const minutes = (s: number) => `${Math.max(1, Math.round(s / 60))} min`;
 const clockTime = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
 
 /** The team's one private podcast feed: the link to give the men, one-tap adds, and what's in it now. */
+const SAMPLE_FEED = "https://twohats.example/feed/sample/podcast.xml";
+
 export function TeamFeedCard() {
   const [feed, setFeed] = useState<TeamFeed | null>(null);
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
@@ -303,10 +280,14 @@ export function TeamFeedCard() {
               )}
             </div>
           </>
-        ) : demo ? (
-          <p class="tf-sample"><strong>Sample link:</strong> this is what your men would add in Apple Podcasts. The demo doesn't make real links. <code>https://twohats.example/feed/sample/podcast.xml</code></p>
         ) : (
-          <button class="tf-btn solid" disabled={busy} onClick={make}>{busy ? "Making the link…" : "Make the team's feed link"}</button>
+          <>
+            {demo ? (
+              <p class="tf-sample"><strong>Sample link:</strong> this is what your men would add in Apple Podcasts. The demo doesn't make real links. <code>{SAMPLE_FEED}</code></p>
+            ) : (
+              <button class="tf-btn solid" disabled={busy} onClick={make}>{busy ? "Making the link…" : "Make the team's feed link"}</button>
+            )}
+          </>
         )}
       </section>
       <section class="tf-card tf-inside" aria-labelledby="tf-in">
@@ -364,14 +345,28 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
     load();
   }, []);
   const week = plan?.weeks.find((w) => w.week_start === active) ?? plan?.weeks[0];
+  const onWeek = (next: PodcastWeek) => setPlan(plan ? { ...plan, weeks: plan.weeks.map((x) => (x.week_start === next.week_start ? next : x)) } : plan);
+  const cover = week ? [...new Set(week.days.flatMap((d) => d.aristoi?.needs_new ?? []))] : [];
+  const coverDays = week ? week.days.filter((d) => d.aristoi?.needs_new.length).map((d) => DAY_NAME[d.day]) : [];
   return (
     <div class="pp">
       <header class="pp-head">
-        <h1>Podcast Planning</h1>
+        <h1>Build an episode</h1>
         <hr class="rule" />
+        <p class="tf-lead">This week's episode: your words, premade pieces, and a private draft. The men's feed is the last step.</p>
+        <details class="eb-plain">
+          <summary>What these words mean</summary>
+          <ul>
+            <li><strong>Intro, notes, and outro.</strong> What you say at the start, the dates and prayer requests in the middle, and the close.</li>
+            <li><strong>This week's series.</strong> The premade middle already recorded for that Monday, Wednesday, or Friday.</li>
+            <li><strong>Build your own.</strong> A script segment written from your instructions. You can edit every line. Voicing it makes a private draft. It is not on the men's feed unless you ship a day.</li>
+            <li><strong>One-off.</strong> One episode that is not tied to a Monday on the list.</li>
+            <li><strong>Ship it.</strong> Read that day's intro, notes, and outro around the series, and add the episode to the private feed.</li>
+            <li><strong>Feed link.</strong> The private address a man pastes into his podcast app. It stays the same until you choose to make a new one.</li>
+          </ul>
+        </details>
       </header>
       {error && <p class="error" role="alert">{error}</p>}
-      {plan && <TeamFeedCard />}
       {!plan && !error && <div class="loading" aria-busy="true"><div class="skeleton line" /></div>}
       {plan && week && (
         <>
@@ -390,20 +385,49 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
                 <p>Voicing is resting right now in the demo; try again later or read the script.</p>
               ) : (
                 <>
-                  <p>Voicing isn't connected yet. Everything you write is saved, and Ship it turns on once an ElevenLabs key is added.</p>
-                  <a href="/connectors">Open Connectors</a>
+                  <p>Brian can't read this aloud yet. Everything you type is still saved. Add an ElevenLabs key on Connectors, and both Voice my words and Ship it can use it.</p>
+                  <a href="/connectors">Connect a voice</a>
                 </>
               )}
             </div>
           )}
-          <WeekView
-            key={week.week_start}
-            week={week}
-            voicing={plan.voicing_ready}
-            importers={importers}
-            onChange={(next) => setPlan({ ...plan, weeks: plan.weeks.map((x) => (x.week_start === next.week_start ? next : x)) })}
-          />
-          <EpisodeBuilder week={week} />
+          <section class="pp-week" aria-label={`Week of ${short(week.week_start)}`}>
+            <EpisodeBuilder
+              key={week.week_start}
+              week={week}
+              fields={
+                <div class="pp-fields">
+                  {cover.length > 0 && (
+                    <p class="pp-needs">You cover: {cover.join(", ")}<span class="pp-needs-days"> ({coverDays.join(", ")})</span></p>
+                  )}
+                  <TextCell week={week} field="greeting" label="Your intro" placeholder="Good morning, men. ..." onSaved={(greeting) => onWeek({ ...week, greeting })} />
+                    <TextCell
+                      week={week}
+                      field="notes"
+                      label="Notes"
+                      helper="Pulls from Google Calendar or Planning Center when connected."
+                      importers={importers}
+                      hint={importers.length ? null : <a href="/connectors">Connect a calendar</a>}
+                      placeholder="Elders meeting Thursday 7 PM. Pray for ..."
+                      onSaved={(notes) => onWeek({ ...week, notes })}
+                    />
+                    <TextCell week={week} field="farewell" label="Your outro" placeholder="See you Sunday. ..." onSaved={(farewell) => onWeek({ ...week, farewell })} />
+                </div>
+              }
+              publish={
+                <section class="eb-card" aria-labelledby="eb-publish">
+                  <h2 id="eb-publish">Publish to the team feed</h2>
+                  <p class="eb-help">Ship it reads your intro, notes, and outro around this week's series (the premade middle already recorded for that day) and adds that episode to the men's private feed. The link below is the one they already subscribed to. Making a new link is only for when the old one got out.</p>
+                  <div class="pp-days3">
+                    {week.days.map((d) => (
+                      <DayCard key={d.day} week={week} day={d} voicing={plan.voicing_ready} onShipped={(shipped) => onWeek({ ...week, days: week.days.map((x) => (x.day === d.day ? { ...x, shipped } : x)) })} />
+                    ))}
+                  </div>
+                  <TeamFeedCard />
+                </section>
+              }
+            />
+          </section>
         </>
       )}
     </div>
