@@ -30,6 +30,11 @@ export interface ByoEnv extends PodcastEnv {
   PODCAST_SCRIPT_TOKEN?: string;
 }
 
+/** An open demo visitor's drafts: kept under his own key, shorter, and gone in a day. */
+export interface ByoScope { visitor: string; maxChars: number; keepSeconds: number }
+
+const draftsOf = (churchId: string, scope?: ByoScope) => (scope ? `${churchId}~${scope.visitor}` : churchId);
+
 interface ByoMeta { id: string; v: string; title: string; seconds: number; size: number; chunks: number; words: number; made_at: string }
 
 const metaKey = (churchId: string, id: string) => `byo:${churchId}:${id}`;
@@ -60,10 +65,10 @@ async function usage(env: ByoEnv, churchId: string) {
 }
 
 /** What the screen needs: limits, whether voicing is connected, and his recent voiced drafts. */
-export async function byoView(env: ByoEnv, viewer: Viewer) {
+export async function byoView(env: ByoEnv, viewer: Viewer, scope?: ByoScope) {
   const v = requireByoLeader(env, viewer);
   const church = v.r.church_id;
-  const listed = await env.AUDIO_KV!.list({ prefix: `byo:${church}:`, limit: 50 });
+  const listed = await env.AUDIO_KV!.list({ prefix: `byo:${draftsOf(church, scope)}:`, limit: 50 });
   const metas = (await Promise.all(listed.keys.map((k) => env.AUDIO_KV!.get<ByoMeta>(k.name, "json")))).filter((m): m is ByoMeta => !!m);
   metas.sort((a, b) => b.made_at.localeCompare(a.made_at));
   return {
@@ -116,12 +121,14 @@ async function voicePiece(creds: { apiKey: string; voiceId: string; base: string
 const stampTitle = (at: Date) => `Build your own, ${at.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" })}`;
 
 /** Voices his edited script with Brian and saves it as a private draft. Never touches the feed. */
-export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string) {
+export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string, scope?: ByoScope) {
   const v = requireByoLeader(env, viewer);
   const text = voiceText(rawScript);
   if (!text) throw new TeamRefusal(400, "There's no script to voice yet.");
   const words = wordCount(text);
   if (words > BYO_WORDS_MAX || text.length > BYO_CHARS_MAX) throw new TeamRefusal(400, `Keep the script under ${BYO_WORDS_MAX.toLocaleString("en-US")} words (it's ${words.toLocaleString("en-US")}).`);
+  if (scope && text.length > scope.maxChars) throw new TeamRefusal(400, `In the demo, keep the script under ${scope.maxChars.toLocaleString("en-US")} characters (about ${Math.round(scope.maxChars / 6)} words). It's ${text.length.toLocaleString("en-US")}.`);
+  const keep = scope?.keepSeconds ?? KEEP_SECONDS;
   const creds = await elevenLabsCreds(env, v.r.church_id);
   if (!creds) throw new TeamRefusal(503, "Voicing isn't connected yet: add an ElevenLabs key on Connectors.");
   await spend(env, v.r.church_id, "voice");
@@ -139,17 +146,17 @@ export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string) {
   const id = `byo-${[...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
   const ver = crypto.randomUUID().slice(0, 8);
   const chunks = Math.ceil(size / CHUNK);
-  for (let i = 0; i < chunks; i++) await env.AUDIO_KV!.put(`a:${id}:${ver}:${i}`, whole.subarray(i * CHUNK, (i + 1) * CHUNK), { expirationTtl: KEEP_SECONDS });
+  for (let i = 0; i < chunks; i++) await env.AUDIO_KV!.put(`a:${id}:${ver}:${i}`, whole.subarray(i * CHUNK, (i + 1) * CHUNK), { expirationTtl: keep });
   const now = new Date();
   const meta: ByoMeta = { id, v: ver, title: stampTitle(now), seconds: Math.max(1, Math.round(size / BYTES_PER_SECOND)), size, chunks, words, made_at: now.toISOString() };
-  await env.AUDIO_KV!.put(metaKey(v.r.church_id, id), JSON.stringify(meta), { expirationTtl: KEEP_SECONDS });
+  await env.AUDIO_KV!.put(metaKey(draftsOf(v.r.church_id, scope), id), JSON.stringify(meta), { expirationTtl: keep });
   return { draft: { id, title: meta.title, seconds: meta.seconds, words, made_at: meta.made_at } };
 }
 
 /** One of his church's voiced drafts, for the leader-only player. */
-export async function byoAudio(env: ByoEnv, viewer: Viewer, id: string): Promise<AudioItem | null> {
+export async function byoAudio(env: ByoEnv, viewer: Viewer, id: string, scope?: ByoScope): Promise<AudioItem | null> {
   const v = requireByoLeader(env, viewer);
   if (!ID.test(id)) return null;
-  const meta = await env.AUDIO_KV!.get<ByoMeta>(metaKey(v.r.church_id, id), "json");
+  const meta = await env.AUDIO_KV!.get<ByoMeta>(metaKey(draftsOf(v.r.church_id, scope), id), "json");
   return meta ? { id: meta.id, kind: "byo", title: meta.title, seconds: meta.seconds, size: meta.size, chunks: meta.chunks, v: meta.v } : null;
 }

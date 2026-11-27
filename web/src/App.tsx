@@ -289,6 +289,17 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
   );
 }
 
+/** The open demo's reminder: whose seat this is, where the men's pages are, and that nothing sends. */
+function DemoBar({ onMan }: { onMan: boolean }) {
+  return (
+    <div class="demo-bar" role="note">
+      <span><strong>Demo:</strong> Demo Community Church is made up. You're Dan Mercer, the senior pastor, with no sign-in.</span>
+      <span>{onMan ? "You're viewing one of your men's pages as his pastor." : "Open any man's page from Team."} Saving and sending are off, so nothing reaches anyone.</span>
+      {onMan ? <a href="/">Back to This Week</a> : null}
+    </div>
+  );
+}
+
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [me, setMe] = useState<TeamMe | null | undefined>(undefined);
@@ -341,7 +352,10 @@ export function App() {
       return <main class="signin" aria-busy="true" />;
     }
   }
-  if (session.signed_in) return home ? <Home path={path} onSignedOut={check} /> : <Board session={session} onSignedOut={check} homePath={me?.path ?? null} />;
+  if (session.signed_in) {
+    const view = home ? <Home path={path} onSignedOut={check} /> : <Board session={session} onSignedOut={check} homePath={me?.path ?? null} />;
+    return session.demo ? <><DemoBar onMan={!!home} />{view}</> : view;
+  }
   if (home || teamForm) {
     return (
       <TeamSignIn

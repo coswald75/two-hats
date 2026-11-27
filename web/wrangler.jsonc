@@ -4,15 +4,16 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  // Public demo on workers.dev only. app.twohats.app gets a route here later, with Chris's OK.
+  // Public demo on workers.dev only. DEMO_OPEN "on": /demo opens the made-up demo church with no sign-in (off: "off"). app.twohats.app gets a route here later, with Chris's OK.
   "workers_dev": true,
   // "passcode": real sign-in (passcode or emailed code). "open" made every visitor the sample leader on mock data, and is ignored once Supabase secrets are set.
-  "vars": { "AUTH_MODE": "passcode", "CALL_WORKER_URL": "https://two-hats-call.chris-386.workers.dev", "TEAM_CHURCH_IDS": "62f1aae3-b639-4a6e-9ada-358dbdff774e", "DEMO_CHURCH_ID": "be49e573-958e-4d53-a096-f3759b4d611a", "CALL_LINE_NUMBER": "+19135132698" },
+  "vars": { "AUTH_MODE": "passcode", "CALL_WORKER_URL": "https://two-hats-call.chris-386.workers.dev", "TEAM_CHURCH_IDS": "62f1aae3-b639-4a6e-9ada-358dbdff774e", "DEMO_CHURCH_ID": "be49e573-958e-4d53-a096-f3759b4d611a", "CALL_LINE_NUMBER": "+19135132698", "DEMO_OPEN": "on" },
   "services": [{ "binding": "CALL_WORKER", "service": "two-hats-call" }],
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/library/audio/*", "/feed/*", "/connectors/callback/*"]
+    "run_worker_first": ["/api/*", "/library/audio/*", "/feed/*", "/connectors/callback/*", "/demo", "/demo/*"]
   },
   "durable_objects": {
     "bindings": [{ "name": "MOCK_STORE", "class_name": "MockChurchStore" }]

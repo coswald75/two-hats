@@ -1096,3 +1096,20 @@ button.wide {
 @media (max-width: 480px) { .home h1 { font-size: 1.6rem; } .home-chat, .home-more { padding: 1rem; } }
 .home-prepking textarea, .home-prepking input { width: 100%; font: inherit; font-size: 1.125rem; box-sizing: border-box; }
 .home-prepking .primary { min-height: 48px; font-size: 1.1rem; margin-top: 0.5rem; }
+
+/* The open demo's reminder bar: thin, calm, above everything. */
+.demo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+  padding: 8px 16px;
+  background: #f6ecd0;
+  border-bottom: 1px solid #e8e2d4;
+  color: #22272b;
+  font: 400 13px/1.45 Inter, system-ui, sans-serif;
+}
+.demo-bar a {
+  color: #14546f;
+  font-weight: 600;
+}

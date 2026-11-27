@@ -1531,7 +1531,7 @@ describe("with Supabase secrets", () => {
       });
     });
     await new Promise((resolve) => scripter.listen(8822, resolve));
-    base = await startWorker(8803, { EXAM_FEEDBACK_TOKEN: SCRIPT_TOKEN, EXAM_FEEDBACK_URL: "http://localhost:8822/exam-feedback", PODCAST_SCRIPT_TOKEN: SCRIPT_TOKEN, PODCAST_SCRIPT_URL: "http://localhost:8822/podcast-script", LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_CLIENT_SECRET: PCO_SECRET, PCO_API_URL: "http://localhost:8818", DEMO_CHURCH_ID: "00000000-0000-4000-8000-0000000000d0", DEMO_LEADER_EMAIL, DEMO_LEADER_PASSCODE: DEMO_PASSCODE, DEMO_TEAM_PASSWORD }, "web", { seed: seedAudio });
+    base = await startWorker(8803, { EXAM_FEEDBACK_TOKEN: SCRIPT_TOKEN, EXAM_FEEDBACK_URL: "http://localhost:8822/exam-feedback", PODCAST_SCRIPT_TOKEN: SCRIPT_TOKEN, PODCAST_SCRIPT_URL: "http://localhost:8822/podcast-script", LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_CLIENT_SECRET: PCO_SECRET, PCO_API_URL: "http://localhost:8818", DEMO_CHURCH_ID: "00000000-0000-4000-8000-0000000000d0", DEMO_LEADER_EMAIL, DEMO_LEADER_PASSCODE: DEMO_PASSCODE, DEMO_TEAM_PASSWORD, DEMO_OPEN: "on" }, "web", { seed: seedAudio });
   }, { timeout: 120_000 });
   after(() => {
     prepKing?.close();
@@ -2026,6 +2026,154 @@ describe("with Supabase secrets", () => {
       assert.equal((await (await walt.get("/api/team/home?path=/demo/whammond")).json()).study.marks["check:6"].status, "done");
       // The real team still signs in with its own password.
       assert.equal((await client(base).post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
+    });
+
+    // The open demo (Nov 27): /demo signs any visitor in as Dan, the made-up leader, with no password.
+    const sessionFrom = (response) => response.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => /^th_session=[0-9a-f]{64}$/.test(c));
+    const openDemo = async (path = "/demo", cookie = "") => {
+      const response = await fetch(`${base}${path}`, { redirect: "manual", headers: cookie ? { cookie } : {} });
+      const who = client(base);
+      const set = sessionFrom(response);
+      if (set) who.setCookie(set);
+      return { response, who, set };
+    };
+
+    test("open demo: /demo with no cookie lands on Dan's This Week board, and every man's page opens as his pastor", async () => {
+      const { response, who, set } = await openDemo();
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get("location"), "/");
+      assert.ok(set, "a session cookie is set");
+      assert.match(response.headers.getSetCookie().find((c) => c.startsWith("th_session=") && c.includes(set.split("=")[1])), /HttpOnly; SameSite=Strict/);
+      const session = await (await who.get("/api/session")).json();
+      assert.equal(session.signed_in, true);
+      assert.equal(session.demo, true);
+      assert.equal(session.email, DEMO_LEADER_EMAIL);
+      const board = await who.get("/api/board");
+      assert.equal(board.status, 200);
+      const text = await board.text();
+      for (const other of ["An episode due this week", "Other church draft", "Turner", "Grace Fellowship"]) assert.equal(text.includes(other), false, other);
+      const { paths } = await (await who.get("/api/team/paths")).json();
+      assert.deepEqual(Object.values(paths).sort(), ["/demo/rdelgado", "/demo/whammond"]);
+      for (const path of Object.values(paths)) {
+        assert.equal((await who.get(`/api/team/page?path=${path}`)).status, 200, path);
+        assert.equal((await who.get(`/api/team/home?path=${path}`)).status, 200, path);
+      }
+      assert.equal((await who.get("/api/team/podcast?from=2026-11-30")).status, 200);
+      assert.equal((await who.get("/api/team/lead")).status, 200);
+      // A man's page link works with no cookie too: it signs the visitor in as Dan and serves the app.
+      const page = await openDemo("/demo/rdelgado");
+      assert.equal(page.response.status, 200);
+      assert.match(page.response.headers.get("content-type") ?? "", /text\/html/);
+      assert.ok(page.set);
+      assert.equal((await page.who.get("/api/team/page?path=/demo/rdelgado")).status, 200);
+      // A visitor already in the demo keeps his session.
+      const again = await openDemo("/demo", set);
+      assert.equal(again.response.status, 302);
+      assert.equal(again.set, undefined);
+      // The faces still come straight from the files.
+      assert.equal((await fetch(`${base}/demo/avatars/walt-hammond-96.png`)).status, 200);
+    });
+
+    test("open demo: an anonymous demo session can never read or write another church's data", async () => {
+      const { who } = await openDemo();
+      for (const path of ["/grace/dturner", "/grace/sam"]) {
+        assert.equal((await who.get(`/api/team/page?path=${path}`)).status, 404, path);
+        assert.equal((await who.get(`/api/team/home?path=${path}`)).status, 404, path);
+        assert.notEqual((await who.get(`/api/team/activity?path=${path}`)).status, 200, path);
+      }
+      for (const read of ["/api/team/lead", "/api/team/paths", "/api/board", "/api/team/podcast?from=2026-11-30", "/api/bots/aa", "/api/connectors"]) {
+        const body = await (await who.get(read)).text();
+        for (const other of ["Turner", "Grace Fellowship", "Other church draft", "Good morning, men. A new week."]) assert.equal(body.includes(other), false, `${read}: ${other}`);
+      }
+      // Another church's drafts: nothing changes, whatever id is sent.
+      const [graceDraft] = await rows("select id from twohats.items where church_id = $1 and status = 'draft' limit 1", [DEMO_CHURCH]);
+      const before = await rows("select id, status, title from twohats.items order by id");
+      for (const id of [graceDraft.id, OTHER_DRAFT]) {
+        const approved = await who.post(`/api/drafts/${id}/approve`);
+        assert.equal(approved.status, 200);
+        assert.equal((await approved.json()).demo, true);
+        assert.equal((await who.post(`/api/drafts/${id}/edit`, { title: "Vandalized" })).status, 200);
+        assert.equal((await who.post("/api/team/lead/publish", { item_id: id })).status, 403);
+        assert.equal((await who.post("/api/team/lead/discard", { item_id: id })).status, 403);
+      }
+      assert.deepEqual(await rows("select id, status, title from twohats.items order by id"), before, "no item anywhere changed");
+    });
+
+    test("open demo: writes and sends are simulated or refused, so nothing is saved and nothing reaches anyone", async () => {
+      const { who } = await openDemo();
+      const tables = ["items", "item_targets", "item_events", "team_profiles", "podcast_weeks", "podcast_ships", "agent_callers", "bot_settings", "call_announcements", "care_log", "study_marks", "connectors", "brotherhood_posts"];
+      const snapshot = async () => Object.fromEntries(await Promise.all(tables.map(async (t) => [t, await rows(`select * from twohats.${t} order by 1`).catch(() => null)])));
+      const before = await snapshot();
+      const calls = prepKingCalls.length;
+      const voicedBefore = voiced.length;
+      const refused = [
+        ["/api/team/lead/send", { type: "announcement", title: "Hello", body: "x", to: "all" }],
+        ["/api/team/note", { item_id: OTHER_DRAFT, kind: "reply", body: "x" }],
+        ["/api/team/study", { key: "check:6", status: "done" }],
+        ["/api/team/care", { who: "Someone", note: "x" }],
+        ["/api/team/played", { item_id: "ep01" }],
+        ["/api/team/podcast/week", { week_start: "2026-11-30", greeting: "Vandalized" }],
+        ["/api/team/podcast/ship", { week_start: "2026-11-30", day: "mon" }],
+        ["/api/team/feed", {}],
+        ["/api/team/lead/profile", { person_id: WALT, role_title: "Vandal" }],
+        ["/api/team/prep-king", { passage: "Romans 8:28-39" }],
+        ["/api/bots/aa", { elder: { person_id: WALT, phone: "9135550100" } }],
+        ["/api/bots/web", { resources: {} }],
+        ["/api/call-announcement", { body: "Vandalized" }],
+        ["/api/connectors/ical/connect", { feed_url: "https://example.com/a.ics" }],
+        ["/api/connectors/elevenlabs/connect", { api_key: "x" }],
+        ["/api/connectors/google/connect", {}],
+        ["/api/onboarding/sheet", { url: "https://example.com" }],
+      ];
+      for (const [path, body] of refused) {
+        const response = await who.post(path, body);
+        assert.equal(response.status, 403, path);
+        assert.match((await response.json()).error, /demo/i, path);
+      }
+      assert.equal(prepKingCalls.length, calls, "Prep King was never called");
+      assert.equal(voiced.length, voicedBefore, "nothing was voiced");
+      assert.deepEqual(await snapshot(), before, "nothing in the database changed");
+    });
+
+    test("open demo: AI calls are capped per visitor, and a failed call gives the turn back", async () => {
+      const { who } = await openDemo();
+      for (let i = 0; i < 3; i++) assert.equal((await who.post("/api/team/podcast/byo/script", { prompt: `A short word on rest, take ${i}.` })).status, 200, `script ${i}`);
+      const capped = await who.post("/api/team/podcast/byo/script", { prompt: "One more." });
+      assert.equal(capped.status, 429);
+      assert.match((await capped.json()).error, /demo's limit of 3 scripts/);
+      // A too-long demo voicing is refused and doesn't use up the one voicing.
+      const long = await who.post("/api/team/podcast/byo/voice", { script: "Rest is a gift. ".repeat(200) });
+      assert.equal(long.status, 400);
+      const view = await (await who.get("/api/team/podcast/byo")).json();
+      assert.equal(view.demo.voicings_per_visitor, 1);
+      assert.deepEqual(view.drafts, [], "a visitor sees only his own drafts");
+    });
+
+    test("open demo: no demo cookie grants a real church, and /demo ends a real session first", async () => {
+      const { set } = await openDemo();
+      const token = set.split("=")[1];
+      // The demo token in the man's cookie or the app's header opens nothing.
+      const asMember = client(base);
+      asMember.setCookie(`th_member=${token}`);
+      assert.equal((await asMember.get("/api/team/me")).status, 401);
+      assert.equal((await asMember.get("/api/board")).status, 401);
+      assert.equal((await fetch(`${base}/api/man/today`, { headers: { authorization: `Bearer ${token}` } })).status, 401);
+      // A real leader who opens /demo is signed out of his church first, and the demo session can't reach it.
+      const { who: sam } = await signInAs(SAM_USER);
+      const samCookie = sam.cookie();
+      assert.equal((await sam.get("/api/team/page?path=/grace/dturner")).status, 200);
+      const entered = await openDemo("/demo", samCookie);
+      assert.ok(entered.set);
+      assert.notEqual(entered.set, samCookie);
+      assert.ok(entered.response.headers.getSetCookie().some((c) => c.startsWith("th_session=;") && /Max-Age=0/.test(c)), "the real session is cleared");
+      assert.equal((await sam.get("/api/session").then((r) => r.json())).signed_in, false, "the old real session no longer works");
+      assert.equal((await entered.who.get("/api/team/page?path=/grace/dturner")).status, 404);
+      assert.equal(JSON.stringify(await (await entered.who.get("/api/board")).json()).includes("Turner"), false);
+      // A real church still needs sign-in.
+      const nobody = client(base);
+      assert.equal((await nobody.get("/api/board")).status, 401);
+      assert.equal((await nobody.get("/api/team/home?path=/grace/dturner")).status, 401);
+      assert.equal((await nobody.get("/api/team/page?path=/grace/dturner")).status, 401);
     });
   });
 
@@ -3446,9 +3594,9 @@ test("the web wrangler config has no route, so nothing here claims a domain", ()
   const config = readFileSync(new URL("../web/wrangler.jsonc", import.meta.url), "utf8");
   assert.ok(!/"routes"/.test(config));
   // The only plain vars are the public demo switch, the call line's public origin and the team church ids
-  // (ids only, no names or contacts), the made-up demo church's id, and the church's public call-in number; secrets never go in this file.
+  // (ids only, no names or contacts), the made-up demo church's id, the church's public call-in number, and the open demo switch; secrets never go in this file.
   const vars = config.match(/"vars":\s*\{([^}]*)\}/g) ?? [];
-  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"(?:open|passcode)"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?(,\s*"TEAM_CHURCH_IDS":\s*"[0-9a-f-]{36}(,[0-9a-f-]{36})*")?(,\s*"DEMO_CHURCH_ID":\s*"[0-9a-f-]{36}")?(,\s*"CALL_LINE_NUMBER":\s*"\+1\d{10}")?\s*\}$/.test(block)));
+  assert.ok(vars.every((block) => /^"vars":\s*\{\s*"AUTH_MODE":\s*"(?:open|passcode)"(,\s*"CALL_WORKER_URL":\s*"https:\/\/[a-z0-9.-]+")?(,\s*"TEAM_CHURCH_IDS":\s*"[0-9a-f-]{36}(,[0-9a-f-]{36})*")?(,\s*"DEMO_CHURCH_ID":\s*"[0-9a-f-]{36}")?(,\s*"CALL_LINE_NUMBER":\s*"\+1\d{10}")?(,\s*"DEMO_OPEN":\s*"(?:on|off)")?\s*\}$/.test(block)));
 });
 
 test("onboarding copy has no em dash and does not name a prohibited network", () => {

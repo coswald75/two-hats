@@ -14,6 +14,8 @@ export class ApiError extends Error {
 export interface Session {
   signed_in: boolean;
   email: string | null;
+  /** The open demo: a visitor signed in as the made-up demo church's leader, with no password. */
+  demo?: boolean;
   sign_in: { email_code: boolean; passcode: boolean; team?: boolean };
 }
 
