@@ -2452,6 +2452,9 @@ describe("with Supabase secrets", () => {
         assert.match(byo, /Make it shorter/);
         assert.match(byo, /about 30 seconds/);
         assert.match(byo, /Voicing is resting right now in the demo; try again later or read the script/);
+        // Demo drafts expire after a day (keepSeconds 24h); real churches keep 30 days.
+        assert.match(byo, /view\.demo \? "Demo drafts are cleared after 24 hours\." : "Drafts are kept for 30 days\."/);
+        assert.doesNotMatch(byo, /\u2014/);
       } finally {
         await browser.close();
       }
