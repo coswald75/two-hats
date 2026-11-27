@@ -1,0 +1,140 @@
+// Episode builder: week landing, who a piece is for, sermon filters, and the demo voicing gate.
+// No network. Demo caps stay where demo-open.ts defines them.
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { readFileSync } from "node:fs";
+import {
+  demoVoiceBase,
+  describeVoiceNote,
+  libraryHits,
+  matchLibrary,
+  openingMonday,
+  parsePlan,
+  publicAudioUrl,
+  rowIsHeld,
+  searchTerm,
+  sermonHits,
+  sermonPath,
+  spokenScript,
+} from "../web/src/builder-plan.ts";
+
+const WALT = "00000000-0000-4000-8000-0000000000d2";
+const RAY = "00000000-0000-4000-8000-0000000000d3";
+const ROSTER = [
+  { id: WALT, name: "Walt Hammond" },
+  { id: RAY, name: "Ray Delgado" },
+];
+
+describe("opening week", () => {
+  const first = "2026-11-30";
+  const last = "2027-11-26";
+  test("lands on the first premade week when today is earlier", () => {
+    assert.equal(openingMonday(null, "2026-11-27", first, last), "2026-11-30");
+  });
+  test("keeps an explicit Monday, including an empty one", () => {
+    assert.equal(openingMonday("2026-11-16", "2026-11-27", first, last), "2026-11-16");
+  });
+  test("a non-Monday falls back to the current week", () => {
+    assert.equal(openingMonday("2026-12-01", "2026-11-27", first, last), "2026-11-23");
+  });
+  test("a week inside the series stays put", () => {
+    assert.equal(openingMonday(null, "2026-12-09", first, last), "2026-12-07");
+  });
+});
+
+describe("who and when", () => {
+  test("the whole team, one man, or several weeks", () => {
+    const noted = describeVoiceNote({
+      for: { kind: "team" },
+      targets: { weeks: ["2026-12-07", "2026-11-30", "not-a-day"], once: "  Breakfast word  " },
+      pieces: [{ title: "Hath He Said", kind: "men", person_ids: [WALT, RAY], weeks: ["2026-11-30"], once: "" }],
+    }, ROSTER);
+    assert.equal(noted.ok, true);
+    assert.equal(noted.forLabel, "The whole team");
+    assert.equal(noted.targetsLabel, "Week of Nov 30, Week of Dec 7, One-off: Breakfast word");
+    assert.equal(noted.pieces[0].audience, "Walt Hammond, Ray Delgado");
+    assert.equal(noted.pieces[0].targets, "Week of Nov 30");
+  });
+  test("a man from another church is refused", () => {
+    const noted = describeVoiceNote({ for: { kind: "men", person_ids: ["00000000-0000-4000-8000-00000000ffff"] } }, ROSTER);
+    assert.equal(noted.ok, false);
+    assert.match(noted.error, /this church/);
+  });
+  test("choosing men with nobody picked is refused", () => {
+    const noted = describeVoiceNote({ for: { kind: "men", person_ids: [] } }, ROSTER);
+    assert.equal(noted.ok, false);
+  });
+});
+
+describe("sermon browse filters", () => {
+  test("the query excludes holds and never asks for a transcript", () => {
+    const path = sermonPath("audio", "grace", 12);
+    assert.match(path, /publish_hold=not\.is\.true/);
+    assert.match(decodeURIComponent(path), /preachers\.publish_hold=not\.is\.true/);
+    assert.match(path, /unlisted=not\.is\.true/);
+    assert.equal(path.includes("raw_transcript"), false);
+    assert.equal(path.includes("fidelis"), false);
+    assert.equal(path.includes("embedding"), false);
+    assert.equal(searchTerm("grace (hold), *"), "grace hold");
+  });
+  test("a held sermon or preacher is dropped, and audio has to be a public https host", () => {
+    assert.equal(rowIsHeld({ publish_hold: true }), true);
+    assert.equal(rowIsHeld({ preacher_hold: true }), true);
+    assert.equal(rowIsHeld({ unlisted: true }), true);
+    assert.equal(rowIsHeld({ publish_hold: null, preacher_hold: false, unlisted: null }), false);
+    const rows = sermonHits([
+      { id: "1", title: "Kept", audio_url: "https://sermons-cdn.sermonsteward.com/a.mp3", publish_hold: false, preachers: { name: "A Preacher", publish_hold: false } },
+      { id: "2", title: "Held", audio_url: "https://sermons-cdn.sermonsteward.com/b.mp3", publish_hold: true, preachers: { name: "A Preacher", publish_hold: false } },
+      { id: "3", title: "Held preacher", audio_url: "https://sermons-cdn.sermonsteward.com/c.mp3", publish_hold: false, preachers: { name: "A Preacher", publish_hold: true } },
+      { id: "4", title: "Odd host", audio_url: "https://evil.example/a.mp3", publish_hold: false, preachers: { name: "A Preacher", publish_hold: false } },
+      { id: "5", title: "Plain http", audio_url: "http://sermons-cdn.sermonsteward.com/a.mp3", publish_hold: false, preachers: { name: "A Preacher", publish_hold: false } },
+    ], "audio");
+    assert.deepEqual(rows.map((row) => row.title), ["Kept"]);
+    assert.equal(publicAudioUrl("https://user:pass@sermons-cdn.sermonsteward.com/a.mp3"), null);
+  });
+  test("library hits use the snippet, not a held row", () => {
+    const hits = libraryHits([
+      { id: "a", subject: "Rest", attribution: "A writer", snippet: "Rest is a gift.", publish_hold: false },
+      { id: "b", subject: "Hidden", snippet: "No.", publish_hold: true },
+    ]);
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].title, "Rest");
+    assert.equal(hits[0].blurb, "Rest is a gift.");
+  });
+});
+
+describe("the episode script", () => {
+  test("blank parts are left out", () => {
+    assert.equal(spokenScript(["  Good morning. ", "", "  See you Sunday.  "]), "Good morning.\n\nSee you Sunday.");
+  });
+  test("a saved plan drops a broken piece and keeps the words", () => {
+    const plan = parsePlan({ intro: "Hello", pieces: [{ key: "x", source: "nope", title: "Nope" }, { key: "lib:1", source: "library", title: "Hath He Said", audio: "https://evil.example/a.mp3" }], audience: "men", men: [WALT] }, "2026-11-30");
+    assert.equal(plan.intro, "Hello");
+    assert.equal(plan.pieces.length, 1);
+    assert.equal(plan.pieces[0].title, "Hath He Said");
+    assert.deepEqual(plan.men, [WALT]);
+    assert.deepEqual(plan.weeks, ["2026-11-30"]);
+  });
+  test("library search matches title and row", () => {
+    const rows = matchLibrary([
+      { id: "1", title: "Hath He Said", series: "Attributes", row: "Devotional", status: "Recorded", duration: 60, description: "Promises", audio: null },
+      { id: "2", title: "The kitchen", series: "House Tour", row: "Bible Fact", status: "Recorded", duration: 40, description: "A room", audio: null },
+    ], "devotional");
+    assert.deepEqual(rows.map((row) => row.id), ["1"]);
+  });
+});
+
+describe("demo voicing caps", () => {
+  test("the live API is open for voicing and closed for setup", () => {
+    assert.equal(demoVoiceBase(true, undefined, "setup"), null);
+    assert.equal(demoVoiceBase(true, undefined, "voice"), "https://api.elevenlabs.io");
+    assert.equal(demoVoiceBase(true, "http://127.0.0.1:8817", "voice"), "http://127.0.0.1:8817");
+    assert.equal(demoVoiceBase(false, undefined, "setup"), "https://api.elevenlabs.io");
+  });
+  test("the caps live in one place", () => {
+    const src = readFileSync(new URL("../web/worker/demo-open.ts", import.meta.url), "utf8");
+    assert.match(src, /DEMO_VOICE_CHARS_MAX = 1_500/);
+    assert.match(src, /"byo-voice": \{ visitor: 1, total: 4, label: "voiced drafts" \}/);
+    assert.match(src, /"byo-script": \{ visitor: 3, total: 25, label: "scripts" \}/);
+  });
+});

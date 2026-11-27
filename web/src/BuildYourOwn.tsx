@@ -2,16 +2,21 @@
 // accomplish; Sonnet writes a spoken script; he edits it; Brian voices it as a private draft he can play
 // here. A draft is never added to the men's feed from this card.
 import { useEffect, useState } from "preact/hooks";
-import { ApiError, byoApi, type ByoDraft, type ByoView } from "./api";
+import { ApiError, byoApi, type ByoDraft, type ByoView, type VoiceNoteBody } from "./api";
 
 const words = (text: string) => (text.trim() ? text.trim().split(/\s+/).length : 0);
 const mins = (seconds: number) => `${Math.max(1, Math.round(seconds / 60))} min`;
 const stamp = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
 
-export function BuildYourOwn() {
+export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote }: { embedded?: boolean; scriptText?: string; onScript?: (script: string) => void; voiceNote?: VoiceNoteBody }) {
   const [view, setView] = useState<ByoView | null>(null);
   const [prompt, setPrompt] = useState("");
-  const [script, setScript] = useState("");
+  const [ownScript, setOwnScript] = useState("");
+  const script = scriptText ?? ownScript;
+  const setScript = (next: string) => {
+    if (onScript) onScript(next);
+    else setOwnScript(next);
+  };
   const [writing, setWriting] = useState(false);
   const [voicing, setVoicing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +43,7 @@ export function BuildYourOwn() {
     setVoicing(true);
     setError(null);
     try {
-      const { draft } = await byoApi.voice(script);
+      const { draft } = await byoApi.voice(script, voiceNote);
       setFresh(draft);
       load();
     } catch (e) {
@@ -48,10 +53,13 @@ export function BuildYourOwn() {
     }
   };
   return (
-    <section class="byo" aria-labelledby="byo-h">
+    <section class={embedded ? "byo in-builder" : "byo"} aria-labelledby="byo-h">
       <p class="tf-kicker">Podcast</p>
       <h2 id="byo-h">Build your own</h2>
-      <p class="tf-lead">Say what you want an episode to be about and what you want it to accomplish. Two Hats writes a script for you to edit, then Brian voices it as a private draft. Drafts stay here; they don't go to the men's feed.</p>
+      <p class="tf-lead">{embedded
+        ? "One segment of the episode above. Say what this part should do. Two Hats writes a script you can edit, then Brian can voice it on its own or with the rest of the episode. Drafts stay on this page. They are not added to the men's feed."
+        : "Say what you want an episode to be about and what you want it to accomplish. Two Hats writes a script for you to edit, then Brian voices it as a private draft. Drafts stay here; they don't go to the men's feed."}</p>
+      {view.demo && <p class="byo-meta">Demo visit: {view.demo.voicings_per_visitor} {view.demo.voicings_per_visitor === 1 ? "voicing" : "voicings"} of up to {view.demo.voice_chars.toLocaleString("en-US")} characters. {view.demo.voicings_per_day} voicings across every visitor today. {view.demo.scripts_per_visitor} scripts for this visit.</p>}
       <p class="pp-label" id="byo-prompt-l">Your instructions</p>
       <textarea
         id="byo-prompt"
@@ -87,7 +95,7 @@ export function BuildYourOwn() {
       {error && <p class="error" role="alert">{error}</p>}
       {fresh && (
         <div class="byo-fresh" role="status">
-          <p><strong>{fresh.title}</strong> · {mins(fresh.seconds)} · private draft</p>
+          <p><strong>{fresh.title}</strong> · {mins(fresh.seconds)} · private draft{fresh.for_label ? ` · For ${fresh.for_label}` : ""}</p>
           <audio controls preload="metadata" src={byoApi.audioUrl(fresh.id)} />
         </div>
       )}
@@ -98,7 +106,7 @@ export function BuildYourOwn() {
             {view.drafts.filter((d) => d.id !== fresh?.id).map((d) => (
               <li key={d.id}>
                 <span class="tf-t">{d.title}</span>
-                <span class="tf-m">{stamp(d.made_at)} · {mins(d.seconds)} · {d.words.toLocaleString("en-US")} words</span>
+                <span class="tf-m">{stamp(d.made_at)} · {mins(d.seconds)} · {d.words.toLocaleString("en-US")} words{d.for_label ? ` · For ${d.for_label}` : ""}</span>
                 <audio controls preload="none" src={byoApi.audioUrl(d.id)} />
               </li>
             ))}

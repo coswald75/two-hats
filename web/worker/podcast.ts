@@ -8,6 +8,7 @@ import { serviceClient } from "@two-hats/shared/supabase";
 import type { AudioEnv, AudioItem } from "./audio";
 import { elevenLabsCreds } from "./elevenlabs";
 import type { ConnectorEnv } from "./connectors";
+import { openingMonday } from "../src/builder-plan";
 import { addDays, chicagoDay, weekStartOf } from "./home";
 import { memberChurches, TeamRefusal, type Viewer } from "./team";
 import aristoi from "./content/aristoi-content.json";
@@ -101,7 +102,7 @@ export async function podcastPlan(env: PodcastEnv, viewer: Viewer, from: string 
   // A plain answer, not an error, so the board can quietly show the sample planner instead.
   if (viewer.kind === "leader" && !setUp(env, viewer)) return { available: false as const };
   const { r } = requireLeader(env, viewer);
-  const start = from && isMonday(from) ? from : weekStartOf(chicagoDay());
+  const start = openingMonday(from, chicagoDay(), EPISODES[0]?.date ?? chicagoDay(), EPISODES[EPISODES.length - 1]?.date ?? chicagoDay());
   const mondays = Array.from({ length: WEEKS_SHOWN }, (_, i) => addDays(start, i * 7));
   const db = serviceClient(env);
   const [uploaded, weeks, ships] = await Promise.all([
@@ -137,9 +138,9 @@ export async function podcastPlan(env: PodcastEnv, viewer: Viewer, from: string 
           const aristoi = aristoiDay(date, uploaded);
           const ship = shipped.find((s) => s.week_start === monday && s.day === day);
           const blocked = !aristoi
-            ? "No Aristoi episode for this day."
+            ? "No premade episode for this day."
             : aristoi.pieces_on_site < aristoi.pieces
-              ? `Aristoi's audio isn't on the site yet (${aristoi.pieces_on_site} of ${aristoi.pieces} pieces).`
+              ? `This week's series audio isn't on the site yet (${aristoi.pieces_on_site} of ${aristoi.pieces} pieces).`
               : !voicing
                 ? NO_VOICE
                 : null;
@@ -202,7 +203,7 @@ async function segment(env: PodcastEnv, segmentId: string, up: Uploaded): Promis
   const out = new Uint8Array(up.size);
   for (let i = 0; i < up.chunks; i++) {
     const buf = await env.AUDIO_KV!.get(segmentKey(segmentId, i), "arrayBuffer");
-    if (!buf) throw new TeamRefusal(409, "A piece of Aristoi's audio is missing on the site. Nothing was shipped.");
+    if (!buf) throw new TeamRefusal(409, "A piece of this week's audio is missing on the site. Nothing was shipped.");
     out.set(new Uint8Array(buf), i * CHUNK);
   }
   return stripId3(out);
@@ -225,10 +226,10 @@ export async function shipDay(env: PodcastEnv, viewer: Viewer, weekStart: string
   if (!env.AUDIO_KV) throw new TeamRefusal(503, "Audio storage isn't set up.");
   const date = addDays(weekStart, DAY_OFFSET[day]);
   const episode = BY_DATE.get(date);
-  if (!episode) throw new TeamRefusal(409, "No Aristoi episode for this day.");
+  if (!episode) throw new TeamRefusal(409, "No premade episode for this day.");
   const uploaded = await manifest(env);
   const recorded = episode.segments.filter((s) => s.recorded);
-  if (recorded.some((s) => !uploaded[s.segment_id])) throw new TeamRefusal(409, "Aristoi's audio isn't on the site yet. Nothing was shipped.");
+  if (recorded.some((s) => !uploaded[s.segment_id])) throw new TeamRefusal(409, "This week's series audio isn't on the site yet. Nothing was shipped.");
   const db = serviceClient(env);
   const { data: week, error } = await db.from("podcast_weeks").select("greeting,notes,farewell").eq("church_id", v.r.church_id).eq("week_start", weekStart).maybeSingle();
   if (error) throw new Error(`Podcast week read failed (${error.code}).`);

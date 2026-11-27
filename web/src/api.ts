@@ -149,19 +149,66 @@ export const podcastApi = {
   ship: (week_start: string, day: PodcastDayKey) => call<{ shipped: { at: string; seconds: number; title: string } }>("/api/team/podcast/ship", { week_start, day }),
 };
 
+export interface BrowseMan { id: string; name: string }
+export interface BrowseSermon {
+  id: string;
+  title: string;
+  preacher: string;
+  date: string | null;
+  series: string;
+  passage: string;
+  blurb: string;
+  audio: string | null;
+  seconds: number | null;
+}
+export interface BrowseText { id: string; kind: "sermon" | "library"; title: string; author: string; blurb: string }
+export interface BrowseCatalog {
+  men: BrowseMan[];
+  sermons: BrowseSermon[];
+  texts: BrowseText[];
+  term: string;
+  sermons_ready: boolean;
+  texts_ready: boolean;
+}
+export const browseApi = {
+  catalog: (q?: string) => call<BrowseCatalog>(`/api/team/podcast/browse${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+};
+
 /** Build your own: the pastor's instructions become a script he edits, then a private voiced draft. */
-export interface ByoDraft { id: string; title: string; seconds: number; words: number; made_at: string }
+export interface ByoPieceNote { title: string; audience: string; targets: string }
+export interface ByoDraft {
+  id: string;
+  title: string;
+  seconds: number;
+  words: number;
+  made_at: string;
+  for_label?: string | null;
+  targets_label?: string | null;
+  pieces?: ByoPieceNote[];
+}
+export interface ByoDemoCaps {
+  voice_chars: number;
+  voicings_per_visitor: number;
+  voicings_per_day: number;
+  scripts_per_visitor: number;
+}
+export interface VoiceNoteBody {
+  for?: { kind: "team" | "men"; person_ids?: string[] };
+  targets?: { weeks?: string[]; once?: string };
+  pieces?: { title: string; kind?: "team" | "men"; person_ids?: string[]; weeks?: string[]; once?: string }[];
+}
 export interface ByoView {
   voicing_ready: boolean;
   limits: { prompt_chars: number; script_words: number; scripts_per_day: number; voicings_per_day: number };
   scripts_left: number;
   voicings_left: number;
   drafts: ByoDraft[];
+  demo?: ByoDemoCaps;
 }
 export const byoApi = {
   view: () => call<ByoView>("/api/team/podcast/byo"),
   script: (prompt: string) => call<{ script: string; words: number; model: string | null }>("/api/team/podcast/byo/script", { prompt }),
-  voice: (script: string) => call<{ draft: ByoDraft }>("/api/team/podcast/byo/voice", { script }),
+  voice: (script: string, note?: VoiceNoteBody) => call<{ draft: ByoDraft }>("/api/team/podcast/byo/voice", { script, ...note }),
   audioUrl: (id: string) => `/api/team/podcast/byo/audio/${encodeURIComponent(id)}`,
 };
 

@@ -1,10 +1,10 @@
 // The leader's Podcast Planning page, design v1 (approved Nov 24): one week at a time, picked from week
 // tabs. His greeting, the dates and prayer requests, and his farewell across the top; then a card per
-// drive (Monday, Wednesday, Friday) with Aristoi's premade content, his time budget and Ship it.
+// drive (Monday, Wednesday, Friday) with the premade series, his time budget and Ship it.
 // Nothing here is public: a shipped episode goes only to the team's private feed.
 import { useEffect, useState } from "preact/hooks";
 import { ApiError, appleLink, connectorApi, feedApi, overcastLink, podcastApi, type TeamFeed, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
-import { BuildYourOwn } from "./BuildYourOwn";
+import { EpisodeBuilder } from "./EpisodeBuilder";
 import "./podcast-planning.css";
 
 const DAY_NAME: Record<PodcastDayKey, string> = { mon: "Monday", wed: "Wednesday", fri: "Friday" };
@@ -94,15 +94,15 @@ function DayCard({ week, day, voicing, onShipped }: { week: PodcastWeek; day: Po
           <p class="pp-date">{short(day.date)}{a ? ` · Week ${a.week}${a.episode}` : ""}</p>
         </div>
         {a && (waiting
-          ? <span class="pp-pill waiting">Waiting on Aristoi audio ({a.pieces_on_site} of {a.pieces})</span>
+          ? <span class="pp-pill waiting">Waiting on series audio ({a.pieces_on_site} of {a.pieces})</span>
           : <span class="pp-pill ready">{voicing ? "Ready to ship" : "Script ready"}</span>)}
       </div>
       {!a ? (
-        <p class="pp-none" id={`why-${week.week_start}-${day.day}`}>Not ready yet: no Aristoi episode for this day.</p>
+        <p class="pp-none" id={`why-${week.week_start}-${day.day}`}>Not ready yet: no premade episode for this day.</p>
       ) : (
         <>
           <h3 class="pp-theme">{a.week_theme}</h3>
-          <p class="pp-label">Premade Aristoi content</p>
+          <p class="pp-label">This week's series</p>
           <ul class="pp-chips">
             {recorded.map((s) => <li key={s.segment_id} class="pp-chip">{titleCase(s.slot)}</li>)}
             {open.map((s) => <li key={s.segment_id} class="pp-chip mute">{titleCase(s.slot)}</li>)}
@@ -136,9 +136,9 @@ function ShipButton({ week, day, voicing, onShipped }: { week: PodcastWeek; day:
   const a = day.aristoi;
   // One reason, the first thing in the way. No episode is said on the card itself, so nothing repeats here.
   const reason = !a
-    ? day.blocked ?? "No Aristoi episode for this day."
+    ? day.blocked ?? "No premade episode for this day."
     : a.pieces_on_site < a.pieces
-      ? "Waiting on Aristoi audio. It isn't on the site yet."
+      ? "Waiting on this week's audio. It isn't on the site yet."
       : missing
         ? "Write this week's greeting and farewell first."
         : !voicing
@@ -388,7 +388,7 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
             importers={importers}
             onChange={(next) => setPlan({ ...plan, weeks: plan.weeks.map((x) => (x.week_start === next.week_start ? next : x)) })}
           />
-          <BuildYourOwn />
+          <EpisodeBuilder week={week} />
         </>
       )}
     </div>
