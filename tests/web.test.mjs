@@ -2111,7 +2111,10 @@ describe("with Supabase secrets", () => {
 
         await page.goto("/bots/web");
         await page.getByRole("heading", { name: "Web Bot", level: 1 }).waitFor();
-        await page.getByText("Not enforced yet").waitFor();
+        // The demo explains the page instead of internal status (Nov 27 QA), and points to the working chat.
+        await page.locator(".bot-soon-kicker").filter({ hasText: "Sample plan" }).waitFor();
+        assert.equal(await page.getByText("Not enforced yet").count(), 0);
+        assert.equal(await page.getByRole("link", { name: "Open the Web Bot on your page" }).getAttribute("href"), "/demo/dmercer#tools");
         const web = await page.locator("main").innerText();
         assert.doesNotMatch(web, /ProvBot/);
         assert.doesNotMatch(web, /pastoralrag/i);
@@ -2121,6 +2124,14 @@ describe("with Supabase secrets", () => {
         await kicker.waitFor();
         const kickerColor = await kicker.evaluate((el) => getComputedStyle(el).color);
         assert.notEqual(kickerColor, "rgb(184, 71, 47)", "the waiting kicker is not rust");
+
+        const mine = (await (await page.request.get("/api/team/me")).json()).path;
+        if (mine) {
+          await page.goto(mine);
+          await page.locator(".demo-bar").filter({ hasText: "This is your own page" }).waitFor();
+        }
+        await page.goto("/demo/whammond");
+        await page.locator(".demo-bar").filter({ hasText: "one of your men's pages" }).waitFor();
 
         await page.goto("/connectors");
         await page.getByRole("heading", { name: "Connectors", level: 1 }).waitFor();
