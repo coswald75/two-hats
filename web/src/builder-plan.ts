@@ -149,6 +149,12 @@ export function describeVoiceNote(input: VoiceNoteInput | undefined, roster: Ros
   return { ok: true, forLabel: audience.label, targetsLabel: targetsLabel(input.targets?.weeks, input.targets?.once), pieces };
 }
 
+/** A voicing the list read has not caught up to yet still belongs at the top of recent drafts. */
+export function withNewDraft<T extends { id: string }>(drafts: T[], draft: T | null | undefined, limit = 10): T[] {
+  if (!draft || drafts.some((item) => item.id === draft.id)) return drafts;
+  return [draft, ...drafts].slice(0, limit);
+}
+
 export function spokenScript(parts: string[]): string {
   return parts.map((part) => part.replace(/\r\n/g, "\n").trim()).filter(Boolean).join("\n\n");
 }

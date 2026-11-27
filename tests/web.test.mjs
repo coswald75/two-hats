@@ -2753,6 +2753,53 @@ describe("with Supabase secrets", () => {
       }
     });
 
+    test("open demo: a voicing still lands in Your recent drafts when the next list read is stale", async () => {
+      const { set } = await openDemo();
+      const [name, value] = set.split("=");
+      const older = [
+        { id: "byo-aabbccddeeff", title: "Build your own, Nov 27, 2:50 PM", seconds: 170, words: 40, made_at: "2026-11-27T20:50:00.000Z" },
+        { id: "byo-112233445566", title: "Build your own, Nov 27, 2:21 PM", seconds: 141, words: 30, made_at: "2026-11-27T20:21:00.000Z" },
+      ];
+      const clip = { id: "byo-998877665544", title: "Build your own, Nov 27, 3:14 PM", seconds: 20, words: 8, made_at: "2026-11-27T21:14:00.000Z" };
+      let voiced = false;
+      const view = (left) => ({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          voicing_ready: true,
+          limits: { prompt_chars: 2000, script_words: 3000, scripts_per_day: 20, voicings_per_day: 6 },
+          scripts_left: 20,
+          voicings_left: left,
+          drafts: older,
+          demo: { voice_chars: 1500, voicings_per_visitor: 3, voicings_per_day: 25, scripts_per_visitor: 3, voicings_left_mine: left, voicings_left_all: 22 },
+        }),
+      });
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1280, height: 900 } });
+        await ctx.addCookies([{ name, value, url: base }]);
+        const page = await ctx.newPage();
+        await page.route("**/api/team/podcast/byo", (route) => {
+          if (route.request().method() !== "GET") return route.continue();
+          return route.fulfill(view(voiced ? 2 : 3));
+        });
+        await page.route("**/api/team/podcast/byo/voice", (route) => {
+          voiced = true;
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ draft: clip }) });
+        });
+        await page.goto("/podcasts");
+        await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
+        await page.getByText("Your recent drafts (2)").waitFor();
+        await page.getByRole("button", { name: "Voice my words" }).click();
+        await page.locator(".eb .byo-fresh").getByText("3:14 PM").waitFor();
+        await page.getByText("2 voiced drafts left for you today, of 3.").first().waitFor();
+        await page.getByText("Your recent drafts (3)").click();
+        await page.locator(".byo-drafts .tf-t", { hasText: "3:14 PM" }).waitFor();
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("open demo: voicing uses the real leader's saved ElevenLabs connector, keeps its caps, and never shows the key", async () => {
       // The real leader saves his own key on Connectors (sealed with CONNECTOR_KEY).
       const { who: sam } = await signInAs(SAM_USER);

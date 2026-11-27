@@ -18,6 +18,7 @@ import {
   sermonPath,
   fitDemoSpoken,
   spokenScript,
+  withNewDraft,
 } from "../web/src/builder-plan.ts";
 
 const WALT = "00000000-0000-4000-8000-0000000000d2";
@@ -106,6 +107,12 @@ describe("sermon browse filters", () => {
 });
 
 describe("the episode script", () => {
+  test("a clip missing from a stale list read stays at the top", () => {
+    const older = [{ id: "byo-aabbccddeeff" }, { id: "byo-112233445566" }];
+    const clip = { id: "byo-998877665544" };
+    assert.deepEqual(withNewDraft(older, clip).map((d) => d.id), [clip.id, older[0].id, older[1].id]);
+    assert.equal(withNewDraft(older, older[0]), older);
+  });
   test("blank parts are left out", () => {
     assert.equal(spokenScript(["  Good morning. ", "", "  See you Sunday.  "]), "Good morning.\n\nSee you Sunday.");
   });
