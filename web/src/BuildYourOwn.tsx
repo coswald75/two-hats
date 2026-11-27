@@ -1,7 +1,7 @@
 // "Build your own" on Podcast Planning: the pastor says what he wants an episode to be about and to
 // accomplish; Sonnet writes a spoken script; he edits it; Brian voices it as a private draft he can play
 // here. A draft is never added to the men's feed from this card.
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { ApiError, byoApi, type ByoDemoCaps, type ByoDraft, type ByoView, type VoiceNoteBody } from "./api";
 
 const words = (text: string) => (text.trim() ? text.trim().split(/\s+/).length : 0);
@@ -21,8 +21,7 @@ export const demoVoicingRules = (demo: ByoDemoCaps) =>
 
 const stamp = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
 
-export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote }: { embedded?: boolean; scriptText?: string; onScript?: (script: string) => void; voiceNote?: VoiceNoteBody }) {
-  const [view, setView] = useState<ByoView | null>(null);
+export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote, view, onRefresh }: { embedded?: boolean; scriptText?: string; onScript?: (script: string) => void; voiceNote?: VoiceNoteBody; view: ByoView | null; onRefresh: () => Promise<void> }) {
   const [prompt, setPrompt] = useState("");
   const [ownScript, setOwnScript] = useState("");
   const script = scriptText ?? ownScript;
@@ -35,8 +34,6 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
   const [voicing, setVoicing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fresh, setFresh] = useState<ByoDraft | null>(null);
-  const load = () => byoApi.view().then(setView, () => setView(null));
-  useEffect(() => { load(); }, []);
   if (!view) return null;
   const count = words(script);
   const voiceCap = view.demo?.voice_chars ?? null;
@@ -54,7 +51,7 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
     try {
       const r = await byoApi.script(ask);
       setScript(r.script);
-      load();
+      await onRefresh();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't write the script. Try again.");
     } finally {
@@ -67,7 +64,7 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
     try {
       const { draft } = await byoApi.voice(script, voiceNote);
       setFresh(draft);
-      load();
+      await onRefresh();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't voice it. Try again.");
     } finally {
@@ -135,11 +132,11 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
           <audio controls preload="metadata" src={byoApi.audioUrl(fresh.id)} />
         </div>
       )}
-      {view.drafts.filter((d) => d.id !== fresh?.id).length > 0 && (
+      {view.drafts.length > 0 && (
         <details class="byo-drafts">
-          <summary>Your recent drafts ({view.drafts.filter((d) => d.id !== fresh?.id).length})</summary>
+          <summary>Your recent drafts ({view.drafts.length})</summary>
           <ol>
-            {view.drafts.filter((d) => d.id !== fresh?.id).map((d) => (
+            {view.drafts.map((d) => (
               <li key={d.id}>
                 <span class="tf-t">{d.title}</span>
                 <span class="tf-m">{stamp(d.made_at)} · {mins(d.seconds)} · {d.words.toLocaleString("en-US")} words{d.for_label ? ` · For ${d.for_label}` : ""}</span>

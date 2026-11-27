@@ -2725,6 +2725,34 @@ describe("with Supabase secrets", () => {
       assert.deepEqual(view.drafts, [], "a visitor sees only his own drafts");
     });
 
+    test("open demo: one voicing refreshes every counter and the drafts list without a reload", async () => {
+      const { set } = await openDemo();
+      const [name, value] = set.split("=");
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1280, height: 900 } });
+        await ctx.addCookies([{ name, value, url: base }]);
+        const page = await ctx.newPage();
+        // Its own visitor, so this voicing does not spend the shared local cap the other tests read.
+        await page.route("**/api/**", (route) => route.continue({ headers: { ...route.request().headers(), "cf-connecting-ip": "203.0.113.44" } }));
+        await page.goto("/podcasts");
+        await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
+        await page.getByRole("button", { name: /Use a short line/ }).click();
+        const before = "3 voiced drafts left for you today, of 3.";
+        await page.getByText(before).first().waitFor();
+        assert.equal(await page.getByText(before).count(), 3, "the episode, the Build your own note, and the script line start together");
+        await page.getByRole("button", { name: "Voice my words" }).click();
+        await page.locator(".byo-fresh").first().waitFor();
+        const after = "2 voiced drafts left for you today, of 3.";
+        await page.getByText(after).first().waitFor();
+        assert.equal(await page.getByText(before).count(), 0);
+        assert.equal(await page.getByText(after).count(), 3, "all three counters move together");
+        await page.getByText("Your recent drafts (1)").waitFor();
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("open demo: voicing uses the real leader's saved ElevenLabs connector, keeps its caps, and never shows the key", async () => {
       // The real leader saves his own key on Connectors (sealed with CONNECTOR_KEY).
       const { who: sam } = await signInAs(SAM_USER);
