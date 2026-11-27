@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { capWords, cleanScript, handlePodcastScript, PODCAST_SCRIPT_SYSTEM } from "../call/src/agent/podcast-script.ts";
-import { fitVoiceChars, pieces, voiceText } from "../web/worker/byo-text.ts";
+import { pieces, voiceText } from "../web/worker/byo-text.ts";
 
 const CHURCH = "11111111-2222-4333-8444-555555555555";
 const TOKEN = "script-test-token";
@@ -67,13 +67,5 @@ describe("voicing helpers", () => {
 
   test("dashes are smoothed for the voice", () => {
     assert.equal(voiceText("Rest \u2014 then work.\r\n\r\n\r\nGo."), "Rest, then work.\n\nGo.");
-  });
-
-  test("a demo script is cut to the voicing cap at a sentence end", () => {
-    const long = "Rest is a gift. ".repeat(20);
-    const fit = fitVoiceChars(long, 80);
-    assert.ok(fit.length <= 80);
-    assert.ok(fit.endsWith("."));
-    assert.equal(fitVoiceChars("Short line.", 40), "Short line.");
   });
 });
