@@ -1176,7 +1176,7 @@ test("activity never includes answer bodies or scores, and still counts unshared
     care: { person_id: "", people: 0, last_at: null },
     usage: [
       { person_id: "", tool: "His page", at: "2026-11-24T18:00:00Z" },
-      { person_id: "", tool: "Self-check", at: "2026-11-08T18:00:00Z", detail: "must never appear" },
+      { person_id: "", tool: "Self check", at: "2026-11-08T18:00:00Z", detail: "must never appear" },
     ],
   });
   const answers = activity.used.find((u) => u.tool === "Practice answers");
@@ -1184,10 +1184,10 @@ test("activity never includes answer bodies or scores, and still counts unshared
   assert.equal(answers.private, true);
   assert.match(answers.note, /private/);
   assert.equal(answers.count_label, "2 written, 0 shared");
-  const check = activity.used.find((u) => u.tool === "Self-check");
+  const check = activity.used.find((u) => u.tool === "Self check");
   assert.ok(check);
   assert.equal(check.count_label, "Completed, not shared");
   assert.equal(JSON.stringify(activity).includes("must never appear"), false);
-  assert.equal(activity.unused.some((u) => u.tool === "Self-check"), false);
+  assert.equal(activity.unused.some((u) => u.tool === "Self check"), false);
   assert.equal(JSON.stringify(activity).includes("\u2014"), false);
 });

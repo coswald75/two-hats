@@ -50,6 +50,7 @@ import { currentWeekStart, decorateIcal, forgetIcal, internalCalendar, refreshIc
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
 import { BYO_CHARS_MAX, BYO_PROMPT_MAX, byoAudio, byoScript, byoView, byoVoice, type ByoEnv } from "./byo-podcast";
 import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
+import { examFeedback, type StudyEnv } from "./study-extras";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { activityView, recordPlayed } from "./activity";
 import { chat, currentMember, memberChurches, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamSignInOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
@@ -129,7 +130,7 @@ export class MockChurchStore extends BaseMockStore implements PlannerStore {
   }
 }
 
-interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv, HomeEnv, AudioEnv, PodcastEnv, ByoEnv, ConnectorEnv {
+interface Env extends IdentityEnv, CallAnnouncementEnv, TeamEnv, HomeEnv, StudyEnv, AudioEnv, PodcastEnv, ByoEnv, ConnectorEnv {
   MOCK_STORE: DurableObjectNamespace<MockChurchStore>;
   ASSETS: Fetcher;
   /** Public OAuth client id. Absent until Planning Center is set up, and the intake then stays on sample data. */
@@ -313,6 +314,7 @@ const noteSchema = z.object({ item_id: z.string().uuid(), kind: z.enum(["seen", 
 const playedSchema = z.object({ item_id: z.string().min(1).max(80) });
 const wallSchema = z.object({ kind: z.enum(["cheer", "prayer", "win"]), body: z.string().max(2_000), about_person_id: z.string().uuid().nullable().optional(), pastor_only: z.boolean().optional() });
 const postIdSchema = z.object({ post_id: z.string().uuid(), on: z.boolean().optional() });
+const feedbackSchema = z.object({ week: z.number().int().min(1).max(104), answer: z.string().max(6_000) });
 const studySchema = z.object({ key: z.string().max(40), status: z.enum(["done", "known", "again", "answer", "clear"]), body: z.string().max(8_000).optional(), shared: z.boolean().optional() });
 const sendSchema = z.object({ type: z.enum(["assignment", "devotional", "announcement", "todo"]), title: z.string().max(400), body: z.string().max(10_000).optional(), scripture_ref: z.string().max(400).optional(), media_url: z.string().max(600).optional(), due_on: z.string().max(20).optional(), to: z.string().max(64), draft: z.boolean().optional() });
 const itemIdSchema = z.object({ item_id: z.string().uuid() });
@@ -356,6 +358,7 @@ async function teamRoute(request: Request, env: Env, url: URL) {
     if (pathname === "/api/team/care" && isPost) return json(await logCare(env, viewer, await bodyOf(request, careSchema)));
     if (pathname === "/api/team/care/delete" && isPost) return json(await removeCare(env, viewer, (await bodyOf(request, careIdSchema)).id));
     if (pathname === "/api/team/study" && isPost) return json(await markStudy(env, viewer, await bodyOf(request, studySchema)));
+    if (pathname === "/api/team/study/feedback" && isPost) return json(await examFeedback(env, viewer, await bodyOf(request, feedbackSchema)));
     if (pathname === "/api/team/lead" && get) return json(await leadView(env, viewer));
     if (pathname === "/api/team/lead/send" && isPost) return json(await sendNote(env, viewer, await bodyOf(request, sendSchema)));
     if (pathname === "/api/team/lead/publish" && isPost) return json(await publishDraft(env, viewer, (await bodyOf(request, itemIdSchema)).item_id));

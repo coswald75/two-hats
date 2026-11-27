@@ -1345,6 +1345,7 @@ describe("with Supabase secrets", () => {
   let eleven;
   let scripter;
   const scriptAsks = [];
+  const feedbackAsks = [];
   const SCRIPT_TOKEN = randomBytes(16).toString("hex");
   const id3 = Buffer.concat([Buffer.from("ID3"), Buffer.from([4, 0, 0, 0, 0, 0, 5]), Buffer.from("xxxxx")]);
   const voiceBytes = (n) => Buffer.alloc(16_000 * 2, 0x10 + n);
@@ -1461,6 +1462,17 @@ describe("with Supabase secrets", () => {
           res.writeHead(403, { "content-type": "application/json" });
           return res.end(JSON.stringify({ error: "forbidden" }));
         }
+        if (req.url === "/exam-feedback") {
+          feedbackAsks.push(JSON.parse(raw || "null"));
+          res.writeHead(200, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ feedback: { summary: "Clear and warm. Add why Scripture rules every other doctrine.", points: [
+            { point: "God speaks", hit: true, note: "You said it plainly." },
+            { point: "Scripture over experience", hit: false, note: "Say why we start with the Word." },
+            { point: "Inspiration", hit: true, note: "Good." },
+            { point: "Sufficiency", hit: false, note: "Name it." },
+            { point: "Why it matters", hit: true, note: "Good." },
+          ], verse: { reference: "2 Timothy 3:16-17", text: "All Scripture is breathed out by God." } } }));
+        }
         scriptAsks.push(JSON.parse(raw || "null"));
         const para = "Good morning, men. Rest is a gift from God, not a reward for finishing. ".repeat(30).trim();
         res.writeHead(200, { "content-type": "application/json" });
@@ -1468,7 +1480,7 @@ describe("with Supabase secrets", () => {
       });
     });
     await new Promise((resolve) => scripter.listen(8822, resolve));
-    base = await startWorker(8803, { PODCAST_SCRIPT_TOKEN: SCRIPT_TOKEN, PODCAST_SCRIPT_URL: "http://localhost:8822/podcast-script", LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_CLIENT_SECRET: PCO_SECRET, PCO_API_URL: "http://localhost:8818", DEMO_CHURCH_ID: "00000000-0000-4000-8000-0000000000d0", DEMO_LEADER_EMAIL, DEMO_LEADER_PASSCODE: DEMO_PASSCODE, DEMO_TEAM_PASSWORD }, "web", { seed: seedAudio });
+    base = await startWorker(8803, { EXAM_FEEDBACK_TOKEN: SCRIPT_TOKEN, EXAM_FEEDBACK_URL: "http://localhost:8822/exam-feedback", PODCAST_SCRIPT_TOKEN: SCRIPT_TOKEN, PODCAST_SCRIPT_URL: "http://localhost:8822/podcast-script", LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_CLIENT_SECRET: PCO_SECRET, PCO_API_URL: "http://localhost:8818", DEMO_CHURCH_ID: "00000000-0000-4000-8000-0000000000d0", DEMO_LEADER_EMAIL, DEMO_LEADER_PASSCODE: DEMO_PASSCODE, DEMO_TEAM_PASSWORD }, "web", { seed: seedAudio });
   }, { timeout: 120_000 });
   after(() => {
     prepKing?.close();
@@ -2709,6 +2721,61 @@ describe("with Supabase secrets", () => {
       assert.ok(row.last_seen_at, "his own visit counts");
     });
 
+    test("written exam feedback: his own answer, the week's own question, private, capped per day", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const dave = await signInMan("dave@example.com");
+      assert.equal((await client(base).post("/api/team/study/feedback", { week: 6, answer: "x" })).status, 401);
+      assert.equal((await dave.post("/api/team/study/feedback", { week: 2, answer: "No question this week." })).status, 400, "week 2 has no exam question");
+      assert.equal((await dave.post("/api/team/study/feedback", { week: 6, answer: "  " })).status, 400);
+      const ok = await dave.post("/api/team/study/feedback", { week: 6, answer: "Scripture is God's own word, so it rules what we believe." });
+      assert.equal(ok.status, 200);
+      const { feedback, left } = await ok.json();
+      assert.equal(feedback.points.length, 5);
+      assert.equal(feedback.verse.reference, "2 Timothy 3:16-17");
+      assert.equal(left, 9);
+      const ask = feedbackAsks.at(-1);
+      assert.equal(ask.week, 6);
+      assert.match(ask.question, /what we believe about Scripture/);
+      assert.match(ask.answer, /rules what we believe/);
+      // Nothing is stored: the pastor's view and the database never see it.
+      assert.equal(JSON.stringify(await (await sam.get("/api/team/lead")).json()).includes("rules what we believe"), false);
+      assert.equal((await rows("select count(*)::int as n from twohats.study_marks where body like '%rules what we believe%'")).at(0).n, 0);
+      for (let i = 0; i < 9; i++) assert.equal((await dave.post("/api/team/study/feedback", { week: 7, answer: "No, God does not lie." })).status, 200);
+      const capped = await dave.post("/api/team/study/feedback", { week: 7, answer: "Again." });
+      assert.equal(capped.status, 429);
+    });
+
+    test("the self-sabotage check: a private tick on a check week, counted on Activity, no scores", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const dave = await signInMan("dave@example.com");
+      assert.equal((await dave.post("/api/team/study", { key: "check:7", status: "done" })).status, 400, "week 7 has no check");
+      assert.equal((await dave.post("/api/team/study", { key: "check:6", status: "known" })).status, 400);
+      assert.equal((await dave.post("/api/team/study", { key: "check:6", status: "done" })).status, 200);
+      assert.equal((await homeOf(dave, "/grace/dturner")).study.marks["check:6"].status, "done");
+      const seen = await homeOf(sam, "/grace/dturner");
+      assert.equal(seen.study.marks["check:6"].status, "done", "the pastor sees that it was used");
+      assert.equal(seen.study.marks["check:6"].body, null);
+      const activity = await (await sam.get("/api/team/activity?path=/grace/dturner")).json();
+      const check = activity.used.find((u) => u.tool === "Self check");
+      assert.ok(check);
+      assert.equal(check.count_label, "Completed, not shared");
+      const stored = await rows("select detail from twohats.usage_events where person_id = $1 and tool = $2", [DAVE, "Self check"]);
+      assert.ok(stored.length >= 1 && stored.every((r) => !r.detail));
+      assert.equal((await dave.post("/api/team/study", { key: "check:6", status: "clear" })).status, 200);
+      assert.equal((await homeOf(dave, "/grace/dturner")).study.marks["check:6"], undefined);
+    });
+
+    test("the pastor never gets the words of an unshared answer", async () => {
+      const { who: sam } = await signInAs(SAM_USER);
+      const dave = await signInMan("dave@example.com");
+      assert.equal((await dave.post("/api/team/study", { key: "answer:8", status: "answer", body: "Only mine to read.", shared: false })).status, 200);
+      assert.equal((await homeOf(dave, "/grace/dturner")).study.marks["answer:8"].body, "Only mine to read.");
+      const seen = await homeOf(sam, "/grace/dturner");
+      assert.equal(seen.study.marks["answer:8"].body, null);
+      assert.equal(seen.study.marks["answer:8"].status, "answer");
+      assert.equal(JSON.stringify(seen).includes("Only mine to read."), false);
+    });
+
     test("the week's rhythm, brother pairs, and the care log: his own, minimal, and counts only on Lead", async () => {
       const BEN = "00000000-0000-4000-8000-000000000013";
       const { who: sam } = await signInAs(SAM_USER);
@@ -2940,6 +3007,12 @@ describe("with Supabase secrets", () => {
         await page.screenshot({ path: `${OUT}home-today.png`, fullPage: true });
         await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Study" }).click();
         await page.getByRole("heading", { name: "Study to show yourself approved" }).waitFor();
+        // Week 6 (his pastor set it): the Pride & Anger check opens the live tool, and feedback sits by Save.
+        const checkLink = page.getByRole("link", { name: "Take this week's check" });
+        await checkLink.waitFor();
+        assert.equal(await checkLink.getAttribute("href"), "https://sovgracekc.org/self-sabotage/");
+        await page.getByLabel("I took it").waitFor();
+        await page.getByRole("button", { name: "Get feedback" }).waitFor();
         await page.screenshot({ path: `${OUT}home-study.png`, fullPage: true });
         await page.getByRole("tab", { name: "Memory palace" }).click();
         await page.getByRole("button", { name: /Front Porch/ }).click();

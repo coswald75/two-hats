@@ -1,7 +1,7 @@
 // The ordination path, one week at a time, and the memory palace for Bible knowledge.
 import { useMemo, useState } from "preact/hooks";
 import { ApiError } from "../api";
-import { audioSrc, esvLink, home, isScripture, lessonFor, minutes, heard, weekOf, type Content, type HomeData, type Room, type Week } from "./model";
+import { audioSrc, checksIn, esvLink, home, isScripture, lessonFor, minutes, heard, weekOf, SELF_CHECK_URL, type Content, type ExamFeedback, type HomeData, type Room, type Week } from "./model";
 
 function Readings({ text }: { text: string }) {
   return (
@@ -24,6 +24,24 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const lesson = lessonFor(content, n);
+  const checks = checksIn(week.touch);
+  const checked = data.study.marks[`check:${n}`]?.status === "done";
+  const [feedback, setFeedback] = useState<ExamFeedback | null>(null);
+  const [thinking, setThinking] = useState(false);
+
+  const getFeedback = async () => {
+    if (thinking || !answer.trim()) return;
+    setThinking(true);
+    setNote(null);
+    setFeedback(null);
+    try {
+      setFeedback((await home.feedback(n, answer)).feedback);
+    } catch (failure) {
+      setNote(failure instanceof ApiError ? failure.message : "Couldn't get feedback just now. Try again.");
+    } finally {
+      setThinking(false);
+    }
+  };
 
   const save = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
@@ -57,6 +75,15 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
         <>
           <h3 class="hb-h3">Also this week</h3>
           <p class="hb-muted">{week.touch}</p>
+          {checks.length > 0 && (own ? (
+            <div class="hb-check-row">
+              <a class="hb-btn ghost" href={SELF_CHECK_URL} target="_blank" rel="noopener">Take this week's check</a>
+              <label class="hb-check"><input type="checkbox" checked={checked} disabled={busy} onChange={(e) => { const on = e.currentTarget.checked; save(() => home.mark(`check:${n}`, on ? "done" : "clear"), on ? "Noted. Your scores stay in the check tool." : "Unticked."); }} /> I took it</label>
+              <p class="hb-muted small">This week: {checks.join(", ")}. Your scores stay private to you. Your pastor only sees that you took it.</p>
+            </div>
+          ) : (
+            <p class="hb-muted small">{checked ? "Self-sabotage check used ✓" : "Self-sabotage check not used yet"}</p>
+          ))}
         </>
       )}
       {week.prompt && (
@@ -67,10 +94,30 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
             <form class="hb-form" onSubmit={(e) => { e.preventDefault(); save(() => home.mark(`answer:${n}`, "answer", answer, shared), shared ? "Saved, and shared with your pastor." : "Saved for you only."); }}>
               <label class="hb-field"><span>Your answer, in your own words (5 to 7 sentences)</span><textarea rows={6} maxLength={6000} value={answer} onInput={(e) => setAnswer(e.currentTarget.value)} /></label>
               <label class="hb-check"><input type="checkbox" checked={shared} onChange={(e) => setShared(e.currentTarget.checked)} /> Let my pastor read it</label>
-              <button class="hb-btn" disabled={busy || !answer.trim()}>Save my answer</button>
+              <div class="hb-row tight">
+                <button class="hb-btn" disabled={busy || !answer.trim()}>Save my answer</button>
+                <button type="button" class="hb-btn ghost" disabled={thinking || !answer.trim()} onClick={getFeedback}>{thinking ? "Reading your answer…" : "Get feedback"}</button>
+              </div>
             </form>
+          ) : saved ? (
+            <p class="hb-reply"><span>His answer{saved.shared ? "" : " (private)"}</span>{saved.shared && saved.body ? saved.body : "He kept this one to himself."}</p>
           ) : (
-            saved?.body && <p class="hb-reply"><span>His answer{saved.shared ? "" : " (private)"}</span>{saved.shared ? saved.body : "He kept this one to himself."}</p>
+            <p class="hb-muted">No answer saved yet.</p>
+          )}
+          {own && feedback && (
+            <div class="hb-reply hb-feedback" aria-live="polite">
+              <span>Feedback (only you can see this)</span>
+              <p>{feedback.summary}</p>
+              <ul class="hb-points">
+                {feedback.points.map((p, i) => (
+                  <li key={i} class={p.hit ? "hit" : "miss"}><b aria-label={p.hit ? "Covered" : "Missing"}>{p.hit ? "✓" : "○"}</b> <strong>{p.point}.</strong> {p.note}</li>
+                ))}
+              </ul>
+              {feedback.verse && (
+                <p class="hb-verse">One verse to add: <a href={esvLink(feedback.verse.reference)} target="_blank" rel="noopener">{feedback.verse.reference}</a>{feedback.verse.text ? <> "{feedback.verse.text}" (ESV)</> : " (ESV)"}</p>
+              )}
+              <button type="button" class="hb-link small" onClick={() => setFeedback(null)}>Try again</button>
+            </div>
           )}
           {own && spoken && (
             <div class="hb-reply">

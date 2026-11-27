@@ -287,7 +287,7 @@ async function writeCached(href: string, passage: EsvPassage): Promise<void> {
   }
 }
 
-async function fetchPassage(reference: string, apiKey: string, fetchImpl: typeof fetch): Promise<EsvPassage | null> {
+export async function fetchPassage(reference: string, apiKey: string, fetchImpl: typeof fetch): Promise<EsvPassage | null> {
   const href = passageUrl(reference);
   const cached = await readCached(href);
   if (cached?.text) return cached;

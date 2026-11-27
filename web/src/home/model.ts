@@ -40,6 +40,24 @@ export interface Post {
   mine: boolean;
 }
 
+export interface ExamFeedback {
+  summary: string;
+  points: { point: string; hit: boolean; note: string }[];
+  verse: { reference: string; text: string | null } | null;
+}
+
+/** The live Self-Sabotage Stopper. Scores stay in that tool; Two Hats records only that he used it. */
+export const SELF_CHECK_URL = "https://sovgracekc.org/self-sabotage/";
+
+/** The week's self-sabotage tests, from its "Also this week" line (the 🛡 items). Same rule as the worker. */
+export function checksIn(touch: string | null | undefined): string[] {
+  return (touch ?? "")
+    .split(/\s*·\s*/)
+    .filter((part) => part.includes("\u{1F6E1}"))
+    .map((part) => part.replace(/\u{1F6E1}\uFE0F?/u, "").replace(/\btests?\b/gi, "").trim())
+    .filter(Boolean);
+}
+
 export interface Mark {
   status: "done" | "known" | "again" | "answer";
   body: string | null;
@@ -203,6 +221,7 @@ export const home = {
   pray: (post_id: string, on: boolean) => call<{ ok: true }>("/api/team/wall/pray", { post_id, on }),
   hide: (post_id: string) => call<{ ok: true }>("/api/team/wall/hide", { post_id }),
   mark: (key: string, status: Mark["status"] | "clear", body?: string, shared?: boolean) => call<{ ok: true }>("/api/team/study", { key, status, body, shared }),
+  feedback: (week: number, answer: string) => call<{ feedback: ExamFeedback; left: number }>("/api/team/study/feedback", { week, answer }),
   lead: () => call<LeadData>("/api/team/lead"),
   feed: () => call<{ url: string | null; items: { id: string; title: string; seconds: number; at: string }[]; can_manage: boolean }>("/api/team/feed"),
   send: (note: { type: SendType; title: string; body?: string; scripture_ref?: string; media_url?: string; due_on?: string; to: string; draft?: boolean }) => call<{ id: string; draft: boolean }>("/api/team/lead/send", note),
