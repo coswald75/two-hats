@@ -2,6 +2,7 @@
 // ordination path, and the leader's side (send, see the team, set roles). Everything goes through the
 // service client, scoped to the viewer's church; a man only ever writes rows as himself.
 import { serviceClient, type ServiceClient } from "@two-hats/shared/supabase";
+import { demoChurchId } from "@two-hats/shared/identity";
 import { TeamRefusal, type TeamEnv, type TeamMan, type Viewer } from "./team";
 import { recordPageVisit, recordUsage } from "./activity";
 import curriculum from "./content/curriculum.json";
@@ -212,7 +213,7 @@ export async function homeView(env: HomeEnv, viewer: Viewer, page: TeamMan) {
       viewer: viewer.kind,
       can_lead: viewer.kind === "leader",
     },
-    church: { name: r.church_name, call_line: env.CALL_LINE_NUMBER?.trim() || null },
+    church: { name: r.church_name, call_line: env.CALL_LINE_NUMBER?.trim() || null, demo: r.church_id === demoChurchId(env) },
     notes: items.map((i) => ({
       id: i.id,
       type: i.type,

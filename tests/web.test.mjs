@@ -1928,6 +1928,10 @@ describe("with Supabase secrets", () => {
       assert.equal((await walt.get("/api/board")).status, 401);
       const home = await (await walt.get("/api/team/home?path=/demo/whammond")).text();
       assert.equal(home.includes("Turner") || home.includes("An episode due this week"), false);
+      // The demo church is flagged, so its Study page shows a note, not the real self-sabotage tool.
+      assert.equal(JSON.parse(home).church.demo, true);
+      assert.equal((await walt.post("/api/team/study", { key: "check:6", status: "done" })).status, 200, "the I took it tick works on demo data");
+      assert.equal((await (await walt.get("/api/team/home?path=/demo/whammond")).json()).study.marks["check:6"].status, "done");
       // The real team still signs in with its own password.
       assert.equal((await client(base).post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
     });
