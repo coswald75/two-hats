@@ -21,7 +21,7 @@ export const demoVoicingRules = (demo: ByoDemoCaps) =>
 
 const stamp = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
 
-export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote, view, onRefresh }: { embedded?: boolean; scriptText?: string; onScript?: (script: string) => void; voiceNote?: VoiceNoteBody; view: ByoView | null; onRefresh: () => Promise<void> }) {
+export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote, view, onRefresh }: { embedded?: boolean; scriptText?: string; onScript?: (script: string) => void; voiceNote?: VoiceNoteBody; view: ByoView | null; onRefresh: (draft?: ByoDraft) => Promise<void> }) {
   const [prompt, setPrompt] = useState("");
   const [ownScript, setOwnScript] = useState("");
   const script = scriptText ?? ownScript;
@@ -64,7 +64,7 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
     try {
       const { draft } = await byoApi.voice(script, voiceNote);
       setFresh(draft);
-      await onRefresh();
+      await onRefresh(draft);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't voice it. Try again.");
     } finally {

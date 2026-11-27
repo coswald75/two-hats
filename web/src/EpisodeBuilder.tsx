@@ -21,6 +21,7 @@ import {
   PLAN_KEY,
   blankPlan,
   fitDemoSpoken,
+  withNewDraft,
   matchLibrary,
   parsePlan,
   publicAudioUrl,
@@ -139,9 +140,13 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
   const [fresh, setFresh] = useState<ByoDraft | null>(null);
   const [byo, setByo] = useState<ByoView | null>(null);
   const demo: ByoDemoCaps | null = byo?.demo ?? null;
-  const refreshByo = async () => {
+  const justVoiced = useRef<ByoDraft | null>(null);
+  const refreshByo = async (draft?: ByoDraft) => {
+    if (draft) justVoiced.current = draft;
     try {
-      setByo(await byoApi.view());
+      const next = await byoApi.view();
+      // The list store can lag the voicing response, so the clip we just made stays on the list.
+      setByo({ ...next, drafts: withNewDraft(next.drafts, justVoiced.current) });
     } catch {
       // A failed refresh leaves the counts and drafts already on the page.
     }
@@ -288,6 +293,7 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
     setError(null);
     try {
       const { draft } = await byoApi.voice(words, note());
+      justVoiced.current = draft;
       setFresh(draft);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't voice the episode. Try again.");
