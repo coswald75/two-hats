@@ -526,7 +526,7 @@ async function route(request: Request, env: Env) {
   }
   // Providence's data inventory for the Web Bot page. Never sent to the demo church.
   if (pathname === "/api/bots/web/inventory" && request.method === "GET") {
-    if (isOpenDemo(props) || props.church_id === DEMO_CHURCH_ID || props.church_id === demoChurchId(env)) return json({ error: "Not found." }, 404);
+    if (isOpenDemo(props) || props.church_id === demoChurchId(env)) return json({ error: "Not found." }, 404);
     return json(PROVBOT_INVENTORY);
   }
   if (pathname === "/api/bots/web" && (request.method === "GET" || isPost)) {
