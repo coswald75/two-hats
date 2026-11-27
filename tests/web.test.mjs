@@ -2539,6 +2539,9 @@ describe("with Supabase secrets", () => {
           await page.locator(".account").getByRole("link", { name: "My home page" }).waitFor();
           const out = page.locator(".account").getByRole("button", { name: "Sign out" });
           await out.waitFor();
+          // Measure once the lockup image and fonts have settled, so nothing moves mid-measure.
+          await page.waitForLoadState("networkidle");
+          await page.evaluate(async () => { await document.fonts.ready; await Promise.all([...document.images].map((img) => img.complete ? null : img.decode().catch(() => null))); });
           const links = page.locator(".account .text-link");
           const boxes = [];
           for (let i = 0; i < (await links.count()); i++) boxes.push(await links.nth(i).boundingBox());
