@@ -1868,7 +1868,7 @@ describe("with Supabase secrets", () => {
         await page.getByRole("heading", { name: "Publish to the team feed", level: 2 }).waitFor();
         await page.getByRole("heading", { name: "Oh, and another thing", level: 3 }).waitFor();
         await page.getByText("Your own words.", { exact: true }).waitFor();
-        await page.getByText("Publishes this day's episode to the men's private feed.").first().waitFor();
+        await page.locator(".pp-hint", { hasText: "Publishes this day's episode to the men's private feed." }).first().waitFor();
         await page.getByText(/A short add-on near the end\./).waitFor();
         await page.getByText("Brian is the AI narrator voice that reads your words aloud.").waitFor();
         assert.equal(await page.getByText("The demo doesn't make real links.").count(), 0, "a real church still gets its own feed, not the sample");
@@ -2329,12 +2329,12 @@ describe("with Supabase secrets", () => {
         await ctx.addCookies([{ name, value, url: base }]);
         const page = await ctx.newPage();
         await page.goto("/podcasts");
-        await page.getByRole("heading", { name: "Build an episode", level: 2 }).waitFor();
+        await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
         await page.getByText("Sample link: this is what your men would add in Apple Podcasts. The demo doesn't make real links.").waitFor();
         await page.getByText("https://twohats.example/feed/sample/podcast.xml").waitFor();
         assert.equal(await page.getByRole("button", { name: "Make the team's feed link" }).count(), 0);
         await page.getByText("Your own words.", { exact: true }).waitFor();
-        await page.getByText("Publishes this day's episode to the men's private feed.").first().waitFor();
+        await page.locator(".pp-hint", { hasText: "Publishes this day's episode to the men's private feed." }).first().waitFor();
         await page.getByText(/A short add-on near the end\./).waitFor();
         await page.getByText("Brian is the AI narrator voice that reads your words aloud.").waitFor();
         assert.equal(await page.getByText("a minute or two").count(), 0);
@@ -2458,17 +2458,21 @@ describe("with Supabase secrets", () => {
         await page.goto("/podcasts");
         await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
         await page.getByRole("heading", { name: "Publish to the team feed", level: 2 }).waitFor();
+        await page.getByText("Sample link: this is what your men would add in Apple Podcasts. The demo doesn't make real links.").waitFor();
+        await page.getByText("https://twohats.example/feed/sample/podcast.xml").waitFor();
+        assert.equal(await page.getByRole("button", { name: "Make the team's feed link" }).count(), 0);
+        await page.getByText("Your own words.", { exact: true }).waitFor();
+        await page.locator(".pp-hint", { hasText: "Publishes this day's episode to the men's private feed." }).first().waitFor();
+        await page.getByText(/A short add-on near the end\./).waitFor();
+        await page.getByText("Brian is the AI narrator voice that reads your words aloud.").waitFor();
+        assert.equal(await page.getByText("a minute or two").count(), 0);
+        const caps = await (await who.get("/api/team/podcast/byo")).json();
+        const capLabel = caps.demo.voice_chars.toLocaleString("en-US");
+        await page.getByText(new RegExp(`/ ${capLabel} characters`)).first().waitFor();
         await page.screenshot({ path: `${OUT}podcast-page-replace-1440.png`, fullPage: true });
         const intro = page.getByLabel("Your intro");
         await intro.fill("Vandalized greeting");
         await page.getByLabel("Notes").click();
-        await page.getByText(/That's turned off in the demo/).first().waitFor();
-        const make = page.getByRole("button", { name: "Make the team's feed link" });
-        if (await make.count()) await make.click();
-        else {
-          await page.getByRole("button", { name: "Make a new link" }).click();
-          await page.getByRole("button", { name: "Make new link" }).click();
-        }
         await page.getByText(/That's turned off in the demo/).first().waitFor();
         const ship = page.getByRole("button", { name: /Monday, Nov 30/ });
         await ship.click();

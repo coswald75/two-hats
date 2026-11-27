@@ -282,15 +282,11 @@ export function TeamFeedCard() {
           </>
         ) : (
           <>
-            {demo && (
-              <>
-                <p class="tf-sample">Sample link, so you can see the shape. It is not a real feed, and nobody is subscribed to it.</p>
-                <div class="tf-link">
-                  <code aria-label="Sample feed link">{SAMPLE_FEED}</code>
-                </div>
-              </>
+            {demo ? (
+              <p class="tf-sample"><strong>Sample link:</strong> this is what your men would add in Apple Podcasts. The demo doesn't make real links. <code>{SAMPLE_FEED}</code></p>
+            ) : (
+              <button class="tf-btn solid" disabled={busy} onClick={make}>{busy ? "Making the link…" : "Make the team's feed link"}</button>
             )}
-            <button class="tf-btn solid" disabled={busy} onClick={make}>{busy ? "Making the link…" : "Make the team's feed link"}</button>
           </>
         )}
       </section>
@@ -385,8 +381,14 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
           </nav>
           {!plan.voicing_ready && (
             <div class="pp-voicing" role="status">
-              <p>Brian can't read this aloud yet. Everything you type is still saved. Add an ElevenLabs key on Connectors, and both Voice my words and Ship it can use it.</p>
-              <a href="/connectors">Connect a voice</a>
+              {demoVisit ? (
+                <p>Voicing is resting right now in the demo; try again later or read the script.</p>
+              ) : (
+                <>
+                  <p>Brian can't read this aloud yet. Everything you type is still saved. Add an ElevenLabs key on Connectors, and both Voice my words and Ship it can use it.</p>
+                  <a href="/connectors">Connect a voice</a>
+                </>
+              )}
             </div>
           )}
           <section class="pp-week" aria-label={`Week of ${short(week.week_start)}`}>

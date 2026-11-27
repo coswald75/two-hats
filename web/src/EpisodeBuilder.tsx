@@ -288,6 +288,7 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
 
       <section class="eb-card" aria-label="Your words">
         <h3>Your words for this week</h3>
+        <p class="eb-help">Your own words.</p>
         <p class="eb-help">The intro, notes, and outro are saved for this week. Ship it reads them when you publish. Notes can come from the calendar.</p>
         {fields}
       </section>
@@ -416,7 +417,7 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
 
       <section class="eb-card" aria-labelledby="eb-another">
         <h3 id="eb-another">Oh, and another thing</h3>
-        <p class="eb-help">A short add-on near the end. Type it, or ask Two Hats to write it. That uses the same script limit as Build your own.</p>
+        <p class="eb-help">A short add-on near the end. Type it, or ask Two Hats to write it from what you put in the box. That uses the same script limit as Build your own.</p>
         <textarea id="eb-another-text" rows={3} maxLength={4000} aria-labelledby="eb-another" value={plan.another} placeholder="And one more thing: call one man this week." onInput={(e) => patch({ another: e.currentTarget.value })} />
         <button class="quiet" type="button" disabled={asking} onClick={askAnother}>{asking ? "Writing…" : "Write this line"}</button>
       </section>
