@@ -2192,6 +2192,32 @@ describe("with Supabase secrets", () => {
       }
     });
 
+    test("an unknown board address says it isn't here instead of showing This Week (Nov 27 QA)", async () => {
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 } });
+        const page = await ctx.newPage();
+        await page.goto("/demo");
+        await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+        for (const path of ["/study", "/settings", "/men", "/prep-king"]) {
+          await page.goto(path);
+          await page.getByRole("heading", { name: "That page isn't here", level: 1 }).waitFor();
+          await page.waitForFunction(() => document.title === "Page not found · Two Hats", null, { timeout: 5000 }).catch(() => {});
+          assert.equal(await page.title(), "Page not found · Two Hats", path);
+          assert.equal(await page.locator(".tab-link.active").count(), 0, path);
+        }
+        await page.getByRole("link", { name: "Go to This Week", exact: true }).click();
+        await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+        for (const path of ["/this-week/", "/team", "/drafts", "/bots/aa", "/connectors", "/library", "/onboarding/season", "/podcasts/kickoff"]) {
+          await page.goto(path);
+          await page.locator("main h1").first().waitFor();
+          assert.notEqual(await page.locator("main h1").first().innerText(), "That page isn't here", path);
+        }
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("the demo leader sees only the demo church", async () => {
       const dan = await demoLeader();
       const board = await (await dan.get("/api/board")).text();
