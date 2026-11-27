@@ -16,6 +16,9 @@ import { PodcastPlanning } from "./PodcastPlanning";
 import { CONNECTORS_PATH, Connectors } from "./Connectors";
 import { SignIn } from "./SignIn";
 import { Activity } from "./Activity";
+import { Library, LIBRARY_PATH } from "./Library";
+import { TeamBoard } from "./TeamBoard";
+import { BrandLockup } from "./Brand";
 
 const POLL_MS = 15_000;
 
@@ -25,13 +28,13 @@ const icon = (path: ComponentChildren) => (
 
 const PAGES: { tab: Tab; path: string; label: string; intro: string; icon: ComponentChildren }[] = [
   { tab: "week", path: "/this-week", label: "This Week", intro: "What's gone out to the men, and who has done it.", icon: icon(<><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></>) },
-  { tab: "team", path: "/team", label: "Team", intro: "Each man at a glance, and who may need a call. Tap a tile to open his page or see his activity.", icon: icon(<><circle cx="9" cy="8" r="3.5" /><path d="M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.900 6 5.500M16 5a3.500 3.500 0 0 1 0 6.500M18 15c1.600.8 2.600 2.500 3 5" /></>) },
+  { tab: "team", path: "/team", label: "Team", intro: "Each man at a glance, and who may need a call.", icon: icon(<><circle cx="9" cy="8" r="3.5" /><path d="M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.900 6 5.500M16 5a3.500 3.500 0 0 1 0 6.500M18 15c1.600.8 2.600 2.500 3 5" /></>) },
   { tab: "drafts", path: "/drafts", label: "Drafts", intro: "Nothing reaches the men until you approve it here.", icon: icon(<><path d="M5 20l1-4L16.500 5.500a2 2 0 0 1 3 3L9 19z" /><path d="M14.500 7.500l3 3" /></>) },
   { tab: "podcasts", path: "/podcasts", label: "Podcasts", intro: "Episodes for the men to hear on the way to work.", icon: icon(<><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>) },
 ];
 
-/** Drafts stays at /drafts, but it is off the sidebar until that review flow is ready to show. */
-const MENU_PAGES = PAGES.filter((p) => p.tab !== "drafts");
+/** This Week, Team, Drafts and Podcasts, in that order. Drafts is back in the sidebar with its count. */
+const MENU_PAGES = PAGES;
 
 /** The kickoff has its own address, and sits under the Podcasts tab. */
 const pageFor = (pathname: string) => PAGES.find((p) => p.path === (pathname === KICKOFF_PATH ? "/podcasts" : pathname)) ?? PAGES[0]!;
@@ -82,15 +85,21 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
   const teamPage = page.tab === "team" || !!activity;
   const bots = isBotsPath(pathname);
   const connectors = pathname === CONNECTORS_PATH;
-  // Onboarding and Bots bring their own page heads.
-  const onboarding = isOnboardingPath(pathname) || bots || connectors;
+  const library = pathname.replace(/\/$/, "") === LIBRARY_PATH;
+  // Onboarding, Bots, Connectors and Library bring their own page heads.
+  const onboarding = isOnboardingPath(pathname) || bots || connectors || library;
   const [board, setBoard] = useState<BoardData | null>(null);
   // Podcast Planning needs the team pages; where they aren't set up, the sample planner stays.
   const [samplePlanner, setSamplePlanner] = useState(false);
   // Each man's home page, so the Team cards open it. Empty when the team pages aren't set up.
   const [homeLinks, setHomeLinks] = useState<Record<string, string>>({});
+  // A role line per man where one is set, and faces for the demo church only (the server decides).
+  const [roles, setRoles] = useState<Record<string, string>>({});
+  const [photos, setPhotos] = useState<Record<string, string>>({});
   useEffect(() => {
-    api.teamPaths().then((r) => setHomeLinks(r.paths)).catch(() => setHomeLinks({}));
+    api.teamPaths()
+      .then((r) => { setHomeLinks(r.paths); setRoles(r.roles ?? {}); setPhotos(r.photos ?? {}); })
+      .catch(() => setHomeLinks({}));
   }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
@@ -128,9 +137,9 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
   }, [load]);
 
   useEffect(() => {
-    document.title = `${connectors ? "Connectors" : bots ? botsTitle(pathname) : onboarding ? onboardingTitle(pathname) : kickoff ? "Weekly Kickoff" : activity ? "Activity" : page.label} · Two Hats`;
+    document.title = `${library ? "Content Library" : connectors ? "Connectors" : bots ? botsTitle(pathname) : onboarding ? onboardingTitle(pathname) : kickoff ? "Weekly Kickoff" : activity ? "Activity" : page.label} · Two Hats`;
     setActionError(null);
-  }, [page, kickoff, onboarding, bots, connectors, pathname, activity]);
+  }, [page, kickoff, onboarding, bots, connectors, library, pathname, activity]);
 
   const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData }>) => {
     setBusy(item.id);
@@ -167,16 +176,13 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
   return (
     <div class="app">
       <aside class="sidebar">
-        <div class="brand">
-          <p class="wordmark">Two Hats</p>
-          {board && <p class="church">{board.church.name}</p>}
-        </div>
+        <BrandLockup church={board?.church.name ?? null} go={go} />
         <nav class="tabs" aria-label="Board">
           {MENU_PAGES.map((p) => (
             <a
-              class={(p === page || (p.tab === "team" && activity)) && !onboarding ? "tab-link active" : "tab-link"}
+              class={!onboarding && (activity ? p.tab === "team" : p === page) ? "tab-link active" : "tab-link"}
               href={p.path}
-              aria-current={(p === page || (p.tab === "team" && activity)) && !onboarding ? "page" : undefined}
+              aria-current={!onboarding && (activity ? p.tab === "team" : p === page) ? "page" : undefined}
               key={p.tab}
               onClick={(event) => {
                 event.preventDefault();
@@ -188,7 +194,17 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
               {p.tab === "drafts" && board && board.drafts.length > 0 && <span class="count" aria-label={`${board.drafts.length} waiting`}>{board.drafts.length}</span>}
             </a>
           ))}
-          <a class="tab-link tab-group" href="/library">
+          <p class="tab-label">Library</p>
+          <a
+            class={library ? "tab-link active" : "tab-link"}
+            href={LIBRARY_PATH}
+            aria-current={library ? "page" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              go(LIBRARY_PATH);
+            }}
+          >
+            {icon(<><path d="M5 5h6v14H5zM13 5h6v14h-6z" /><path d="M8 8h2M16 8h2M8 12h2" /></>)}
             <span>Library</span>
           </a>
           <a
@@ -216,9 +232,9 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
             <span>Bots</span>
           </a>
           <a
-            class={onboarding && !bots && !connectors ? "tab-link active" : "tab-link"}
+            class={onboarding && !bots && !connectors && !library ? "tab-link active" : "tab-link"}
             href="/onboarding"
-            aria-current={onboarding && !bots && !connectors ? "page" : undefined}
+            aria-current={onboarding && !bots && !connectors && !library ? "page" : undefined}
             onClick={(event) => {
               event.preventDefault();
               go("/onboarding");
@@ -234,10 +250,11 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
           <button class="text-link" onClick={signOut}>Sign out</button>
         </div>
       </aside>
-      <main class={!onboarding && !activity && page.tab === "podcasts" ? "page wide" : !onboarding && !activity && page.tab === "week" ? "page week" : "page"}>
+      <main class={!onboarding && !activity && page.tab === "podcasts" ? "page wide" : isOnboardingPath(pathname) ? "page" : "page week"}>
         {bots && <Bots pathname={pathname} go={go} board={board} />}
         {connectors && <Connectors />}
-        {onboarding && !bots && !connectors && <Onboarding pathname={pathname} go={go} />}
+        {library && <Library inShell />}
+        {onboarding && !bots && !connectors && !library && <Onboarding pathname={pathname} go={go} />}
         {/* The planner brings its own heading once the board is there. */}
         {!onboarding && !activity && (page.tab !== "podcasts" || !board) && (
           <header class="page-head">
@@ -258,12 +275,13 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
         {!onboarding && !board && !loadError && <Skeleton />}
         {!onboarding && board && actions && (
           <>
-            {!activity && page.tab === "week" && !kickoff && <WeekPage board={board} go={go} />}
+            {!activity && page.tab === "week" && !kickoff && <WeekPage board={board} go={go} photos={photos} />}
             {kickoff && <Kickoff onFailure={failed} go={go} />}
             {page.tab === "podcasts" && !kickoff && (samplePlanner ? <Planner onFailure={failed} go={go} /> : <PodcastPlanning onUnavailable={() => setSamplePlanner(true)} />)}
             {/* The episode list sits under the planner only when there is no plan (the sample planner). */}
             {activity && <Activity path={pathname} go={go} />}
-            {!activity && !kickoff && page.tab !== "week" && (page.tab !== "podcasts" || samplePlanner) && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} activityLinks={Object.fromEntries(Object.entries(homeLinks).map(([id, path]) => [id, `${path}/activity`]))} onGo={go} />}
+            {!activity && !kickoff && page.tab === "team" && <TeamBoard board={board} homeLinks={homeLinks} roles={roles} photos={photos} go={go} />}
+            {!activity && !kickoff && page.tab !== "week" && page.tab !== "team" && (page.tab !== "podcasts" || samplePlanner) && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} activityLinks={Object.fromEntries(Object.entries(homeLinks).map(([id, path]) => [id, `${path}/activity`]))} onGo={go} />}
           </>
         )}
       </main>
@@ -306,6 +324,8 @@ export function App() {
     );
   }
   if (!session || me === undefined) return <main class="signin" aria-busy="true" />;
+  // The library stays open to anyone; a signed-in pastor sees it inside the board.
+  if (path.replace(/\/$/, "") === LIBRARY_PATH && (!session.signed_in || me?.kind === "member")) return <Library />;
   // A team man only ever sees his own page, wherever he lands.
   if (me?.kind === "member" && me.path) {
     if (window.location.pathname !== me.path) window.history.replaceState(null, "", me.path);

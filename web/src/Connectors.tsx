@@ -12,11 +12,11 @@ const ABOUT: Record<"google-calendar" | "planning-center", string> = {
 };
 
 const SOON = [
-  { name: "Breeze, Church Community Builder or Elvanto", about: "For churches whose people and calendar live in another church database." },
-  { name: "YouTube or Vimeo", about: "Bring in sermon videos the church already posts." },
-  { name: "Sermon podcast feed (RSS)", about: "Pull the church's published sermons into the library." },
-  { name: "Google Drive or Dropbox", about: "Reading lists, notes and documents for the men." },
-  { name: "Basecamp messages or Slack", about: "Where the leaders already talk to each other. The calendar feed does not need a full Basecamp login." },
+  { name: "Breeze, Church Community Builder, or Elvanto", about: "For churches whose people and calendar live in another church database." },
+  { name: "YouTube or Vimeo", about: "Sermon videos the church already posts." },
+  { name: "Sermon podcast feed (RSS)", about: "Published sermons, into the library." },
+  { name: "Google Drive or Dropbox", about: "Reading lists, notes, and documents for the men." },
+  { name: "Basecamp messages or Slack", about: "Where the leaders already talk to each other." },
 ];
 
 const BANNER: Record<string, string> = {
@@ -69,7 +69,7 @@ function Card({ c, onChange, hiddenOnWeek }: { c: ConnectorView; onChange: () =>
         <span class={`cx-chip ${c.status}`}>{chip}</span>
       </div>
       <p class="cx-about">{hiddenOnWeek
-        ? "Optional. Hidden on This Week while Calendar link is the main calendar."
+        ? "Optional. Hidden on This Week while the calendar link is the main calendar."
         : ABOUT[c.provider as "google-calendar" | "planning-center"]}</p>
       {c.status === "connected" && c.connected_at && <p class="cx-meta">Connected {day(c.connected_at)}.</p>}
       {c.status === "needs_setup" && (
@@ -80,7 +80,7 @@ function Card({ c, onChange, hiddenOnWeek }: { c: ConnectorView; onChange: () =>
         </div>
       )}
       <div class="cx-actions">
-        {c.status === "not_connected" && <button class="primary" disabled={busy} onClick={connect}>{busy ? "Opening…" : `Connect ${c.name}`}</button>}
+        {c.status === "not_connected" && <button class={hiddenOnWeek ? "quiet" : "primary"} disabled={busy} onClick={connect}>{busy ? "Opening…" : `Connect ${c.name}`}</button>}
         {c.status === "needs_setup" && <button class="primary" disabled aria-describedby={`cx-${c.provider}`}>Connect {c.name}</button>}
         {c.status === "connected" && !confirming && (
           <>
@@ -229,7 +229,7 @@ function ElevenCard({ c, onChange }: { c: ConnectorView; onChange: () => void })
       <div class="cx-actions">
         {showForm && c.status !== "needs_setup" && (
           <>
-            <button class="primary" disabled={busy} onClick={save}>{busy ? "Saving…" : replacing ? "Save new key" : "Save key"}</button>
+            <button class="primary" disabled={busy || !key.trim()} onClick={save}>{busy ? "Saving…" : replacing ? "Save new key" : "Save key"}</button>
             {replacing && <button class="text-link" disabled={busy} onClick={() => { setReplacing(false); setKey(""); setError(null); }}>Cancel</button>}
           </>
         )}
@@ -432,7 +432,7 @@ export function Connectors() {
         <p class="eyebrow">Library</p>
         <h1>Connectors</h1>
         <hr class="rule" />
-        <p class="intro">Connect the church's calendar so This Week and Podcast Planning can show the week's events. Paste a calendar subscribe link from Basecamp's Schedule, or keep using Google Calendar and Planning Center. Anyone with an iCal link can read the events, so Two Hats stores it sealed and never shows the full link again. You can also connect ElevenLabs so Ship it can voice your greeting and farewell.</p>
+        <p class="intro">Connect the church calendar, and ElevenLabs for voicing, so This Week and Podcast Planning can use them.</p>
       </header>
       {banner && <p class={banner.ok ? "cx-banner ok" : "error"} role="status">{banner.text}</p>}
       {error && <p class="error" role="alert">{error}</p>}
@@ -446,18 +446,14 @@ export function Connectors() {
               : <Card c={c} key={c.provider} onChange={load} hiddenOnWeek={list.some((x) => x.provider === "ical" && x.status === "connected" && x.main !== false)} />)}
         </div>
       )}
-      <h2 class="cx-h2">Coming soon</h2>
-      <div class="cx-grid">
-        {SOON.map((s) => (
-          <section class="cx-card soon" key={s.name} aria-label={s.name}>
-            <div class="cx-top">
-              <h3>{s.name}</h3>
-              <span class="cx-chip soon">Coming soon</span>
-            </div>
-            <p class="cx-about">{s.about}</p>
-          </section>
-        ))}
-      </div>
+      <section class="cx-soon" aria-labelledby="cx-soon-h">
+        <h2 class="cx-h2" id="cx-soon-h">Coming soon</h2>
+        <ul>
+          {SOON.map((s) => (
+            <li key={s.name}><strong>{s.name}</strong><span>{s.about}</span></li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

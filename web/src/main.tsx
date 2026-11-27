@@ -8,6 +8,6 @@ import "./app.css";
 import "./library.css";
 import { render } from "preact";
 import { App } from "./App";
-import { Library } from "./Library";
 
-render(window.location.pathname.replace(/\/$/, "") === "/library" ? <Library /> : <App />, document.getElementById("root")!);
+// /library renders inside the board shell for a signed-in pastor, and on its own for everyone else (App decides).
+render(<App />, document.getElementById("root")!);

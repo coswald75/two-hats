@@ -6,11 +6,9 @@
   z-index: 4;
   margin: 0 0 24px;
   padding: 16px 20px;
-  border: 1px solid var(--th-rule);
-  border-left: 4px solid var(--th-rust);
-  border-radius: var(--th-radius);
-  background: var(--th-surface);
-  box-shadow: 0 8px 24px rgb(20 84 111 / 8%);
+  border: 1px solid #c5d6dc;
+  border-radius: var(--th-radius-card);
+  background: var(--th-tint);
 }
 
 .ob-soon-banner p {
@@ -19,11 +17,11 @@
 }
 
 .ob-soon-kicker {
-  margin-bottom: 4px;
-  color: var(--th-rust);
+  margin-bottom: 2px;
+  color: var(--th-teal-dark);
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 

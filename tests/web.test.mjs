@@ -429,7 +429,7 @@ describe("on mock data", () => {
       assert.equal(await page.locator(".person").count(), 4);
       await page.screenshot({ path: `${OUT}team.png` });
 
-      assert.equal(await nav(page, "Drafts").count(), 0);
+      assert.equal(await nav(page, "Drafts").count(), 1, "Drafts is back in the sidebar");
       await goDrafts(page);
       assert.match(page.url(), /\/drafts$/);
       await page.screenshot({ path: `${OUT}drafts.png` });
@@ -594,29 +594,77 @@ describe("on mock data", () => {
       await context.close();
     });
 
-    test("the Team tab lists tools accessed in Central time, three at a time, with no vague labels", async () => {
+    test("board v2 navigation: the lockup goes home from every route, Library sits in the shell, sub-views have back links", async () => {
+      const { page, context, problems } = await open();
+      await signInOnPage(page);
+      const lockup = page.getByRole("link", { name: "Two Hats, go to This Week" });
+      for (const path of ["/library", "/connectors", "/drafts", "/bots/aa", "/podcasts/kickoff", "/onboarding/team"]) {
+        await page.goto(new URL(path, page.url()).href);
+        await lockup.waitFor();
+        assert.equal(await lockup.getAttribute("href"), "/this-week", path);
+        assert.equal(await page.getByRole("navigation", { name: "Board" }).count(), 1, `${path} keeps the sidebar`);
+      }
+      // Library: inside the shell, current in the nav, one play control per visible row, no player per piece.
+      await page.goto(new URL("/library", page.url()).href);
+      await page.getByRole("heading", { name: "Content Library", level: 1 }).waitFor();
+      assert.equal(await nav(page, "Library").getAttribute("aria-current"), "page");
+      await page.locator(".lib-piece").first().waitFor();
+      assert.ok(await page.locator(".lib-piece").count() <= 5);
+      assert.equal(await page.locator("audio[controls]").count(), 0);
+      await page.getByText(/^Showing \d+ of \d+$/).waitFor();
+      await lockup.click();
+      await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+      assert.match(page.url(), /\/this-week$/);
+      // Kickoff: ‹ Podcasts, and Podcasts stays current.
+      await page.goto(new URL("/podcasts/kickoff", page.url()).href);
+      await page.getByRole("heading", { name: "Weekly Kickoff", level: 1 }).waitFor();
+      assert.equal(await page.locator(".back-link", { hasText: "Podcasts" }).getAttribute("href"), "/podcasts");
+      assert.equal(await nav(page, "Podcasts").getAttribute("aria-current"), "page");
+      // AA Bot: ‹ Bots, and Bots stays current.
+      await page.goto(new URL("/bots/aa", page.url()).href);
+      await page.getByRole("heading", { name: "AA Bot", level: 1 }).waitFor();
+      assert.equal(await page.locator(".back-link", { hasText: "Bots" }).getAttribute("href"), "/bots");
+      // Drafts is back in the sidebar with its count.
+      assert.equal(await nav(page, "Drafts").count(), 1);
+      // Signed out, the sign-in mark links to /, and the library still opens on its own.
+      await context.clearCookies();
+      await page.goto(new URL("/", page.url()).href);
+      await page.getByRole("heading", { name: "Sign in to your board" }).waitFor();
+      assert.equal(await page.getByRole("link", { name: "Two Hats", exact: true }).getAttribute("href"), "/");
+      await page.goto(new URL("/library", page.url()).href);
+      await page.getByRole("heading", { name: "Content Library", level: 1 }).waitFor();
+      assert.equal(await page.getByRole("navigation", { name: "Board" }).count(), 0);
+      const text = await page.locator("body").innerText();
+      assert.doesNotMatch(text, /\u2014/);
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    test("the Team tab shows each man's tool history in one line, with two plain links and no vague labels", async () => {
       const { page, context, problems } = await open();
       await signInOnPage(page);
       await nav(page, "Team").click();
+      await page.getByText("Each man at a glance, and who may need a call.").waitFor();
+      assert.equal(await page.getByText("Tap a tile").count(), 0);
       const dave = page.locator(".person", { hasText: "Dave Turner" });
-      await dave.getByText("Tools accessed").first().waitFor();
+      await dave.locator(".tc-last").waitFor();
       assert.equal(await page.getByText(/Active (today|yesterday|\d+ days ago)|No activity yet/).count(), 0);
 
       const { team } = await board();
       const uses = team.find((p) => p.name === "Dave Turner").tools_accessed;
-      const line = (use) => `Tools accessed: ${use.tool}, ${centralTime(use.at)}`;
-      assert.match(line(uses[0]), /^Tools accessed: .+, [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2} [AP]M CT$/);
-      assert.deepEqual(await dave.locator(".tools > .tool-list li").allTextContents(), uses.slice(0, 3).map(line));
-
-      const hidden = dave.locator(".tools-more .tool-list li");
-      assert.equal(await hidden.first().isVisible(), false, "the rest start closed");
-      await dave.getByText("2 more").click();
-      await hidden.first().waitFor();
-      assert.deepEqual(await hidden.allTextContents(), uses.slice(3).map(line));
-
-      const ben = page.locator(".person", { hasText: "Ben Okafor" });
-      assert.equal(await ben.locator(".tools > .tool-list li").count(), 3);
-      assert.equal(await ben.locator(".tools-more").count(), 0, "exactly three needs no expander");
+      const day = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Chicago" });
+      const tool = uses[0].tool === "His page" ? "his page" : uses[0].tool;
+      assert.equal(await dave.locator(".tc-last").textContent(), `Last on ${tool}, ${day(uses[0].at)}`);
+      assert.equal(await page.locator(".tool-list").count(), 0, "one line, not a list");
+      for (const name of ["Dave Turner", "Ben Okafor", "Mike Alvarez", "Tom Reyes"]) {
+        const card = page.locator(".person", { hasText: name });
+        // Team pages aren't set up on mock data, so there is no page to link to (the Supabase suite checks the links).
+        assert.equal(await card.getByRole("link", { name: `His page, ${name}` }).count(), 0);
+        // Providence and every real church keep the initials: no made-up faces outside the demo church.
+        assert.equal(await card.locator("img").count(), 0);
+        assert.equal(await card.locator(".th-avatar-fallback").count(), 1);
+      }
+      assert.equal(await page.getByText("No team", { exact: true }).count(), 0);
       assert.equal(await page.locator(".person", { hasText: "Mike Alvarez" }).getByText("quiet 9 days").count(), 1);
       await page.screenshot({ path: `${OUT}team-tools.png`, fullPage: true });
       assert.deepEqual(problems, []);
@@ -1033,12 +1081,14 @@ describe("on mock data", () => {
         await page.screenshot({ path: `${OUT}${name}.png` });
       };
 
-      assert.equal(await nav(page, "Drafts").count(), 0);
+      assert.equal(await nav(page, "Drafts").count(), 1, "Drafts is back in the sidebar");
       await nav(page, "Onboarding").click();
       assert.equal(new URL(page.url()).pathname, "/onboarding");
-      await page.getByRole("status").filter({ hasText: "Coming Soon" }).waitFor();
-      await page.getByText("Onboarding isn't open yet, so you can look around but can't enter anything.").waitFor();
-      await page.getByText("Everything we do within Two Hats is meant to keep your team in the know while they're on the go. The more information you provide about your local church, the better we can help your team.").waitFor();
+      await page.getByRole("status").filter({ hasText: "Not open yet" }).waitFor();
+      await page.getByText("Onboarding isn't open yet. You can look around, but you can't enter anything.").waitFor();
+      await page.getByText("A few questions about the church, then the men on your team. You can leave and come back.").waitFor();
+      assert.equal(await page.getByText(/Dev preview|Coming Soon/).count(), 0, "one quiet banner, no second eyebrow or watermark");
+      assert.equal(await page.getByRole("link", { name: "Onboarding", exact: true }).count(), 1, "step 1 has no back link, only the sidebar");
       await page.getByRole("heading", { name: "About your church" }).waitFor();
       assert.equal(await nav(page, "Onboarding").getAttribute("aria-current"), "page");
       const churchName = page.getByLabel("Church name");
@@ -1060,8 +1110,9 @@ describe("on mock data", () => {
       ]) {
         await steps.getByRole("link", { name: label }).click();
         await page.getByRole("heading", { name: heading, level: 1 }).waitFor();
-        await page.getByRole("status").filter({ hasText: "Coming Soon" }).waitFor();
-        assert.equal(await page.getByText("Onboarding isn't open yet, so you can look around but can't enter anything.").count(), 1);
+        await page.getByRole("status").filter({ hasText: "Not open yet" }).waitFor();
+        assert.equal(await page.getByText("Onboarding isn't open yet. You can look around, but you can't enter anything.").count(), 1);
+        assert.equal(await page.locator("main .back-link", { hasText: "Onboarding" }).count(), 1, "later steps offer ‹ Onboarding");
       }
       assert.equal(await page.getByLabel("Man 1 name").count(), 0, "team fields are on the team step, not review");
       await steps.getByRole("link", { name: "Team" }).click();
@@ -1296,9 +1347,9 @@ describe("the men's app API", () => {
     await context.addCookies([{ name: "th_session", value: leader.cookie().split("=")[1], url: base }]);
     const page = await context.newPage();
     await page.goto("/team");
-    const row = page.locator(".person", { hasText: "Dave Turner" }).locator(".tools > .tool-list li").first();
+    const row = page.locator(".person", { hasText: "Dave Turner" }).locator(".tc-last");
     await row.waitFor();
-    assert.equal(await row.textContent(), `Tools accessed: Carry the Load, ${centralTime(at)}`);
+    assert.equal(await row.textContent(), `Last on Carry the Load, ${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Chicago" })}`);
     await browser.close();
   });
 
@@ -1885,6 +1936,47 @@ describe("with Supabase secrets", () => {
       assert.equal((await client(base).post("/api/sign-in/code/request", { email: DEMO_LEADER_EMAIL })).status, 403);
       const dan = await demoLeader();
       assert.equal((await (await dan.get("/api/session")).json()).signed_in, true);
+    });
+
+    test("board v2: the demo church gets its fictional faces and role lines; no other church gets a face", async () => {
+      const dan = await demoLeader();
+      const roster = await (await dan.get("/api/team/paths")).json();
+      assert.deepEqual(roster.photos, { [WALT]: "/demo/avatars/walt-hammond-96.png", [RAY]: "/demo/avatars/ray-delgado-96.png" });
+      assert.deepEqual(roster.roles, { [WALT]: "Deacon", [RAY]: "Small group leader" });
+      for (const size of ["96", "192"]) {
+        const res = await fetch(`${base}/demo/avatars/walt-hammond-${size}.png`);
+        assert.equal(res.status, 200);
+        assert.match(res.headers.get("content-type") ?? "", /image\/png/);
+      }
+      const { who: sam } = await signInAs(SAM_USER);
+      const other = await (await sam.get("/api/team/paths")).json();
+      assert.deepEqual(other.photos, {}, "a real church never gets made-up faces");
+      const [name, value] = dan.cookie().split("=");
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 } });
+        await ctx.addCookies([{ name, value, url: base }]);
+        const page = await ctx.newPage();
+        await page.goto("/team");
+        await page.locator(".team-card-v2 img").first().waitFor();
+        assert.equal(await page.locator(".team-card-v2 img").count(), 2);
+        await page.locator(".person", { hasText: "Walt Hammond" }).getByText("Deacon").waitFor();
+        await page.screenshot({ path: `${OUT}board-v2-demo-team.png` });
+        // His activity: Team stays current, This Week doesn't light up, and ‹ Team goes back.
+        await page.getByRole("link", { name: "Activity, Walt Hammond" }).click();
+        await page.getByRole("heading", { name: "Walt Hammond", level: 1 }).waitFor();
+        const nav = (n) => page.getByRole("navigation", { name: "Board" }).getByRole("link", { name: n, exact: true });
+        assert.equal(await nav("Team").getAttribute("aria-current"), "page");
+        assert.equal(await nav("This Week").getAttribute("aria-current"), null);
+        assert.equal(await page.getByRole("link", { name: "Two Hats, go to This Week" }).getAttribute("href"), "/this-week");
+        await page.locator(".back-link", { hasText: "Team" }).click();
+        await page.getByRole("heading", { name: "Team", level: 1 }).waitFor();
+        // This Week: a 20px face beside each demo man's first name.
+        await page.getByRole("link", { name: "Two Hats, go to This Week" }).click();
+        await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+      } finally {
+        await browser.close();
+      }
     });
 
     test("the demo leader sees only the demo church", async () => {
@@ -3090,11 +3182,9 @@ describe("with Supabase secrets", () => {
         await lp.getByRole("heading", { name: /Dave/ }).first().waitFor();
         assert.equal(await lp.getByRole("button", { name: "Sign in here" }).count(), 0, "no leader hint for a leader");
         await lp.goto("/team");
-        await lp.getByRole("button", { name: "Open Dave Turner's page or activity" }).first().waitFor();
-        await lp.getByRole("button", { name: "Open Dave Turner's page or activity" }).first().click();
-        await lp.getByRole("dialog", { name: "Dave Turner" }).waitFor();
+        await lp.getByRole("link", { name: "Activity, Dave Turner" }).waitFor();
         await lp.screenshot({ path: `${OUT}board-team-links.png`, fullPage: true });
-        await lp.getByRole("link", { name: "His page", exact: true }).click();
+        await lp.getByRole("link", { name: "His page, Dave Turner" }).click();
         await lp.waitForURL(/\/grace\/dturner/);
         await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Today" }).click();
         await page.reload();
@@ -3396,7 +3486,7 @@ describe("with a Planning Center client id", () => {
     await page.getByLabel("Passcode").fill(passcode);
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.getByRole("link", { name: "Onboarding" }).click();
-    await page.getByText("Onboarding isn't open yet, so you can look around but can't enter anything.").waitFor();
+    await page.getByText("Onboarding isn't open yet. You can look around, but you can't enter anything.").waitFor();
     assert.equal(await page.getByRole("radio", { name: "Planning Center", exact: true }).isDisabled(), true);
     assert.equal(await page.getByRole("link", { name: "Connect Planning Center" }).count(), 0);
     mkdirSync(OUT, { recursive: true });
