@@ -2808,6 +2808,15 @@ describe("with Supabase secrets", () => {
       }
     });
 
+    test("open demo: the call announcement names the week in words, not an ISO date", async () => {
+      const { who } = await openDemo();
+      const res = await who.get("/api/call-announcement");
+      assert.equal(res.status, 200);
+      const { spoken, preview } = await res.json();
+      assert.match(spoken, /^On the church calendar for the week of (January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}: /);
+      assert.doesNotMatch(`${spoken} ${preview}`, /\d{4}-\d{2}-\d{2}/);
+    });
+
     test("open demo: no demo cookie grants a real church, and /demo ends a real session first", async () => {
       const { set } = await openDemo();
       const token = set.split("=")[1];
