@@ -131,7 +131,7 @@ export function ThisWeek({ data, content, onRead, go, reload }: { data: HomeData
             <p class="hb-beat-title">Practice the exam question</p>
             <p><em>{r.question}</em></p>
             <p class="hb-muted small">Say it out loud in the car first. Then write five sentences.{data.church.call_line ? " Or call the line and say \"practice my exam question\"; it will ask you and save your answer here." : ""}</p>
-            <button class="hb-btn ghost" onClick={() => go("study")}>{answered ? "See my answer" : "Write my answer"}</button>
+            <button class="hb-btn ghost" onClick={() => { sessionStorage.setItem("th-study-focus", "answer"); go("study"); }}>{answered ? "See my answer" : "Write my answer"}</button>
           </div>
         </li>
         <li class="hb-beat">
@@ -403,7 +403,7 @@ export function SmallThings({ data, content, go, reload }: { data: HomeData; con
         <li>
           <Check done={answered} label="Exam question answered" />
           <span class="hb-list-label">Exam question</span>
-          <button type="button" class="hb-list-act" onClick={() => go("study")}>{answered ? "See my answer" : "Write my answer"}</button>
+          <button type="button" class="hb-list-act" onClick={() => { sessionStorage.setItem("th-study-focus", "answer"); go("study"); }}>{answered ? "See my answer" : "Write my answer"}</button>
         </li>
         <li>
           <Check done={beat("bro")} label={`For a brother: ${beat("bro") ? "done" : "not yet"}`} onToggle={own ? () => toggle("bro") : undefined} disabled={busy} />

@@ -2236,6 +2236,30 @@ describe("with Supabase secrets", () => {
       }
     });
 
+    test("open demo: every man's week has an exam question and an answer box, and Write my answer lands on it (Nov 27 QA)", async () => {
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+        const page = await ctx.newPage();
+        await page.goto("/demo");
+        await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+        // Ray is on week 3 (no lesson, no path prompt); Walt is on week 6 (a lesson with its own question).
+        for (const [path, question] of [["/demo/rdelgado", /explain what you studied this week/], ["/demo/whammond", /foundational to every other doctrine/]]) {
+          await page.goto(path);
+          await page.getByRole("button", { name: "Write my answer" }).first().click();
+          await page.getByRole("heading", { name: "Study to show yourself approved" }).waitFor();
+          await page.getByRole("heading", { name: "Practice the exam question" }).waitFor();
+          assert.match(await page.locator(".hb-prompt").innerText(), question, path);
+          const box = page.getByLabel(/Your answer/);
+          await box.waitFor();
+          await page.waitForFunction(() => document.activeElement?.tagName === "TEXTAREA", null, { timeout: 5000 });
+          assert.ok(await box.evaluate((el) => el === document.activeElement), `${path}: the answer box has focus`);
+        }
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("the demo leader sees only the demo church", async () => {
       const dan = await demoLeader();
       const board = await (await dan.get("/api/board")).text();
@@ -3392,7 +3416,6 @@ describe("with Supabase secrets", () => {
       const { who: sam } = await signInAs(SAM_USER);
       const dave = await signInMan("dave@example.com");
       assert.equal((await client(base).post("/api/team/study/feedback", { week: 6, answer: "x" })).status, 401);
-      assert.equal((await dave.post("/api/team/study/feedback", { week: 2, answer: "No question this week." })).status, 400, "week 2 has no exam question");
       assert.equal((await dave.post("/api/team/study/feedback", { week: 6, answer: "  " })).status, 400);
       const ok = await dave.post("/api/team/study/feedback", { week: 6, answer: "Scripture is God's own word, so it rules what we believe." });
       assert.equal(ok.status, 200);
@@ -3402,12 +3425,15 @@ describe("with Supabase secrets", () => {
       assert.equal(left, 9);
       const ask = feedbackAsks.at(-1);
       assert.equal(ask.week, 6);
-      assert.match(ask.question, /what we believe about Scripture/);
+      assert.match(ask.question, /foundational to every other doctrine/, "the lesson's own question, the one Today shows");
       assert.match(ask.answer, /rules what we believe/);
       // Nothing is stored: the pastor's view and the database never see it.
       assert.equal(JSON.stringify(await (await sam.get("/api/team/lead")).json()).includes("rules what we believe"), false);
       assert.equal((await rows("select count(*)::int as n from twohats.study_marks where body like '%rules what we believe%'")).at(0).n, 0);
-      for (let i = 0; i < 9; i++) assert.equal((await dave.post("/api/team/study/feedback", { week: 7, answer: "No, God does not lie." })).status, 200);
+      for (let i = 0; i < 8; i++) assert.equal((await dave.post("/api/team/study/feedback", { week: 7, answer: "No, God does not lie." })).status, 200);
+      // Every week has a question (Nov 27 QA): week 2 has no lesson or path prompt, so it gets the any-week one.
+      assert.equal((await dave.post("/api/team/study/feedback", { week: 2, answer: "Ordination is the church's recognition of a call." })).status, 200);
+      assert.match(feedbackAsks.at(-1).question, /explain what you studied this week/);
       const asPastor = await sam.post("/api/team/study/feedback", { week: 6, answer: "The pastor practicing on a man's page." });
       assert.equal(asPastor.status, 200, "the pastor can practice too, as himself");
       const capped = await dave.post("/api/team/study/feedback", { week: 7, answer: "Again." });

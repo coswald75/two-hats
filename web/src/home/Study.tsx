@@ -1,7 +1,7 @@
 // The ordination path, one week at a time, and the memory palace for Bible knowledge.
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError } from "../api";
-import { audioSrc, checksIn, esvLink, home, isScripture, lessonFor, minutes, heard, weekOf, SELF_CHECK_URL, type Content, type ExamFeedback, type HomeData, type Room, type Week } from "./model";
+import { audioSrc, checksIn, esvLink, home, isScripture, lessonFor, minutes, heard, weekOf, weekQuestion, SELF_CHECK_URL, type Content, type ExamFeedback, type HomeData, type Room, type Week } from "./model";
 
 function Readings({ text }: { text: string }) {
   return (
@@ -34,6 +34,17 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
   const checked = own ? hisCheck : myCheck;
   const [feedback, setFeedback] = useState<ExamFeedback | null>(null);
   const [thinking, setThinking] = useState(false);
+  const question = weekQuestion(content, n);
+  const answerBox = useRef<HTMLTextAreaElement>(null);
+  // "Write my answer" on Today lands here, on the box itself.
+  useEffect(() => {
+    if (sessionStorage.getItem("th-study-focus") !== "answer") return;
+    sessionStorage.removeItem("th-study-focus");
+    const box = answerBox.current;
+    if (!box) return;
+    box.scrollIntoView({ block: "center" });
+    box.focus({ preventScroll: true });
+  }, []);
 
   const getFeedback = async () => {
     if (thinking || !answer.trim()) return;
@@ -98,10 +109,10 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
           ))}
         </>
       )}
-      {week.prompt && (
+      {question && (
         <>
           <h3 class="hb-h3">Practice the exam question</h3>
-          <p class="hb-prompt">{week.prompt}</p>
+          <p class="hb-prompt">{question}</p>
           {viewAs && (saved ? (
             <p class="hb-reply"><span>His answer{saved.shared ? "" : " (private)"}</span>{saved.shared && saved.body ? saved.body : "He kept this one to himself."}</p>
           ) : (
@@ -109,7 +120,7 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
           ))}
           {acting ? (
             <form class="hb-form" onSubmit={(e) => { e.preventDefault(); save(() => home.mark(`answer:${n}`, "answer", answer, shared), viewAs ? "Saved to your own practice answers." : shared ? "Saved, and shared with your pastor." : "Saved for you only."); }}>
-              <label class="hb-field"><span>{viewAs ? "Your answer, saved as you (5 to 7 sentences)" : "Your answer, in your own words (5 to 7 sentences)"}</span><textarea rows={6} maxLength={6000} value={answer} onInput={(e) => setAnswer(e.currentTarget.value)} /></label>
+              <label class="hb-field"><span>{viewAs ? "Your answer, saved as you (5 to 7 sentences)" : "Your answer, in your own words (5 to 7 sentences)"}</span><textarea ref={answerBox} rows={6} maxLength={6000} value={answer} onInput={(e) => setAnswer(e.currentTarget.value)} /></label>
               {!viewAs && <label class="hb-check"><input type="checkbox" checked={shared} onChange={(e) => setShared(e.currentTarget.checked)} /> Let my pastor read it</label>}
               <div class="hb-row tight">
                 <button class="hb-btn" disabled={busy || !answer.trim()}>Save my answer</button>
