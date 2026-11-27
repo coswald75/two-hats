@@ -2,6 +2,7 @@
 // where it's set, a passcode that only reaches the sample church.
 import { useState } from "preact/hooks";
 import { api, ApiError, type Session } from "./api";
+import { MARK_SRC } from "./Brand";
 
 function Field({ label, ...input }: { label: string } & preact.InputHTMLAttributes<HTMLInputElement>) {
   return <label class="field"><span>{label}</span><input {...input} /></label>;
@@ -70,6 +71,7 @@ export function SignIn({ methods, onSignedIn, onTeam }: { methods: Session["sign
   return (
     <main class="signin">
       <div class="signin-panel">
+        <a class="signin-mark" href="/" aria-label="Two Hats"><img src={MARK_SRC} alt="" width="64" height="64" /></a>
         <p class="wordmark">Two Hats</p>
         <p class="tagline">Behind the scenes, before the Lord.</p>
         <hr class="rule" />

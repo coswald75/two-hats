@@ -10,6 +10,7 @@ import { AA_NUMBER, GREETINGS, LIVE_TOPICS, REPORT_TOPICS, sampleElders, showPho
 import { currentLabel, defaults, LEVEL_LABEL, LEVELS, matches, type Level, type PermissionState } from "./permissions";
 import { PROVBOT_INVENTORY as INV } from "./provbot-inventory";
 import "./bots.css";
+import { BackLink } from "../Brand";
 
 export const BOTS_PATHS = { index: "/bots", aa: "/bots/aa", web: "/bots/web" } as const;
 
@@ -33,10 +34,9 @@ function Tag({ kind, children }: { kind: "live" | "sample" | "soon"; children: s
 function Head({ eyebrow, title, intro, go }: { eyebrow: string; title: string; intro: string; go: (path: string) => void }) {
   return (
     <header class="page-head">
-      <p class="eyebrow">
-        <a href={BOTS_PATHS.index} onClick={(e) => { e.preventDefault(); go(BOTS_PATHS.index); }}>Bots</a>
-        {eyebrow ? ` · ${eyebrow}` : ""}
-      </p>
+      {/* A sub-view (AA Bot, Web Bot) gets the way back to the Bots index; the index itself doesn't. */}
+      {title !== "Bots" && <BackLink to={BOTS_PATHS.index} label="Bots" go={go} />}
+      <p class="eyebrow">{eyebrow || "Bots"}</p>
       <h1>{title}</h1>
       <hr class="rule" />
       <p class="intro">{intro}</p>

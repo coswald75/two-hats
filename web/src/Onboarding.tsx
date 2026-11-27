@@ -5,6 +5,7 @@ import { directoryConnector, formatCrmDate, fullName, kidsLabel, mockCrm, wifeLa
 import { DatabaseSection } from "./onboarding/DatabaseSection";
 import { PlanningCenterConnector, browserPlanningCenter, readPcoSession } from "./onboarding/planning-center";
 import type { ElderAnswers, FactChoice, FileStub, ManReview, OnboardingDraft, StepId } from "./onboarding/model";
+import { BackLink } from "./Brand";
 import {
   SIZE_RANGES,
   ONBOARDING_STEPS,
@@ -81,13 +82,11 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
 
   return (
     <div class="onboarding ob-locked">
+      {step !== "church" && <BackLink to="/onboarding" label="Onboarding" go={go} />}
       <div class="ob-soon-banner" role="status">
-        <p class="ob-soon-kicker">Coming Soon</p>
-        <p>Onboarding isn't open yet, so you can look around but can't enter anything.</p>
+        <p class="ob-soon-kicker">Not open yet</p>
+        <p>Onboarding isn't open yet. You can look around, but you can't enter anything.</p>
       </div>
-      {step === "church" && (
-        <p class="intro ob-welcome">Everything we do within Two Hats is meant to keep your team in the know while they're on the go. The more information you provide about your local church, the better we can help your team.</p>
-      )}
       <ol class="ob-steps" aria-label="Onboarding steps">
         {ONBOARDING_STEPS.map((item, index) => {
           const reachable = ONBOARDING_LOCKED || index <= stepIndex(draft.furthest);
@@ -106,7 +105,6 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
         })}
       </ol>
       <div class="ob-stage">
-        <div class="ob-watermark" aria-hidden="true"><span>Coming Soon</span></div>
         <fieldset class="ob-preview" disabled>
           {step === "church" && <ChurchStep draft={draft} setDraft={setDraft} onContinue={() => jump("team")} />}
           {step === "team" && (
@@ -135,7 +133,7 @@ function Frame({ step, lede, children }: { step: StepId; lede: string; children:
   return (
     <>
       <header class="page-head">
-        <p class="eyebrow">Dev preview · Step {index + 1} of {ONBOARDING_STEPS.length}</p>
+        <p class="eyebrow">Step {index + 1} of {ONBOARDING_STEPS.length}</p>
         <h1>{title}</h1>
         <hr class="rule" />
         <p class="intro">{lede}</p>
@@ -167,7 +165,7 @@ function ChurchStep({ draft, setDraft, onContinue }: { draft: OnboardingDraft; s
     onContinue();
   };
   return (
-    <Frame step="church" lede="A few questions about the church, then the men on your team. You can leave and come back. Answers stay on this browser.">
+    <Frame step="church" lede="A few questions about the church, then the men on your team. You can leave and come back.">
       <Resume draft={draft} />
       <form onSubmit={submit}>
         <label class="field">

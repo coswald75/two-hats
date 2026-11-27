@@ -149,10 +149,43 @@ export function meView(viewer: Viewer) {
   };
 }
 
-/** Every man's page in the leader's church, so the board's team cards can link to them. Leaders only. */
-export function rosterPaths(viewer: Viewer): { paths: Record<string, string> } {
+/** The fictional faces made for the demo church. Never shown for any other church. */
+const DEMO_FACES: Record<string, string> = {
+  "dan mercer": "dan-mercer",
+  "walt hammond": "walt-hammond",
+  "ray delgado": "ray-delgado",
+  "marcus bell": "marcus-bell",
+  "tom whitaker": "tom-whitaker",
+  "luke chen": "luke-chen",
+};
+
+/** A demo man's face, by his fictional name; null for every real church and every other name. */
+export function demoFace(env: TeamEnv, churchId: string, first: string, last: string): string | null {
+  if (churchId !== demoChurchId(env)) return null;
+  const slug = DEMO_FACES[`${first} ${last}`.trim().toLowerCase().replace(/\s+/g, " ")];
+  return slug ? `/demo/avatars/${slug}-96.png` : null;
+}
+
+/**
+ * Every man's page in the leader's church, so the board's team cards can link to them, plus his role
+ * line when one is set and, for the demo church only, his fictional face. Leaders only.
+ */
+export async function rosterPaths(env: TeamEnv, viewer: Viewer): Promise<{ paths: Record<string, string>; roles: Record<string, string>; photos: Record<string, string> }> {
   if (viewer.kind !== "leader") throw new TeamRefusal(403, "Only the pastor can do that.");
-  return { paths: Object.fromEntries(viewer.r.men.map((m) => [m.person_id, pathOf(viewer.r, m)])) };
+  const r = viewer.r;
+  const roles: Record<string, string> = {};
+  const ids = r.men.map((m) => m.person_id);
+  if (ids.length) {
+    // A role line is a nicety: if it can't be read, the cards still show.
+    const { data, error } = await serviceClient(env).from("team_profiles").select("person_id, role_title").eq("church_id", r.church_id).in("person_id", ids).limit(500);
+    if (!error) for (const row of (data ?? []) as { person_id: string; role_title: string | null }[]) if (row.role_title?.trim()) roles[row.person_id] = row.role_title.trim();
+  }
+  const photos: Record<string, string> = {};
+  for (const m of r.men) {
+    const face = demoFace(env, r.church_id, m.first_name, m.last_name);
+    if (face) photos[m.person_id] = face;
+  }
+  return { paths: Object.fromEntries(r.men.map((m) => [m.person_id, pathOf(r, m)])), roles, photos };
 }
 
 /** A man may open only his own page; a leader, any page in his church. */

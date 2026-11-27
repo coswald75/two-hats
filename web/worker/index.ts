@@ -339,7 +339,7 @@ async function teamRoute(request: Request, env: Env, url: URL) {
     if (pathname === "/api/team/sign-out" && isPost) return json({ signed_in: false }, 200, await endMemberSession(env, request));
     const viewer = await teamViewer(request, env);
     if (pathname === "/api/team/me" && request.method === "GET") return json(meView(viewer));
-    if (pathname === "/api/team/paths" && request.method === "GET") return json(rosterPaths(viewer));
+    if (pathname === "/api/team/paths" && request.method === "GET") return json(await rosterPaths(env, viewer));
     if (pathname === "/api/team/page" && request.method === "GET") return json(pageView(viewer, url.searchParams.get("path") ?? ""));
     if (pathname === "/api/team/prep-king" && isPost) return json(await prepKing(env, viewer, await bodyOf(request, prepKingSchema)));
     if (pathname === "/api/team/chat" && isPost) return json(await chat(env, viewer, (await bodyOf(request, chatSchema)).messages));

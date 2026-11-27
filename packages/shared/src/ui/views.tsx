@@ -17,6 +17,16 @@ export function when(iso: string, timezone: string) {
   return new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 }
 
+/**
+ * A due date as a calendar day ("Mon, Nov 30"), unless the pastor set a real time. A time picked in the
+ * editor lands on the minute; one carried over from a timestamp (seconds left on it) is not a real time.
+ */
+export function dueWhen(iso: string, timezone: string) {
+  const d = new Date(iso);
+  if (d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0) return when(iso, timezone);
+  return new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", month: "short", day: "numeric" }).format(d);
+}
+
 function onDate(iso: string, timezone: string) {
   return new Intl.DateTimeFormat("en-US", { timeZone: timezone, month: "short", day: "numeric" }).format(new Date(iso));
 }
@@ -161,8 +171,8 @@ export function DraftCard({ item, timezone, actions, full }: { item: ItemView; t
       {item.type === "podcast" && editor && <Player src={item.media_url} title={item.title} />}
       <p class="details">
         {editor
-          ? item.due_at ? `Due ${when(item.due_at, timezone)}` : "No due date"
-          : <>{item.audience_label ? `Goes to: ${item.audience_label} (${item.recipient_count})` : "No audience yet: tell Claude who should get this."}{item.due_at && ` · Due ${when(item.due_at, timezone)}`}</>}
+          ? item.due_at ? `Due ${dueWhen(item.due_at, timezone)}` : "No due date"
+          : <>{item.audience_label ? `Goes to: ${item.audience_label} (${item.recipient_count})` : "No audience yet: tell Claude who should get this."}{item.due_at && ` · Due ${dueWhen(item.due_at, timezone)}`}</>}
       </p>
       {item.source_note && full && <p class="details">{item.source_note}</p>}
       {open && editor && <AudiencePicker item={item} editor={editor} disabled={pending} />}
@@ -204,7 +214,7 @@ export function ThisWeekView({ board }: { board: BoardData }) {
               <h3>{item.title}</h3>
               <p class="details">
                 {item.audience_label}
-                {item.due_at && ` · Due ${when(item.due_at, board.church.timezone)}`}
+                {item.due_at && ` · Due ${dueWhen(item.due_at, board.church.timezone)}`}
               </p>
             </div>
             <div class="row-side">

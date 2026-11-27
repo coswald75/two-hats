@@ -4,6 +4,7 @@ import type { ManActivity } from "@two-hats/shared/activity";
 import { formatDay } from "@two-hats/shared/activity";
 import { api, ApiError } from "./api";
 import "./activity.css";
+import { BackLink } from "./Brand";
 
 export function Activity({ path, go }: { path: string; go: (to: string) => void }) {
   const [data, setData] = useState<ManActivity | null>(null);
@@ -22,11 +23,7 @@ export function Activity({ path, go }: { path: string; go: (to: string) => void 
   return (
     <div class="act">
       <header class="page-head">
-        <p class="crumb">
-          <button type="button" class="crumb-link" onClick={() => go("/team")}>Team</button>
-          {data && <span aria-hidden="true"> · </span>}
-          {data && <span>{data.name}</span>}
-        </p>
+        <BackLink to="/team" label="Team" go={go} />
         <p class="eyebrow">Activity</p>
         <h1>{data?.name ?? "Activity"}</h1>
         <hr class="rule" />

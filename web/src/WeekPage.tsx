@@ -7,6 +7,7 @@ import { useEffect, useState } from "preact/hooks";
 import { CallLine } from "./CallLine";
 import { weekCalendar, type WeekCalendar } from "./api";
 import "./board-v1.css";
+import { ManAvatar } from "./Brand";
 
 const dueDay = (iso: string, timezone: string) =>
   new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short", month: "short", day: "numeric" }).format(new Date(iso));
@@ -93,7 +94,7 @@ export function CalendarWeek({ weekOf, go }: { weekOf: string; go: (path: string
   );
 }
 
-export function WeekPage({ board, go }: { board: BoardData; go: (path: string) => void }) {
+export function WeekPage({ board, go, photos = {} }: { board: BoardData; go: (path: string) => void; photos?: Record<string, string> }) {
   const tz = board.church.timezone;
   return (
     <>
@@ -121,6 +122,7 @@ export function WeekPage({ board, go }: { board: BoardData; go: (path: string) =
                               <span class={p.done ? "wk-tick on" : "wk-tick"} role="img" aria-label={`${p.name}: ${p.done ? "done" : p.seen ? "seen" : "not yet seen"}`}>
                                 {p.done && <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>}
                               </span>
+                              <ManAvatar name={p.name} photo={photos[p.person_id]} size={20} />
                               <span aria-hidden="true">{p.name.split(" ")[0]}</span>
                             </li>
                           ))}

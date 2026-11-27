@@ -6,6 +6,7 @@ import type { FocusArea } from "@two-hats/shared/elder-prayer";
 import type { KickoffHouseholdDetail, PlannerAction, PlannerView } from "@two-hats/shared/planner";
 import { useEffect, useState } from "preact/hooks";
 import { api } from "./api";
+import { BackLink } from "./Brand";
 
 export const PLANNER_PATH = "/podcasts";
 export const KICKOFF_PATH = "/podcasts/kickoff";
@@ -59,10 +60,20 @@ export function Kickoff({ onFailure, go }: { onFailure: (failure: unknown) => st
 
   return (
     <div class="planner kickoff">
-      <div class="pl-top"><h1>Weekly Kickoff</h1></div>
+      <BackLink to={PLANNER_PATH} label="Podcasts" go={go} />
+      <header class="page-head">
+        <p class="eyebrow">Podcasts</p>
+        <h1>Weekly Kickoff</h1>
+        <hr class="rule" />
+      </header>
       {error && <p class="error" role="alert">{error}</p>}
       {!plan && !error && !loaded && <p class="details" aria-busy="true">Loading the week's plan…</p>}
-      {!plan && loaded && !error && <p class="details">The podcast planner isn't set up for this church yet.</p>}
+      {!plan && loaded && !error && (
+        <div class="empty-block">
+          <p class="empty">Weekly Kickoff isn't used with this church's planner yet.</p>
+          <a class="btn-teal" href={PLANNER_PATH} onClick={(e) => { e.preventDefault(); go(PLANNER_PATH); }}>Go to Podcast Planning</a>
+        </div>
+      )}
       {plan && (
         <>
           <p class="pl-sub">

@@ -1,0 +1,143 @@
+/* Board design v2: the lockup home link, the LIBRARY group label, back links, avatars, Team cards,
+   Connectors rows, the Library in the shell, and the quiet banner. Tokens only. */
+
+/* The sidebar lockup: cap mark plus wordmark, one link to This Week. */
+.sidebar .brand-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 0 16px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+.sidebar .brand-lockup:hover { background: rgb(230 239 242 / 70%); }
+.sidebar .brand-lockup:focus-visible { outline: 2px solid var(--th-teal); outline-offset: 2px; }
+.brand-mark { display: block; width: auto; height: 48px; }
+.brand-text { display: flex; flex-direction: column; min-width: 0; }
+.brand-lockup .wordmark { color: var(--th-teal); }
+.brand-lockup .church { margin-top: 1px; }
+
+/* LIBRARY heads the group below it: a label, not a link. */
+.tab-label {
+  margin: 16px 10px 4px;
+  color: var(--th-text-3);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+@media (min-width: 761px) {
+  .sidebar .tab-link { min-height: 44px; }
+  .sidebar .tab-link:focus-visible { outline: 2px solid var(--th-teal); outline-offset: 2px; }
+  .account .text-link { display: inline-flex; align-items: center; min-height: 44px; }
+}
+@media (max-width: 760px) {
+  .tab-label { display: none; }
+  .sidebar .brand-lockup { flex-direction: row; align-items: center; margin: 0; padding: 4px; gap: 10px; }
+  .brand-mark { height: 36px; }
+}
+
+/* "‹ Team": the local way back from a sub-view. */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -8px 0 4px;
+  padding: 0 2px;
+  border-radius: 8px;
+  color: var(--th-teal);
+  font: 600 14px/20px var(--th-sans, Inter, system-ui, sans-serif);
+  text-decoration: none;
+}
+.back-chev { margin-right: 4px; }
+.back-link:hover { color: var(--th-teal-dark); }
+.back-link:focus-visible { outline: 2px solid var(--th-teal); outline-offset: 2px; }
+
+/* Avatars: a face (demo church only) or a tint circle with initials. */
+.th-avatar { display: inline-block; flex: 0 0 auto; border-radius: 50%; object-fit: cover; object-position: center 20%; background: var(--th-tint); }
+.th-avatar-20 { width: 20px; height: 20px; }
+.th-avatar-32 { width: 32px; height: 32px; }
+.th-avatar-48 { width: 48px; height: 48px; }
+.th-avatar-fallback { display: inline-flex; align-items: center; justify-content: center; color: var(--th-teal-dark); font-weight: 600; }
+.th-avatar-fallback.th-avatar-20 { font-size: 8px; line-height: 20px; }
+.th-avatar-fallback.th-avatar-32 { font-size: 12px; line-height: 32px; }
+.th-avatar-fallback.th-avatar-48 { font-size: 15px; line-height: 48px; }
+.wk-men ul li { min-height: 32px; gap: 8px; }
+
+/* Team */
+.people.team-v2 { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.team-card-v2.person { display: flex; flex-direction: column; gap: 8px; min-height: 160px; padding: 20px; border-radius: var(--th-radius-card); }
+.tc-who { display: flex; align-items: center; gap: 12px; }
+.tc-who h3 { margin: 0; font-family: var(--th-serif); font-size: 18px; line-height: 24px; font-weight: 600; }
+.tc-role { color: var(--th-text-3); font-size: 13px; line-height: 18px; }
+.tc-meta { color: var(--th-text-3); font-size: 13px; line-height: 18px; }
+.tc-last { color: var(--th-text-2); font-size: 14px; line-height: 20px; }
+.team-card-v2 .chip { align-self: flex-start; }
+.tc-links { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; }
+.tc-links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; border-radius: 8px; color: var(--th-teal); font-size: 14px; line-height: 20px; font-weight: 600; text-decoration: none; }
+.tc-links a:hover { color: var(--th-teal-dark); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 760px) { .people.team-v2 { grid-template-columns: 1fr; } }
+
+/* Connectors: one row per live connector, pills, and a short Coming soon list. */
+.cx .cx-grid { display: flex; flex-direction: column; gap: 16px; }
+.cx .cx-card { border-radius: var(--th-radius-card); padding: 16px 20px; }
+.cx .cx-card.connected { border-color: var(--th-rule); }
+.cx .cx-top { justify-content: flex-start; align-items: center; gap: 12px; }
+.cx .cx-top h2 { font-family: var(--th-serif); font-size: 18px; line-height: 24px; font-weight: 600; }
+.cx .cx-chip { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; font-size: 11px; line-height: 16px; font-weight: 600; background: var(--th-tint); color: var(--th-teal-dark); }
+.cx .cx-chip.connected { background: var(--th-tint); color: var(--th-teal-dark); }
+.cx .cx-chip.not_connected { background: transparent; box-shadow: inset 0 0 0 1px var(--th-rule); color: var(--th-text-3); }
+.cx .cx-chip.needs_setup { background: var(--th-amber-bg); color: var(--th-amber); }
+.cx .cx-about { max-width: 62ch; font-size: 14px; line-height: 20px; }
+.cx .cx-meta { color: var(--th-text-3); font-size: 13px; line-height: 18px; }
+.cx .cx-actions button.primary, .cx .cx-actions button.quiet { border-radius: var(--th-radius-btn); font-weight: 600; font-size: 14px; }
+.cx .cx-actions button.quiet { border-width: 1.5px; }
+.cx .cx-actions button.primary:disabled { background: var(--th-rule); border-color: var(--th-rule); color: var(--th-text-3); opacity: 1; }
+.cx-soon { margin-top: 8px; }
+.cx-soon .cx-h2 { margin: 20px 0 8px; font-family: var(--th-serif); font-size: 18px; line-height: 24px; font-weight: 600; }
+.cx-soon ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cx-soon li { display: flex; gap: 12px; align-items: baseline; color: var(--th-text-2); font-size: 14px; line-height: 20px; }
+.cx-soon strong { min-width: 16em; color: var(--th-text); font-weight: 600; }
+@media (max-width: 760px) { .cx-soon li { flex-direction: column; gap: 0; } .cx-soon strong { min-width: 0; } }
+
+/* Library inside the shell: a short list with one play control per row. */
+.library.in-shell { max-width: 1120px; margin: 0; padding: 0; }
+.library.in-shell .library-filters label { color: var(--th-text-3); font-size: 12px; font-weight: 600; }
+.library.in-shell .library-filters select, .library.in-shell .library-filters input { min-height: 44px; padding: 8px 12px; border: 1px solid var(--th-rule); border-radius: var(--th-radius-btn); background: var(--th-surface); min-width: 160px; }
+.library-count { color: var(--th-text-3); font-size: 13px; }
+.library-item.lib-piece { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; background: var(--th-surface); border-radius: var(--th-radius-card); padding: 16px 20px; }
+.lib-play { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--th-teal); color: var(--th-on-teal); cursor: pointer; }
+.lib-play:hover { background: var(--th-teal-dark); }
+.lib-play:focus-visible { outline: 2px solid var(--th-teal); outline-offset: 2px; }
+.lib-play.idle { background: var(--th-rule); color: var(--th-text-3); cursor: default; }
+.lib-play svg { width: 16px; height: 16px; fill: currentColor; }
+.lib-main h2 { margin: 0; font-family: var(--th-serif); font-size: 17px; line-height: 22px; font-weight: 600; }
+.lib-main .library-meta { margin: 4px 0 0; }
+.lib-desc { margin: 6px 0 0; color: var(--th-text-2); font-size: 14px; line-height: 20px; }
+.lib-len { color: var(--th-text-3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.lib-more { margin-top: 12px; }
+
+/* Empty states that offer the next step (Weekly Kickoff). */
+.empty-block { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; max-width: 560px; margin-top: 16px; }
+.btn-teal { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: var(--th-radius-btn); background: var(--th-teal); color: var(--th-on-teal); font-size: 14px; line-height: 20px; font-weight: 600; text-decoration: none; }
+.btn-teal:hover { background: var(--th-teal-dark); }
+
+/* Sign-in: the cap mark links to /. */
+.signin-mark { display: inline-flex; align-self: flex-start; margin: 0 0 8px; padding: 4px; border-radius: 12px; }
+.signin-mark:hover { background: rgb(230 239 242 / 70%); }
+.signin-mark:focus-visible { outline: 2px solid var(--th-teal); outline-offset: 2px; }
+.signin-mark img { display: block; height: 64px; width: auto; }
+
+/* Connectors rows: the text on the left, one primary action (and quiet ones) on the right. */
+@media (min-width: 761px) {
+  .cx .cx-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; row-gap: 8px; align-items: start; }
+  .cx .cx-card > * { grid-column: 1; }
+  .cx .cx-card > .cx-actions { grid-column: 2; grid-row: 1 / span 3; justify-self: end; margin-top: 0; flex-wrap: nowrap; }
+  .cx .cx-card > .cx-el, .cx .cx-card > .cx-ical, .cx .cx-card > .cx-how, .cx .cx-card > .cx-setup, .cx .cx-card > .error { grid-column: 1 / -1; }
+  .cx .cx-actions .cx-confirm { max-width: 320px; }
+}
