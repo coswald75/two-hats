@@ -304,3 +304,9 @@ button.hb-tick.on { background: none; }
 .hb-verse { font-style: normal; }
 .hb-check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-top: 0.4rem; }
 .hb-check-row .hb-muted { flex-basis: 100%; margin: 0; }
+
+/* The open demo's Prep King sample: a cover and a line, opening the PDF. */
+.hb-sample-brief { display: flex; gap: 14px; align-items: center; margin: 12px 0; padding: 12px; border: 1px solid var(--th-rule, #e8e2d4); border-radius: 12px; color: inherit; text-decoration: none; background: var(--th-surface, #fff); }
+.hb-sample-brief:hover { border-color: var(--th-teal, #14546f); }
+.hb-sample-brief img { flex: none; width: 72px; height: auto; border-radius: 4px; box-shadow: 0 1px 3px rgb(0 0 0 / 15%); }
+.hb-sample-brief > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
