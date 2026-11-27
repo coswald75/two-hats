@@ -103,6 +103,14 @@ function Feed() {
   );
 }
 
+/** The open demo can't request a brief, so it shows a finished one: Prep King's own published sample. */
+const SAMPLE_BRIEF = {
+  title: "Psalm 23: Pursued by Goodness",
+  pages: 23,
+  pdf: "/demo/prep-king-sample-psalm-23.pdf",
+  cover: "/demo/prep-king-sample-psalm-23-cover.jpg",
+};
+
 /** Request a Prep King brief. On a real church, name and email come from his sign-in. In the open demo, the visitor types an address; the brief is not sent. */
 function PrepKing({ requester, demo }: { requester: { name: string; email: string } | null; demo?: boolean }) {
   const [passage, setPassage] = useState("");
@@ -138,6 +146,16 @@ function PrepKing({ requester, demo }: { requester: { name: string; email: strin
       <h2 id="prepking-title" class="hb-h2">Teaching Soon? Get a Prep King brief</h2>
       <p class="hb-muted">Name your text and get a written sermon-prep brief, built for you and sent by email. Warning: this prompt is quite powerful and will produce over 20 pages of material!</p>
       {demo && <div class="hb-soon-banner" role="status"><p>Prep King isn't available in the demo. The brief is sent by an outside service, and we can't mark it as fictional Demo Community Church data, so nothing will be sent.</p></div>}
+      {demo && (
+        <a class="hb-sample-brief" href={SAMPLE_BRIEF.pdf} target="_blank" rel="noopener">
+          <img src={SAMPLE_BRIEF.cover} alt="" width={120} height={155} loading="lazy" />
+          <span>
+            <span class="hb-kicker">See what comes back</span>
+            <span class="hb-note-title">{SAMPLE_BRIEF.title}</span>
+            <span class="hb-muted small">A real Prep King sample brief: {SAMPLE_BRIEF.pages} pages of context, word study, outline, illustrations and questions. Opens as a PDF.</span>
+          </span>
+        </a>
+      )}
       {sent ? (
         <>
           <p class="hb-status" role="status">Sent to Prep King. Your brief will come by email.</p>

@@ -2062,6 +2062,27 @@ describe("with Supabase secrets", () => {
       }
     });
 
+    test("open demo: Prep King shows its sample brief, since nothing is sent (Nov 27 QA)", async () => {
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 } });
+        const page = await ctx.newPage();
+        await page.goto("/demo");
+        await page.goto("/demo/whammond#tools");
+        const sample = page.locator("a.hb-sample-brief");
+        await sample.waitFor();
+        assert.equal(await sample.getAttribute("href"), "/demo/prep-king-sample-psalm-23.pdf");
+        assert.match(await sample.innerText(), /Psalm 23: Pursued by Goodness/);
+        assert.equal(await page.getByRole("button", { name: "Send to Prep King" }).isDisabled(), true, "the demo still sends nothing");
+        const pdf = await fetch(`${base}/demo/prep-king-sample-psalm-23.pdf`);
+        assert.equal(pdf.status, 200);
+        assert.match(pdf.headers.get("content-type") ?? "", /pdf/);
+        assert.equal((await fetch(`${base}/demo/prep-king-sample-psalm-23-cover.jpg`)).status, 200);
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("board v2 gaps: the open demo hides Providence internals, cites ESV, and keeps Connectors compact", async () => {
       const browser = await chromium.launch();
       try {
