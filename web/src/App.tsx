@@ -46,16 +46,28 @@ function usePage() {
   const [pathname, setPathname] = useState(() => {
     const to = RETIRED[window.location.pathname];
     if (to) window.history.replaceState(null, "", to);
+    if (window.location.pathname === KICKOFF_PATH) {
+      window.history.replaceState(null, "", "/podcasts");
+      return "/podcasts";
+    }
     return window.location.pathname;
   });
   useEffect(() => {
-    const follow = () => setPathname(window.location.pathname);
+    const follow = () => {
+      if (window.location.pathname === KICKOFF_PATH) {
+        window.history.replaceState(null, "", "/podcasts");
+        setPathname("/podcasts");
+        return;
+      }
+      setPathname(window.location.pathname);
+    };
     window.addEventListener("popstate", follow);
     return () => window.removeEventListener("popstate", follow);
   }, []);
   const go = useCallback((path: string) => {
-    window.history.pushState(null, "", path);
-    setPathname(path);
+    const next = path === KICKOFF_PATH ? "/podcasts" : path;
+    window.history.pushState(null, "", next);
+    setPathname(next);
     window.scrollTo(0, 0);
   }, []);
   return [pageFor(pathname), go, pathname === KICKOFF_PATH, pathname, parseActivityPath(pathname)] as const;

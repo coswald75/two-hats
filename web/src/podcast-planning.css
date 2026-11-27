@@ -136,7 +136,11 @@
 .eb-head h2 { font-size: 22px; line-height: 28px; }
 .eb-card h3 { font-size: 18px; line-height: 24px; }
 .eb-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 20px 24px; background: var(--th-surface); border: 1px solid var(--th-rule); border-radius: var(--th-radius-card); }
-.eb-help, .eb-piece-meta, .eb-blurb { margin: 0; color: var(--th-text-3); font-size: 13px; line-height: 18px; }
+.eb-help, .eb-piece-meta, .eb-blurb, .tf-sample { margin: 0; color: var(--th-text-3); font-size: 13px; line-height: 18px; }
+.eb-plain { margin: 8px 0 0; }
+.eb-plain summary { cursor: pointer; color: var(--th-teal); font-size: 14px; font-weight: 600; }
+.eb-plain ul { margin: 8px 0 0; padding-left: 18px; color: var(--th-text-2); font-size: 14px; line-height: 22px; }
+.eb-plain li + li { margin-top: 6px; }
 .eb-blurb { color: var(--th-text-2); }
 .eb-card textarea, .eb-once input, .eb-search input { width: 100%; font: inherit; font-size: 14px; line-height: 21px; padding: 10px 12px; border: 1px solid var(--th-rule); border-radius: var(--th-radius-btn); background: var(--th-paper); color: var(--th-text); }
 .eb-card textarea { resize: vertical; }
