@@ -159,3 +159,12 @@
 /* Nov 27 QA: "My home page" and "Sign out" ran together ("My home pageSign out"), worst at phone width. */
 .account { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
 .account .account-email { flex-basis: 100%; margin-bottom: 0; }
+
+/* Nov 27 QA: at phone width the account links were pinned to the page's top corner, over the demo
+   banner's first line. Keep them in the header row beside the brand, wrapping under it when narrow. */
+@media (max-width: 760px) {
+  .sidebar { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
+  .sidebar .brand-lockup { flex: 1 1 150px; min-width: 0; }
+  .account { position: static; flex: 0 0 auto; margin-left: auto; }
+  .account .text-link { display: inline-flex; align-items: center; min-height: 44px; margin: 0; }
+}
