@@ -88,6 +88,9 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
   const library = pathname.replace(/\/$/, "") === LIBRARY_PATH;
   // Onboarding, Bots, Connectors and Library bring their own page heads.
   const onboarding = isOnboardingPath(pathname) || bots || connectors || library;
+  // A mistyped or old address gets a plain "not here" page, not This Week under the wrong name.
+  const bare = pathname.replace(/\/+$/, "") || "/";
+  const known = bare === "/" || PAGES.some((p) => p.path === bare) || kickoff || bots || connectors || library || isOnboardingPath(pathname) || !!activity;
   const [board, setBoard] = useState<BoardData | null>(null);
   // Podcast Planning needs the team pages; where they aren't set up, the sample planner stays.
   const [samplePlanner, setSamplePlanner] = useState(false);
@@ -137,9 +140,9 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
   }, [load]);
 
   useEffect(() => {
-    document.title = `${library ? "Content Library" : connectors ? "Connectors" : bots ? botsTitle(pathname) : onboarding ? onboardingTitle(pathname) : kickoff ? "Weekly Kickoff" : activity ? "Activity" : page.label} · Two Hats`;
+    document.title = `${!known ? "Page not found" : library ? "Content Library" : connectors ? "Connectors" : bots ? botsTitle(pathname) : onboarding ? onboardingTitle(pathname) : kickoff ? "Weekly Kickoff" : activity ? "Activity" : page.label} · Two Hats`;
     setActionError(null);
-  }, [page, kickoff, onboarding, bots, connectors, library, pathname, activity]);
+  }, [page, kickoff, onboarding, bots, connectors, library, pathname, activity, known]);
 
   const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData }>) => {
     setBusy(item.id);
@@ -180,9 +183,9 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
         <nav class="tabs" aria-label="Board">
           {MENU_PAGES.map((p) => (
             <a
-              class={!onboarding && (activity ? p.tab === "team" : p === page) ? "tab-link active" : "tab-link"}
+              class={known && !onboarding && (activity ? p.tab === "team" : p === page) ? "tab-link active" : "tab-link"}
               href={p.path}
-              aria-current={!onboarding && (activity ? p.tab === "team" : p === page) ? "page" : undefined}
+              aria-current={known && !onboarding && (activity ? p.tab === "team" : p === page) ? "page" : undefined}
               key={p.tab}
               onClick={(event) => {
                 event.preventDefault();
@@ -251,6 +254,8 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
         </div>
       </aside>
       <main class={!onboarding && !activity && page.tab === "podcasts" ? "page wide" : isOnboardingPath(pathname) ? "page" : "page week"}>
+        {!known ? <NotFound go={go} /> : (
+        <>
         {bots && <Bots pathname={pathname} go={go} board={board} demo={!!session.demo} />}
         {connectors && <Connectors />}
         {library && <Library inShell />}
@@ -284,8 +289,23 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
             {!activity && !kickoff && page.tab !== "week" && page.tab !== "team" && (page.tab !== "podcasts" || samplePlanner) && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} activityLinks={Object.fromEntries(Object.entries(homeLinks).map(([id, path]) => [id, `${path}/activity`]))} onGo={go} />}
           </>
         )}
+        </>
+        )}
       </main>
     </div>
+  );
+}
+
+/** Any address the board doesn't have. */
+function NotFound({ go }: { go: (path: string) => void }) {
+  return (
+    <section class="page-head" aria-labelledby="not-found">
+      <p class="eyebrow">Two Hats</p>
+      <h1 id="not-found">That page isn't here</h1>
+      <hr class="rule" />
+      <p class="intro">The address may be mistyped or out of date. Everything is in the menu.</p>
+      <p><a class="text-link" href="/this-week" onClick={(event) => { event.preventDefault(); go("/this-week"); }}>Go to This Week</a></p>
+    </section>
   );
 }
 
