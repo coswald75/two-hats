@@ -1,0 +1,79 @@
+// The open demo: /demo signs any visitor in as Demo Community Church's made-up leader, with no
+// password. The session can only ever name the demo church (identity.ts re-checks it on every call).
+// What a visitor may do there:
+// - Read everything a leader reads: the board, every man's page (view as), podcasts, Activity, Bots.
+// - Use the AI tools (Web Bot, Get feedback, Build your own), each under a tight per-visitor and
+//   per-day cap. Build your own drafts are kept per visitor and expire in a day.
+// - Nothing else writes. Approving, sending, publishing, Ship it, settings, connectors and Prep King
+//   are simulated or refused, so nothing reaches a real person and every visitor sees the same church.
+import type { IdentityEnv } from "@two-hats/shared/identity";
+import { chicagoDay } from "./home";
+
+export const DEMO_READ_ONLY = "That's turned off in the demo, so the made-up church looks the same for every visitor. Nothing was saved or sent.";
+export const DEMO_PREPKING = "In the demo, Prep King isn't sent: it would email a full study report to the pastor. Nothing was sent.";
+export const DEMO_DRAFT = "Demo: on a real church this would go to the men's app. Nothing was saved or sent.";
+
+export type DemoSpend = "chat" | "feedback" | "byo-script" | "byo-voice";
+
+/** Per visitor (by IP) per Chicago day, and for the whole demo per day. */
+export const DEMO_CAPS: Record<DemoSpend, { visitor: number; total: number; label: string }> = {
+  chat: { visitor: 25, total: 250, label: "Web Bot questions" },
+  feedback: { visitor: 8, total: 80, label: "feedback requests" },
+  "byo-script": { visitor: 3, total: 25, label: "scripts" },
+  "byo-voice": { visitor: 1, total: 4, label: "voiced drafts" },
+};
+
+/** A demo voicing stays short: about a minute and a half of audio. */
+export const DEMO_VOICE_CHARS_MAX = 1_500;
+
+const SPENDS: Record<string, DemoSpend> = {
+  "/api/team/chat": "chat",
+  "/api/team/study/feedback": "feedback",
+  "/api/team/podcast/byo/script": "byo-script",
+  "/api/team/podcast/byo/voice": "byo-voice",
+};
+
+export type DemoRule = { kind: "spend"; spend: DemoSpend } | { kind: "refuse"; message: string };
+
+/** What an open demo visitor's POST to a team route may do. Anything not listed is refused. */
+export function demoTeamPost(pathname: string): DemoRule {
+  const spend = SPENDS[pathname];
+  if (spend) return { kind: "spend", spend };
+  if (pathname === "/api/team/prep-king") return { kind: "refuse", message: DEMO_PREPKING };
+  return { kind: "refuse", message: DEMO_READ_ONLY };
+}
+
+const hex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** A short, stable id for the visitor's network. The address itself is never stored. */
+export async function demoVisitor(request: Request): Promise<string> {
+  const ip = request.headers.get("cf-connecting-ip")?.trim() || "local";
+  return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`two-hats-demo:${ip}`))).slice(0, 16);
+}
+
+export class DemoCapReached extends Error {}
+
+/**
+ * Counts one use for this visitor and for the demo, or refuses once either cap is reached. Returns a
+ * refund, for when the call then fails, so a refused or broken request doesn't use up a visitor's turn.
+ */
+export async function demoSpend(env: IdentityEnv, visitor: string, spend: DemoSpend): Promise<() => Promise<void>> {
+  const cap = DEMO_CAPS[spend];
+  const day = chicagoDay();
+  const mine = `th:demo-cap:${spend}:${visitor}:${day}`;
+  const all = `th:demo-cap:${spend}:all:${day}`;
+  const [used, total] = (await Promise.all([env.OAUTH_KV.get(mine), env.OAUTH_KV.get(all)])).map((v) => Number(v ?? 0) || 0);
+  if (used! >= cap.visitor) throw new DemoCapReached(`That's the demo's limit of ${cap.visitor} ${cap.label} a day for one visitor. It resets tomorrow.`);
+  if (total! >= cap.total) throw new DemoCapReached(`The demo has used today's ${cap.label}. It resets tomorrow.`);
+  await Promise.all([
+    env.OAUTH_KV.put(mine, String(used! + 1), { expirationTtl: 2 * 24 * 3600 }),
+    env.OAUTH_KV.put(all, String(total! + 1), { expirationTtl: 2 * 24 * 3600 }),
+  ]);
+  return async () => {
+    const [now, nowTotal] = (await Promise.all([env.OAUTH_KV.get(mine), env.OAUTH_KV.get(all)])).map((v) => Number(v ?? 0) || 0);
+    await Promise.all([
+      env.OAUTH_KV.put(mine, String(Math.max(0, now! - 1)), { expirationTtl: 2 * 24 * 3600 }),
+      env.OAUTH_KV.put(all, String(Math.max(0, nowTotal! - 1)), { expirationTtl: 2 * 24 * 3600 }),
+    ]);
+  };
+}

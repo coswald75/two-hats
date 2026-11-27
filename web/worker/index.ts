@@ -16,6 +16,9 @@ import {
   manPasscodeMatches,
   manSignInOpen,
   demoChurchId,
+  demoOpen,
+  isOpenDemo,
+  openDemoLeaderProps,
   mockLeaderProps,
   mockManProps,
   normalizeEmail,
@@ -53,7 +56,9 @@ import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems,
 import { examFeedback, type StudyEnv } from "./study-extras";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { activityView, recordPlayed } from "./activity";
-import { chat, currentMember, memberChurches, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamSignInOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
+import { DEMO_CAPS, DEMO_DRAFT, DEMO_READ_ONLY, DEMO_VOICE_CHARS_MAX, DemoCapReached, demoSpend, demoTeamPost, demoVisitor } from "./demo-open";
+import type { ByoScope } from "./byo-podcast";
+import { teamChurches, chat, currentMember, memberChurches, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamSignInOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
 /** The demo church here also has episodes and the Pathway. */
 export class MockChurchStore extends BaseMockStore implements PlannerStore {
@@ -257,7 +262,7 @@ const openMode = (env: Env) => (env as Env & { AUTH_MODE?: string }).AUTH_MODE =
 function sessionInfo(env: Env, props: Props | null) {
   if (openMode(env)) return { signed_in: true, email: DEMO_LEADER, demo: true, sign_in: { email_code: false, passcode: false } };
   const mode = authMode(env);
-  return { signed_in: !!props, email: props?.email ?? null, sign_in: { email_code: mode === "supabase", passcode: mode !== "unconfigured" && hasPasscode(env), team: teamSignInOpen(env) } };
+  return { signed_in: !!props, email: props?.email ?? null, ...(isOpenDemo(props) ? { demo: true } : {}), sign_in: { email_code: mode === "supabase", passcode: mode !== "unconfigured" && hasPasscode(env), team: teamSignInOpen(env) } };
 }
 
 /** The signed-in leader, checked on every call, so removing a leader cuts access straight away. */
@@ -328,6 +333,17 @@ const careIdSchema = z.object({ id: z.string().uuid() });
 const chatSchema = z.object({ messages: z.array(z.object({ role: z.string().max(20), content: z.string().max(10_000) })).max(80) });
 
 async function teamRoute(request: Request, env: Env, url: URL) {
+  const refund: { run?: () => Promise<void> } = {};
+  try {
+    return await teamRouteInner(request, env, url, refund);
+  } catch (error) {
+    // A demo visitor's call that failed gives his turn back.
+    if (refund.run) await refund.run().catch(() => undefined);
+    throw error;
+  }
+}
+
+async function teamRouteInner(request: Request, env: Env, url: URL, refund: { run?: () => Promise<void> }) {
   const { pathname } = url;
   const isPost = request.method === "POST";
   try {
@@ -338,6 +354,22 @@ async function teamRoute(request: Request, env: Env, url: URL) {
     }
     if (pathname === "/api/team/sign-out" && isPost) return json({ signed_in: false }, 200, await endMemberSession(env, request));
     const viewer = await teamViewer(request, env);
+    // An open demo visitor: AI tools under tight caps, his own short-lived Build your own drafts, no other writes.
+    let scope: ByoScope | undefined;
+    if (viewer.kind === "leader" && isOpenDemo(viewer.props)) {
+      const visitor = await demoVisitor(request);
+      scope = { visitor, maxChars: DEMO_VOICE_CHARS_MAX, keepSeconds: 24 * 3600 };
+      if (isPost) {
+        const rule = demoTeamPost(pathname);
+        if (rule.kind === "refuse") throw new Refusal(403, rule.message);
+        try {
+          refund.run = await demoSpend(env, visitor, rule.spend);
+        } catch (error) {
+          if (error instanceof DemoCapReached) throw new Refusal(429, error.message);
+          throw error;
+        }
+      }
+    }
     if (pathname === "/api/team/me" && request.method === "GET") return json(meView(viewer));
     if (pathname === "/api/team/paths" && request.method === "GET") return json(await rosterPaths(env, viewer));
     if (pathname === "/api/team/page" && request.method === "GET") return json(pageView(viewer, url.searchParams.get("path") ?? ""));
@@ -373,11 +405,11 @@ async function teamRoute(request: Request, env: Env, url: URL) {
       return json(await shipDay(env, viewer, week_start, day));
     }
     // Build your own: leader only, private drafts. Nothing here goes to the feed.
-    if (pathname === "/api/team/podcast/byo" && get) return json(await byoView(env, viewer));
+    if (pathname === "/api/team/podcast/byo" && get) return json({ ...(await byoView(env, viewer, scope)), ...(scope ? { demo: { voice_chars: DEMO_VOICE_CHARS_MAX, voicings_per_visitor: DEMO_CAPS["byo-voice"].visitor, scripts_per_visitor: DEMO_CAPS["byo-script"].visitor } } : {}) });
     if (pathname === "/api/team/podcast/byo/script" && isPost) return json(await byoScript(env, viewer, (await bodyOf(request, byoScriptSchema)).prompt));
-    if (pathname === "/api/team/podcast/byo/voice" && isPost) return json(await byoVoice(env, viewer, (await bodyOf(request, byoVoiceSchema)).script));
+    if (pathname === "/api/team/podcast/byo/voice" && isPost) return json(await byoVoice(env, viewer, (await bodyOf(request, byoVoiceSchema)).script, scope));
     const byo = pathname.match(/^\/api\/team\/podcast\/byo\/audio\/(byo-[0-9a-f]{12})$/);
-    if (byo && (get || request.method === "HEAD")) return streamAudio(env, request, byo[1]!, viewer.r.church_id, await byoAudio(env, viewer, byo[1]!));
+    if (byo && (get || request.method === "HEAD")) return streamAudio(env, request, byo[1]!, viewer.r.church_id, await byoAudio(env, viewer, byo[1]!, scope));
     if (pathname === "/api/team/feed" && (get || isPost)) {
       // The team's one private feed: every man on the team sees the link; only a leader makes or replaces it.
       const church = viewer.r.church_id;
@@ -414,6 +446,12 @@ async function route(request: Request, env: Env) {
   if (pathname === "/api/internal/calendar" && request.method === "GET") return internalCalendarRoute(request, env, url);
 
   const props = await requireLeader(request, env);
+  // The open demo reads everything; its writes are simulated or refused (demo-open.ts).
+  if (isOpenDemo(props) && isPost) {
+    const draft = pathname.match(DRAFT_ROUTE);
+    if (draft) return json({ message: DEMO_DRAFT, board: await boardOf(operations(storeFor(env, props.church_id), props)), demo: true });
+    throw new Refusal(403, DEMO_READ_ONLY);
+  }
   const connector = pathname.match(/^\/api\/connectors(?:\/([a-z-]+)\/(connect|disconnect|events|voice|test|refresh|main))?$/);
   if (connector) return connectorRoute(request, env, url, props, connector[1], connector[2]);
   if (pathname === "/api/this-week/calendar" && request.method === "GET") {
@@ -776,6 +814,43 @@ async function manRoute(request: Request, env: Env) {
   return json({ error: "Not found." }, 404);
 }
 
+/**
+ * The open demo's front door. /demo (and any demo man's page link, like /demo/rdelgado) signs the visitor
+ * in as the demo church's leader with no password, then /demo lands on his This Week board. A visitor
+ * already in the demo keeps his session. Any other session (a real church's leader, or a man) is ended
+ * first, so a demo link can never carry anyone into a real church, and a demo session can never be one.
+ */
+const DEMO_ENTRY = /^\/demo(?:\/([a-z0-9-]{1,60}))?\/?$/;
+
+async function demoEntry(request: Request, env: Env, url: URL): Promise<Response | null> {
+  const match = url.pathname.match(DEMO_ENTRY);
+  if (!match || match[1] === "avatars" || (request.method !== "GET" && request.method !== "HEAD")) return null;
+  const church = demoChurchId(env);
+  if (!demoOpen(env) || !church || teamChurches(env).includes(church)) return null;
+  const landing = () => (match[1] ? env.ASSETS.fetch(new Request(new URL("/", url), request)) : Promise.resolve(new Response(null, { status: 302, headers: { location: "/" } })));
+  const current = await readSession(env, request);
+  const member = await readMemberSession(env, request);
+  if (current && isOpenDemo(current) && !member && (await checkingLeader(() => stillLeader(env, current)))) {
+    const page = await landing();
+    return new Response(page.body, { status: page.status, headers: noStore(page.headers) });
+  }
+  const props = await checkingLeader(() => openDemoLeaderProps(env));
+  if (!props || props.church_id !== church) return null;
+  const headers = new Headers({ "cache-control": "no-store" });
+  if (current) headers.append("set-cookie", await endSession(env, request));
+  if (member) headers.append("set-cookie", await endMemberSession(env, request));
+  headers.append("set-cookie", await startSession(env, request, props));
+  const page = await landing();
+  for (const [name, value] of page.headers) if (name !== "set-cookie" && name !== "cache-control") headers.set(name, value);
+  return new Response(page.body, { status: page.status, headers });
+}
+
+function noStore(from: Headers) {
+  const headers = new Headers(from);
+  headers.set("cache-control", "no-store");
+  return headers;
+}
+
 /** Any origin may call these: they need a token in a header, and no cookie or other ambient sign-in opens them. */
 const MAN_CORS = {
   "access-control-allow-origin": "*",
@@ -789,6 +864,15 @@ export default {
     // No audio is hosted here (it streams from the library preview), so a missing file is a real 404,
     // not the app shell.
     if (new URL(request.url).pathname.startsWith("/library/audio/")) return new Response("Not found", { status: 404 });
+    if (new URL(request.url).pathname.startsWith("/demo")) {
+      try {
+        const entered = await demoEntry(request, env, new URL(request.url));
+        if (entered) return entered;
+      } catch (error) {
+        console.error("demo entry failed", error instanceof Error ? error.message.slice(0, 80) : "unknown");
+      }
+      return env.ASSETS.fetch(request);
+    }
     if (new URL(request.url).pathname.startsWith("/connectors/callback/")) {
       try {
         return await connectorCallback(request, env, new URL(request.url));

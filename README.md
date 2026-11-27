@@ -6,9 +6,17 @@ This repository is the AI for Church Hackathon 2026 entry. The official build wi
 
 ## Demo
 
-The public demo uses fictional data only:
+The public demo uses fictional data only, and needs no sign-in or password:
 
-https://two-hats-web.chris-386.workers.dev/demo/rdelgado
+https://two-hats-web.chris-386.workers.dev/demo
+
+It opens Demo Community Church, a made-up church, as its senior pastor, Dan Mercer, on his This Week board. From there you can open every man's page (as his pastor), Podcast Planning, Build your own, Activity, the Bots pages and Connectors, just as a real pastor does.
+
+What the demo will and won't do:
+
+- Nothing is saved and nothing is sent. Approving a draft, sending a note, Ship it, Prep King, settings and connectors are simulated or turned off, so every visitor sees the same church and no message reaches a real person.
+- The AI tools work, with small daily caps per visitor: Web Bot questions, exam feedback, and Build your own scripts and one short voiced draft. Your voiced drafts are visible only to you and expire in a day.
+- Every real church stays behind its own sign-in. The demo session can only ever reach the demo church.
 
 Do not use a live church login, real member data, or real prayer requests in a demo, screenshot, or video.
 

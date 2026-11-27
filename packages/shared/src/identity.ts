@@ -20,6 +20,8 @@ export interface IdentityEnv extends SupabaseEnv {
   DEMO_CHURCH_ID?: string;
   DEMO_LEADER_EMAIL?: string;
   DEMO_LEADER_PASSCODE?: string;
+  /** "on" opens the demo church with no sign-in: /demo signs any visitor in as its leader. Demo church only. */
+  DEMO_OPEN?: string;
 }
 
 /** Who is signed in. Every action reads church_id from here, never from input. */
@@ -65,6 +67,23 @@ export const demoLeaderOpen = (env: IdentityEnv) =>
 /** Never the real leader's address, so neither passcode can stand in for the other. */
 export const isDemoLeaderEmail = (env: IdentityEnv, email: string) =>
   demoLeaderOpen(env) && !isLeaderEmail(env, email) && normalizeEmail(email) === normalizeEmail(env.DEMO_LEADER_EMAIL!);
+
+/** The open demo leader: no sign-in, the demo church only, re-checked on every call. */
+const DEMO_OPEN_LEADER_ID = "demo-open-leader";
+
+/** Off unless DEMO_OPEN is "on", Supabase and the demo church are set, and the demo address isn't the real leader's. */
+export const demoOpen = (env: IdentityEnv) =>
+  env.DEMO_OPEN?.trim() === "on" && supabaseConfigured(env) && !!demoChurchId(env) && !!env.DEMO_LEADER_EMAIL?.trim() && !isLeaderEmail(env, env.DEMO_LEADER_EMAIL!);
+
+/** A session /demo started for an anonymous visitor. */
+export const isOpenDemo = (props: Props | null | undefined) => props?.user_id === DEMO_OPEN_LEADER_ID;
+
+/** The demo leader for an anonymous visitor, only if his address leads the demo church and nothing else. */
+export async function openDemoLeaderProps(env: IdentityEnv): Promise<Props | null> {
+  if (!demoOpen(env)) return null;
+  const found = await leaderByEmail(env, env.DEMO_LEADER_EMAIL!);
+  return found && found.church_id === demoChurchId(env) ? { ...found, user_id: DEMO_OPEN_LEADER_ID } : null;
+}
 
 export const demoPasscodeMatches = (env: IdentityEnv, passcode: string) => secretMatches(passcode, env.DEMO_LEADER_PASSCODE!);
 
@@ -155,6 +174,12 @@ export async function passcodeLeaderProps(env: IdentityEnv, email: string): Prom
 
 /** Re-checked on every tool call, so removing a leader cuts access without waiting for token expiry. */
 export async function stillLeader(env: IdentityEnv, props: Props) {
+  if (props.user_id === DEMO_OPEN_LEADER_ID) {
+    // Never anything but the demo church: turning DEMO_OPEN off ends every open session at once.
+    if (!demoOpen(env) || props.church_id !== demoChurchId(env) || normalizeEmail(props.email) !== normalizeEmail(env.DEMO_LEADER_EMAIL!)) return false;
+    const current = await leaderByEmail(env, props.email);
+    return current?.church_id === props.church_id && current.person_id === props.person_id;
+  }
   if (props.user_id === DEMO_PASSCODE_LEADER_ID) {
     if (!isDemoLeaderEmail(env, props.email) || props.church_id !== demoChurchId(env)) return false;
     const current = await leaderByEmail(env, props.email);
