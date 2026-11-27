@@ -153,6 +153,43 @@ export function spokenScript(parts: string[]): string {
   return parts.map((part) => part.replace(/\r\n/g, "\n").trim()).filter(Boolean).join("\n\n");
 }
 
+/** Cuts at a sentence end when one is in reach. Same rule the script writer uses for a demo voicing. */
+export function fitVoiceChars(text: string, max: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (max <= 0) return "";
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
+  return (end > max * 0.5 ? cut.slice(0, end + 1) : cut).trim();
+}
+
+/**
+ * A demo episode that was saved, seeded, or written before the cap was applied. The week's greeting
+ * and farewell stay (they are the church's saved text). The script, then the extra line, shrink so
+ * what Brian would read fits the cap the page already shows.
+ */
+export function fitDemoSpoken(
+  input: { greeting: string; farewell: string; script: string; another: string; includeScript: boolean },
+  cap: number,
+): { script: string; another: string } {
+  if (cap <= 0) return { script: "", another: "" };
+  let script = input.script.length > cap ? fitVoiceChars(input.script, cap) : input.script;
+  let another = input.another.length > cap ? fitVoiceChars(input.another, cap) : input.another;
+  const lengthOf = (s: string, a: string) => spokenScript([
+    input.greeting,
+    input.includeScript ? s : "",
+    a,
+    input.farewell,
+  ]).length;
+  const roomFor = (s: string, a: string) => {
+    const base = spokenScript([input.greeting, input.includeScript ? s : "", a, input.farewell]);
+    return Math.max(0, cap - (base ? base.length + 2 : 0));
+  };
+  if (lengthOf(script, another) > cap) another = fitVoiceChars(another, roomFor(script, ""));
+  if (lengthOf(script, another) > cap) script = fitVoiceChars(script, roomFor("", another));
+  return { script, another };
+}
+
 export function blankPlan(anchor?: string): EpisodePlan {
   return {
     intro: "",

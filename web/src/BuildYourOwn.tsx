@@ -14,6 +14,7 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
   const [ownScript, setOwnScript] = useState("");
   const script = scriptText ?? ownScript;
   const setScript = (next: string) => {
+    if (next !== script) setError(null);
     if (onScript) onScript(next);
     else setOwnScript(next);
   };

@@ -19,6 +19,7 @@ import { BuildYourOwn } from "./BuildYourOwn";
 import {
   PLAN_KEY,
   blankPlan,
+  fitDemoSpoken,
   matchLibrary,
   parsePlan,
   publicAudioUrl,
@@ -160,7 +161,28 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
 
   const men = catalog?.men ?? [];
   const weeks = weekChoices(week.week_start);
-  const patch = (next: Partial<EpisodePlan>) => setPlan((current) => ({ ...current, ...next }));
+  const patch = (next: Partial<EpisodePlan>) => {
+    if ("script" in next || "another" in next || "intro" in next || "outro" in next) setError(null);
+    setPlan((current) => ({ ...current, ...next }));
+  };
+  // A script saved in this browser, or written before the cap, is shortened once the cap is known.
+  useEffect(() => {
+    if (!demo) return;
+    let trimmed = false;
+    setPlan((current) => {
+      const next = fitDemoSpoken({
+        greeting: week.greeting,
+        farewell: week.farewell,
+        script: current.script,
+        another: current.another,
+        includeScript: current.includeScript,
+      }, demo.voice_chars);
+      if (next.script === current.script && next.another === current.another) return current;
+      trimmed = true;
+      return { ...current, script: next.script, another: next.another };
+    });
+    if (trimmed) setError(null);
+  }, [demo, week.greeting, week.farewell]);
   const libraryShown = useMemo(() => matchLibrary(library, libQ, 8), [library, libQ]);
 
   const addPiece = (piece: PlanPiece) => {

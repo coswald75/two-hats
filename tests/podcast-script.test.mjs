@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { capWords, cleanScript, handlePodcastScript, PODCAST_SCRIPT_SYSTEM } from "../call/src/agent/podcast-script.ts";
-import { fitVoiceChars, pieces, voiceText } from "../web/worker/byo-text.ts";
+import { fitVoiceChars, pieces, voiceFailureNote, voiceText } from "../web/worker/byo-text.ts";
 
 const CHURCH = "11111111-2222-4333-8444-555555555555";
 const TOKEN = "script-test-token";
@@ -67,6 +67,13 @@ describe("voicing helpers", () => {
 
   test("dashes are smoothed for the voice", () => {
     assert.equal(voiceText("Rest \u2014 then work.\r\n\r\n\r\nGo."), "Rest, then work.\n\nGo.");
+  });
+
+  test("a voice failure keeps the reason and drops a key", () => {
+    const note = voiceFailureNote(400, JSON.stringify({ detail: { status: "invalid_uid", message: "Voice sk_live_abcdefghij123456 not found" } }));
+    assert.match(note, /^400: invalid_uid: Voice/);
+    assert.equal(note.includes("sk_live"), false);
+    assert.equal(voiceFailureNote(400, "not json"), "400");
   });
 
   test("a demo script is cut to the voicing cap at a sentence end", () => {
