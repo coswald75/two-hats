@@ -39,12 +39,26 @@ export function demoDraftNote(action: string | undefined): string {
 export type DemoSpend = "chat" | "feedback" | "byo-script" | "byo-voice";
 
 /** Per visitor (by IP) per Chicago day, and for the whole demo per day. */
-export const DEMO_CAPS: Record<DemoSpend, { visitor: number; total: number; label: string }> = {
-  chat: { visitor: 25, total: 250, label: "Web Bot questions" },
-  feedback: { visitor: 8, total: 80, label: "feedback requests" },
-  "byo-script": { visitor: 3, total: 25, label: "scripts" },
-  "byo-voice": { visitor: 1, total: 25, label: "voiced drafts" },
+export const DEMO_CAPS: Record<DemoSpend, { visitor: number; total: number; label: string; one: string }> = {
+  chat: { visitor: 25, total: 250, label: "Web Bot questions", one: "Web Bot question" },
+  feedback: { visitor: 8, total: 80, label: "feedback requests", one: "feedback request" },
+  "byo-script": { visitor: 3, total: 25, label: "scripts", one: "script" },
+  // Nov 27 QA: a judge can try a couple; the whole demo still stops at 25 a day.
+  "byo-voice": { visitor: 3, total: 25, label: "voiced drafts", one: "voiced draft" },
 };
+
+const capKeys = (spend: DemoSpend, visitor: string, day = chicagoDay()) => ({
+  mine: `th:demo-cap:${spend}:${visitor}:${day}`,
+  all: `th:demo-cap:${spend}:all:${day}`,
+});
+
+/** What this visitor has left today, and what the whole demo has left. Reads two counters, writes nothing. */
+export async function demoLeft(env: IdentityEnv, visitor: string, spend: DemoSpend): Promise<{ mine: number; all: number }> {
+  const cap = DEMO_CAPS[spend];
+  const { mine, all } = capKeys(spend, visitor);
+  const [used, total] = (await Promise.all([env.OAUTH_KV.get(mine), env.OAUTH_KV.get(all)])).map((v) => Number(v ?? 0) || 0);
+  return { mine: Math.max(0, cap.visitor - used!), all: Math.max(0, cap.total - total!) };
+}
 
 /** A demo voicing stays short: about a minute and a half of audio. */
 export const DEMO_VOICE_CHARS_MAX = 1_500;
@@ -81,12 +95,10 @@ export class DemoCapReached extends Error {}
  */
 export async function demoSpend(env: IdentityEnv, visitor: string, spend: DemoSpend): Promise<() => Promise<void>> {
   const cap = DEMO_CAPS[spend];
-  const day = chicagoDay();
-  const mine = `th:demo-cap:${spend}:${visitor}:${day}`;
-  const all = `th:demo-cap:${spend}:all:${day}`;
+  const { mine, all } = capKeys(spend, visitor);
   const [used, total] = (await Promise.all([env.OAUTH_KV.get(mine), env.OAUTH_KV.get(all)])).map((v) => Number(v ?? 0) || 0);
-  if (used! >= cap.visitor) throw new DemoCapReached(`That's the demo's limit of ${cap.visitor} ${cap.label} a day for one visitor. It resets tomorrow.`);
-  if (total! >= cap.total) throw new DemoCapReached(`The demo has used today's ${cap.label}. It resets tomorrow.`);
+  if (total! >= cap.total) throw new DemoCapReached(`Everyone trying the demo has used today's ${cap.total} ${cap.label}. It resets tomorrow.`);
+  if (used! >= cap.visitor) throw new DemoCapReached(`That's the demo's limit of ${cap.visitor} ${cap.visitor === 1 ? cap.one : cap.label} a day for one visitor. It resets tomorrow.`);
   await Promise.all([
     env.OAUTH_KV.put(mine, String(used! + 1), { expirationTtl: 2 * 24 * 3600 }),
     env.OAUTH_KV.put(all, String(total! + 1), { expirationTtl: 2 * 24 * 3600 }),

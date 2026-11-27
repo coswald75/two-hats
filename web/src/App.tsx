@@ -2,7 +2,7 @@
 import type { Audience, BoardData, DraftEdits, ItemView } from "@two-hats/shared/types";
 import { TabView, type DraftActions, type Tab } from "@two-hats/shared/ui/views";
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { parseActivityPath, parseHomePath } from "@two-hats/shared/team";
 import { api, ApiError, type Session, type TeamMe } from "./api";
 import { Home, TeamSignIn } from "./Home";
@@ -322,8 +322,20 @@ function NotFound({ go }: { go: (path: string) => void }) {
 
 /** The open demo's reminder: whose seat this is, where the men's pages are, and that nothing sends. */
 function DemoBar({ onMan, own = false }: { onMan: boolean; own?: boolean }) {
+  // Nov 27 QA: the desk sidebar is a screen tall; under this bar its footer fell off a 1280x800 screen.
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const root = document.documentElement.style;
+    const set = () => root.setProperty("--demo-bar-h", `${el.offsetHeight}px`);
+    set();
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(set);
+    watch?.observe(el);
+    return () => { watch?.disconnect(); root.removeProperty("--demo-bar-h"); };
+  }, []);
   return (
-    <div class="demo-bar" role="note">
+    <div class="demo-bar" role="note" ref={bar}>
       <span><strong>Demo:</strong> Demo Community Church is made up. You're Dan Mercer, the senior pastor, with no sign-in.</span>
       <span>{own ? "This is your own page, the one each man on the team gets on his phone." : onMan ? "You're viewing one of your men's pages as his pastor." : "Open any man's page from Team."} Saving and sending are off, so nothing reaches anyone.</span>
       {onMan ? <a href="/">Back to This Week</a> : null}

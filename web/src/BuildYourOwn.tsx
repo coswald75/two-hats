@@ -2,10 +2,23 @@
 // accomplish; Sonnet writes a spoken script; he edits it; Brian voices it as a private draft he can play
 // here. A draft is never added to the men's feed from this card.
 import { useEffect, useState } from "preact/hooks";
-import { ApiError, byoApi, type ByoDraft, type ByoView, type VoiceNoteBody } from "./api";
+import { ApiError, byoApi, type ByoDemoCaps, type ByoDraft, type ByoView, type VoiceNoteBody } from "./api";
 
 const words = (text: string) => (text.trim() ? text.trim().split(/\s+/).length : 0);
 const mins = (seconds: number) => `${Math.max(1, Math.round(seconds / 60))} min`;
+const drafts = (n: number) => `${n} voiced ${n === 1 ? "draft" : "drafts"}`;
+
+/** The open demo's voicing allowance, in the same words the limit message uses. */
+export function demoVoicingsLeft(demo: ByoDemoCaps): string {
+  if (demo.voicings_left_all === 0) return `Everyone trying the demo has used today's ${drafts(demo.voicings_per_day)}. It resets tomorrow.`;
+  if (demo.voicings_left_mine === 0) return `You've used your ${drafts(demo.voicings_per_visitor)} for today. It resets tomorrow.`;
+  return `${drafts(demo.voicings_left_mine)} left for you today, of ${demo.voicings_per_visitor}.`;
+}
+
+/** The open demo's rules for voicing, said once. */
+export const demoVoicingRules = (demo: ByoDemoCaps) =>
+  `In this demo Brian can voice up to ${drafts(demo.voicings_per_visitor)} a day for you, up to ${demo.voice_chars.toLocaleString("en-US")} characters each (${demo.voicings_per_day} across everyone today). They stay on this page and are not added to the feed.`;
+
 const stamp = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
 
 export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote }: { embedded?: boolean; scriptText?: string; onScript?: (script: string) => void; voiceNote?: VoiceNoteBody }) {
@@ -68,7 +81,7 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
       <p class="tf-lead">{embedded
         ? "One segment of the episode above. Say what this part should do. Two Hats writes a script you can edit, then Brian can voice it on its own or with the rest of the episode. Drafts stay on this page. They are not added to the men's feed."
         : "Say what you want an episode to be about and what you want it to accomplish. Two Hats writes a script for you to edit, then Brian voices it as a private draft. Drafts stay here; they don't go to the men's feed."}</p>
-      {view.demo && <p class="byo-meta">In this demo Brian can read a short draft for you: {view.demo.voicings_per_visitor} {view.demo.voicings_per_visitor === 1 ? "voicing" : "voicings"} of up to {view.demo.voice_chars.toLocaleString("en-US")} characters for this visit ({view.demo.voicings_per_day} across everyone today). It stays on this page and is not added to the feed.</p>}
+      {view.demo && <p class="byo-meta">{demoVoicingRules(view.demo)} {demoVoicingsLeft(view.demo)}</p>}
       <p class="pp-label" id="byo-prompt-l">Your instructions</p>
       <textarea
         id="byo-prompt"
@@ -107,7 +120,7 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
               {view.demo
                 ? `${script.length.toLocaleString("en-US")} / ${view.demo.voice_chars.toLocaleString("en-US")} characters`
                 : `${count.toLocaleString("en-US")} of ${view.limits.script_words.toLocaleString("en-US")} words`}
-              {" "}· about {Math.max(1, Math.round(count / 150))} min · {view.voicings_left} voicings left today
+              {" "}· about {Math.max(1, Math.round(count / 150))} min · {view.demo ? demoVoicingsLeft(view.demo) : `${view.voicings_left} ${view.voicings_left === 1 ? "voicing" : "voicings"} left today`}
             </span>
           </div>
           {!view.voicing_ready && (view.demo
@@ -134,7 +147,7 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
               </li>
             ))}
           </ol>
-          <p class="tf-sub">Drafts are kept for 30 days. Publishing a draft to the men's feed isn't part of this yet.</p>
+          <p class="tf-sub">{view.demo ? "Demo drafts are cleared after 24 hours." : "Drafts are kept for 30 days."} Publishing a draft to the men's feed isn't part of this yet.</p>
         </details>
       )}
     </section>

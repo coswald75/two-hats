@@ -15,7 +15,7 @@ import {
   type PodcastWeek,
   type VoiceNoteBody,
 } from "./api";
-import { BuildYourOwn } from "./BuildYourOwn";
+import { BuildYourOwn, demoVoicingsLeft } from "./BuildYourOwn";
 import {
   PLAN_KEY,
   blankPlan,
@@ -284,6 +284,8 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
       setError(e instanceof ApiError ? e.message : "Couldn't voice the episode. Try again.");
     } finally {
       setVoicing(false);
+      // The demo's counter moves with each voicing (or a refusal); show what's left now.
+      if (demo) byoApi.view().then((view) => setDemo(view.demo ?? null), () => undefined);
     }
   };
 
@@ -466,9 +468,9 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
           {week.farewell.trim() && <li>Your outro.</li>}
           {!week.greeting.trim() && plan.pieces.length === 0 && !plan.script.trim() && !plan.another.trim() && !week.farewell.trim() && <li class="eb-piece-meta">Nothing in the episode yet.</li>}
         </ol>
-        {demo && <p class="eb-help">Brian can read this visit's words aloud, up to {demo.voice_chars.toLocaleString("en-US")} characters, {demo.voicings_per_visitor} {demo.voicings_per_visitor === 1 ? "time" : "times"}. The recording stays here. It is not added to the men's feed unless you ship a day below.</p>}
+        {demo && <p class="eb-help">Brian can read your words aloud, up to {demo.voice_chars.toLocaleString("en-US")} characters each time, {demo.voicings_per_visitor} {demo.voicings_per_visitor === 1 ? "time" : "times"} a day. The recording stays here. It is not added to the men's feed unless you ship a day below. {demoVoicingsLeft(demo)}</p>}
         <div class="byo-row">
-          <button class={overDemo ? "pp-ship-btn locked" : "pp-ship-btn"} type="button" disabled={voicing || !words.trim() || overDemo} onClick={voiceEpisode}>{voicing ? "Voicing with Brian…" : "Voice my words"}</button>
+          <button class={overDemo ? "pp-ship-btn locked" : "pp-ship-btn"} type="button" disabled={voicing || !words.trim() || overDemo || (!!demo && Math.min(demo.voicings_left_mine, demo.voicings_left_all) === 0)} onClick={voiceEpisode}>{voicing ? "Voicing with Brian…" : "Voice my words"}</button>
           <span class="byo-meta">Brian is the AI narrator voice that reads your words aloud.</span>
           <button class="quiet" type="button" disabled={!fresh && plan.pieces.every((piece) => !piece.audio)} onClick={playThrough}>Play through</button>
           <span class={overDemo ? "byo-meta pp-warn-small" : "byo-meta"}>{demo ? `${words.length.toLocaleString("en-US")} / ${demo.voice_chars.toLocaleString("en-US")} characters` : `${words.length.toLocaleString("en-US")} characters in your words`}</span>

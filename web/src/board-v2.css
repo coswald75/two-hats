@@ -168,3 +168,10 @@
   .account { position: static; flex: 0 0 auto; margin-left: auto; }
   .account .text-link { display: inline-flex; align-items: center; min-height: 44px; margin: 0; }
 }
+
+/* Nov 27 QA: at 1280x800 the demo banner pushed the sidebar's footer (My home page, Sign out) below the
+   window. On a desk the sidebar is the window's height less the banner, and scrolls if it's still short. */
+@media (min-width: 761px) {
+  .sidebar { height: calc(100vh - var(--demo-bar-h, 0px)); overflow-y: auto; }
+  .sidebar .account { flex-shrink: 0; }
+}

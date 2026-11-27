@@ -58,7 +58,7 @@ import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems,
 import { examFeedback, type StudyEnv } from "./study-extras";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { activityView, recordPlayed } from "./activity";
-import { DEMO_CAPS, demoCallAnnouncement, demoConnectorNote, demoDraftNote, DEMO_PREPKING, DEMO_READ_ONLY, DEMO_VOICE_CHARS_MAX, DemoCapReached, demoSpend, demoTeamPost, demoVisitor, validDemoEmail } from "./demo-open";
+import { DEMO_CAPS, demoCallAnnouncement, demoLeft, demoConnectorNote, demoDraftNote, DEMO_PREPKING, DEMO_READ_ONLY, DEMO_VOICE_CHARS_MAX, DemoCapReached, demoSpend, demoTeamPost, demoVisitor, validDemoEmail } from "./demo-open";
 import type { ByoScope } from "./byo-podcast";
 import { teamChurches, chat, currentMember, memberChurches, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamSignInOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
@@ -426,7 +426,17 @@ async function teamRouteInner(request: Request, env: Env, url: URL, refund: { ru
       return json(await shipDay(env, viewer, week_start, day));
     }
     // Build your own: leader only, private drafts. Nothing here goes to the feed.
-    if (pathname === "/api/team/podcast/byo" && get) return json({ ...(await byoView(env, viewer, scope)), ...(scope ? { demo: { voice_chars: DEMO_VOICE_CHARS_MAX, voicings_per_visitor: DEMO_CAPS["byo-voice"].visitor, voicings_per_day: DEMO_CAPS["byo-voice"].total, scripts_per_visitor: DEMO_CAPS["byo-script"].visitor } } : {}) });
+    if (pathname === "/api/team/podcast/byo" && get) {
+      const view = await byoView(env, viewer, scope);
+      if (!scope) return json(view);
+      // The open demo counts per visitor and for the whole demo; the counter shows the visitor's own turns.
+      const left = await demoLeft(env, scope.visitor, "byo-voice");
+      return json({
+        ...view,
+        voicings_left: Math.min(left.mine, left.all),
+        demo: { voice_chars: DEMO_VOICE_CHARS_MAX, voicings_per_visitor: DEMO_CAPS["byo-voice"].visitor, voicings_per_day: DEMO_CAPS["byo-voice"].total, scripts_per_visitor: DEMO_CAPS["byo-script"].visitor, voicings_left_mine: left.mine, voicings_left_all: left.all },
+      });
+    }
     if (pathname === "/api/team/podcast/byo/script" && isPost) return json(await byoScript(env, viewer, (await bodyOf(request, byoScriptSchema)).prompt));
     if (pathname === "/api/team/podcast/byo/voice" && isPost) {
       const body = await bodyOf(request, byoVoiceSchema);

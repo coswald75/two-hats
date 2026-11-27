@@ -2452,6 +2452,16 @@ describe("with Supabase secrets", () => {
         assert.match(byo, /Make it shorter/);
         assert.match(byo, /about 30 seconds/);
         assert.match(byo, /Voicing is resting right now in the demo; try again later or read the script/);
+        // Demo drafts expire after a day (keepSeconds 24h); real churches keep 30 days.
+        assert.match(byo, /view\.demo \? "Demo drafts are cleared after 24 hours\." : "Drafts are kept for 30 days\."/);
+        assert.doesNotMatch(byo, /\u2014/);
+        // The counter and the note use the visitor's own turns, and say so when the whole demo runs out.
+        assert.match(byo, /Everyone trying the demo has used today's/);
+        assert.match(byo, /left for you today/);
+        assert.match(byo, /voiced \$\{n === 1 \? "draft" : "drafts"\}/);
+        const capsSrc = readFileSync(new URL("../web/worker/demo-open.ts", import.meta.url), "utf8");
+        assert.match(capsSrc, /"byo-voice": \{ visitor: 3, total: 25,/);
+        assert.match(capsSrc, /cap\.visitor === 1 \? cap\.one : cap\.label/);
       } finally {
         await browser.close();
       }
@@ -2526,7 +2536,7 @@ describe("with Supabase secrets", () => {
     test("open demo: the account links keep a gap at phone and desk widths (Nov 27 QA)", async () => {
       const browser = await chromium.launch();
       try {
-        for (const viewport of [{ width: 360, height: 780 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 1440, height: 900 }]) {
+        for (const viewport of [{ width: 360, height: 780 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 1280, height: 800 }, { width: 1440, height: 900 }]) {
           const ctx = await browser.newContext({ baseURL: base, viewport });
           const page = await ctx.newPage();
           // Live, Dan has a home page, so "My home page" sits beside Sign out; give him one here too.
@@ -2557,6 +2567,8 @@ describe("with Supabase secrets", () => {
           for (const box of boxes) {
             assert.equal(overlaps(box, bar), false, `${viewport.width}px: an account link covers the demo banner`);
             if (viewport.width <= 760) assert.equal(overlaps(box, brand), false, `${viewport.width}px: an account link covers the brand`);
+            // Nov 27 QA: on a desk the sidebar footer sits inside the window, under the demo banner.
+            if (viewport.width > 760) assert.ok(box.y + box.height <= viewport.height, `${viewport.width}x${viewport.height}: the account links are inside the window`);
           }
           await ctx.close();
         }
@@ -2704,11 +2716,12 @@ describe("with Supabase secrets", () => {
       const capped = await who.post("/api/team/podcast/byo/script", { prompt: "One more." });
       assert.equal(capped.status, 429);
       assert.match((await capped.json()).error, /demo's limit of 3 scripts/);
-      // A too-long demo voicing is refused and doesn't use up the one voicing.
+      // A too-long demo voicing is refused and doesn't use up a voicing.
       const long = await who.post("/api/team/podcast/byo/voice", { script: "Rest is a gift. ".repeat(200) });
       assert.equal(long.status, 400);
       const view = await (await who.get("/api/team/podcast/byo")).json();
-      assert.equal(view.demo.voicings_per_visitor, 1);
+      assert.equal(view.demo.voicings_per_visitor, 3);
+      assert.equal(view.demo.voicings_left_mine, 3);
       assert.deepEqual(view.drafts, [], "a visitor sees only his own drafts");
     });
 
@@ -2722,7 +2735,10 @@ describe("with Supabase secrets", () => {
         const view = await (await who.fetch("/api/team/podcast/byo", { headers: ip })).json();
         assert.equal(view.voicing_ready, true);
         assert.equal(view.demo.voice_chars, 1500);
-        assert.equal(view.demo.voicings_per_visitor, 1);
+        assert.equal(view.demo.voicings_per_visitor, 3);
+        assert.equal(view.demo.voicings_per_day, 25);
+        assert.equal(view.demo.voicings_left_mine, 3);
+        assert.equal(view.voicings_left, 3, "the counter is this visitor's own turns, not the church's");
         assert.ok(!JSON.stringify(view).includes(PROVIDENCE_ELEVEN_KEY), "no key in the page data");
         // Over the 1,500-character cap is refused before any voicing.
         const before = voiced.length;
@@ -2735,10 +2751,26 @@ describe("with Supabase secrets", () => {
         assert.ok(voiced.length > before, "the voice service was called");
         assert.ok(voiced.slice(before).every((v) => v.which === "providence"), "the demo voiced with the real leader's connector, not the Worker secret");
         assert.ok(!text.includes(PROVIDENCE_ELEVEN_KEY) && !text.includes(ELEVEN_KEY), "no key in the response");
-        // One voicing per visitor.
+        // Three voicings per visitor a day; the counter and the limit message agree.
+        let left = await (await who.fetch("/api/team/podcast/byo", { headers: ip })).json();
+        assert.equal(left.voicings_left, 2);
+        assert.equal(left.demo.voicings_left_mine, 2);
+        for (const n of [1, 0]) {
+          const more = await who.post("/api/team/podcast/byo/voice", { script: `Short word ${n}.` }, ip);
+          assert.equal(more.status, 200, await more.text());
+          left = await (await who.fetch("/api/team/podcast/byo", { headers: ip })).json();
+          assert.equal(left.voicings_left, n);
+        }
+        const before429 = voiced.length;
         const again = await who.post("/api/team/podcast/byo/voice", { script: "One more short word." }, ip);
         assert.equal(again.status, 429);
-        assert.ok(!(await again.text()).includes(PROVIDENCE_ELEVEN_KEY));
+        const refused = await again.text();
+        assert.match(refused, /demo's limit of 3 voiced drafts a day for one visitor/);
+        assert.ok(!refused.includes(PROVIDENCE_ELEVEN_KEY));
+        assert.equal(voiced.length, before429, "nothing was sent to the voice service");
+        // Another visitor still has his own three.
+        const other = await (await who.fetch("/api/team/podcast/byo", { headers: { "cf-connecting-ip": "203.0.113.98" } })).json();
+        assert.equal(other.demo.voicings_left_mine, 3);
         // The demo still can't read or change the real leader's connector.
         assert.equal((await who.post("/api/connectors/elevenlabs/connect", { api_key: "x".repeat(20) })).status, 403);
         const list = await (await who.get("/api/connectors")).text();
