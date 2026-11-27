@@ -6,6 +6,7 @@ import { dueText, esvLink, home, TYPE_LABEL, when, type Content, type HomeData, 
 import { BrotherCard, DriveCard, SmallThings } from "./Week";
 import type { Tab } from "./HomeBase";
 import { ErrorText } from "../ErrorText";
+import { Loading } from "./Loading";
 
 export function NoteCard({ note, own, reload }: { note: Note; own: boolean; reload: () => void }) {
   const [open, setOpen] = useState(!note.done);
@@ -117,7 +118,7 @@ export function Today({ data, content, greeting, week, onRead, go, reload }: {
       {content ? (
         <DriveCard data={data} content={content} onRead={onRead} reload={reload} />
       ) : (
-        <div class="hb-skeleton" aria-busy="true" aria-label="Loading this week" />
+        <Loading label="Loading this week's drive…" />
       )}
 
       <section class="hb-section" aria-labelledby="from-pastor">

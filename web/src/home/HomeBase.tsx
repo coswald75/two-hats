@@ -10,6 +10,7 @@ import { Brothers } from "./Brothers";
 import { Tools } from "./Tools";
 import { Lead } from "./Lead";
 import { Reader } from "./Reader";
+import { Loading } from "./Loading";
 import "./home.css";
 
 export type Tab = "today" | "study" | "brothers" | "tools" | "lead";
@@ -74,7 +75,7 @@ export function HomeBase({ path, onSignedOut, signOut }: { path: string; onSigne
       </main>
     );
   }
-  if (!data) return <main class="hb hb-center" aria-busy="true"><p class="hb-wordmark">Two Hats</p><div class="hb-skeleton" /></main>;
+  if (!data) return <main class="hb hb-center" aria-busy="true"><p class="hb-wordmark">Two Hats</p><Loading label="Loading this page…" /></main>;
 
   const tabs = TABS.filter((t) => t !== "lead" || data.me.can_lead);
   const lesson = reading && content ? content.theology.find((l) => l.id === reading) : null;

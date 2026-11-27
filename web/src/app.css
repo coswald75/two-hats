@@ -869,6 +869,12 @@ button.wide {
   width: 60%;
 }
 
+.loading-text {
+  margin: 12px 0 0;
+  color: var(--th-text-2);
+  font-size: 0.9rem;
+}
+
 @media (max-width: 760px) {
   .app {
     display: block;
