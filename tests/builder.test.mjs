@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { readFileSync } from "node:fs";
+import { weekLabel } from "../web/worker/week-label.ts";
 import {
   demoVoiceBase,
   describeVoiceNote,
@@ -158,5 +159,15 @@ describe("demo voicing caps", () => {
     assert.match(src, /DEMO_VOICE_CHARS_MAX = 1_500/);
     assert.match(src, /"byo-voice": \{ visitor: 3, total: 25, label: "voiced drafts", one: "voiced draft" \}/);
     assert.match(src, /"byo-script": \{ visitor: 3, total: 25, label: "scripts", one: "script" \}/);
+  });
+});
+
+describe("the call announcement's week", () => {
+  test("reads as a date a caller would say, for the demo and every church", () => {
+    assert.equal(weekLabel("2026-11-23"), "November 23");
+    assert.equal(weekLabel("2027-01-04"), "January 4");
+    assert.equal(weekLabel("not a date"), "not a date");
+    const ical = readFileSync(new URL("../web/worker/ical.ts", import.meta.url), "utf8");
+    assert.match(ical, /for the week of \$\{weekLabel\(weekStart\)\}/);
   });
 });

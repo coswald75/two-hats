@@ -4,6 +4,7 @@
 import { DEMO_CHURCH_ID } from "@two-hats/shared/seed";
 import { serviceClient, supabaseConfigured } from "@two-hats/shared/supabase";
 import type { Props } from "@two-hats/shared/identity";
+import { weekLabel } from "./week-label";
 import {
   aadOf,
   addDays,
@@ -793,8 +794,7 @@ export function spokenCalendar(events: CalEvent[], weekStart: string): string {
     return `${label}, ${e.title}`;
   });
   // Read aloud and shown in the preview: "the week of November 23", not "2026-11-23".
-  const week = new Date(`${weekStart}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
-  return `On the church calendar for the week of ${week}: ${lines.join("; ")}.`;
+  return `On the church calendar for the week of ${weekLabel(weekStart)}: ${lines.join("; ")}.`;
 }
 
 export async function internalCalendar(env: ConnectorEnv, churchId: string, weekStart: string): Promise<{ spoken: string; event_count: number; ok: boolean; week_start: string }> {
