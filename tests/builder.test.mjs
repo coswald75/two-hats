@@ -134,7 +134,7 @@ describe("demo voicing caps", () => {
   test("the caps live in one place", () => {
     const src = readFileSync(new URL("../web/worker/demo-open.ts", import.meta.url), "utf8");
     assert.match(src, /DEMO_VOICE_CHARS_MAX = 1_500/);
-    assert.match(src, /"byo-voice": \{ visitor: 1, total: 4, label: "voiced drafts" \}/);
+    assert.match(src, /"byo-voice": \{ visitor: 1, total: 25, label: "voiced drafts" \}/);
     assert.match(src, /"byo-script": \{ visitor: 3, total: 25, label: "scripts" \}/);
   });
 });

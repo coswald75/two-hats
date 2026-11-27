@@ -22,7 +22,7 @@ export const DEMO_CAPS: Record<DemoSpend, { visitor: number; total: number; labe
   chat: { visitor: 25, total: 250, label: "Web Bot questions" },
   feedback: { visitor: 8, total: 80, label: "feedback requests" },
   "byo-script": { visitor: 3, total: 25, label: "scripts" },
-  "byo-voice": { visitor: 1, total: 4, label: "voiced drafts" },
+  "byo-voice": { visitor: 1, total: 25, label: "voiced drafts" },
 };
 
 /** A demo voicing stays short: about a minute and a half of audio. */
