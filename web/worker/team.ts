@@ -291,7 +291,7 @@ export function cleanTurns(raw: unknown): ChatTurn[] {
 }
 
 /** The chat always answers as the signed-in man himself, whichever page he's looking at. */
-export async function chat(env: TeamEnv, viewer: Viewer, rawMessages: unknown): Promise<{ reply: string }> {
+export async function chat(env: TeamEnv, viewer: Viewer, rawMessages: unknown, demo?: { visitor: string }): Promise<{ reply: string }> {
   if (!viewer.man?.phone) throw new TeamRefusal(403, "The Web Bot answers for men on the church's call line. Add yourself on the AA Bot page first.");
   const messages = cleanTurns(rawMessages);
   if (!messages.length || messages.at(-1)!.role !== "user") throw new TeamRefusal(400, "Type a question first.");
@@ -308,7 +308,7 @@ export async function chat(env: TeamEnv, viewer: Viewer, rawMessages: unknown): 
     env.OAUTH_KV.put(churchKey, String(churchToday! + 1), { expirationTtl: 90_000 }),
   ]);
   try {
-    const reply = await askWebBot(env, { church_id: viewer.r.church_id, phone: viewer.man.phone, messages });
+    const reply = await askWebBot(env, { church_id: viewer.r.church_id, phone: viewer.man.phone, messages, ...(demo ? { open_demo: true, visitor: demo.visitor } : {}) });
     await recordUsage(env, viewer.r.church_id, viewer.man.person_id, "Web Bot");
     return { reply };
   } catch (error) {

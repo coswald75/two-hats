@@ -1,8 +1,9 @@
 // The Web Bot's answer path on the call worker, and the home page address rules. Every name is fake.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { cleanTurns, handleWebChat, MAX_TURNS, WEB_MAX_TOKENS } from "../call/src/agent/webchat.ts";
+import { cleanTurns, DEMO_WEB_LINE, handleWebChat, MAX_TURNS, WEB_LINE, WEB_MAX_TOKENS } from "../call/src/agent/webchat.ts";
 import { handbookAllowed, handbookKey, handbookTool, searchHandbook } from "../call/src/agent/handbook.ts";
+import { DEMO_LINE_CHURCH_ID } from "../call/src/agent/demo.ts";
 import { assignHandles, churchPathSlug, handleBase, parseHomePath } from "../packages/shared/src/team.ts";
 
 const CHURCH = "11111111-2222-4333-8444-555555555555";
@@ -110,6 +111,58 @@ describe("Web Bot, loosened for long studies (Nov 27)", () => {
     assert.ok(WEB_MAX_TOKENS >= 4000);
     assert.match(sent.system, /does not apply here/);
     assert.ok(!sent.tools.some((t) => t.name === "leader_handbook"), "no handbook for another church");
+  });
+});
+
+describe("open demo web chat", () => {
+  const visitor = "0123456789abcdef";
+  const demoCaller = { ...known, churchId: DEMO_LINE_CHURCH_ID, churchName: "Demo Community Church", email: "dan@demo.example.com", name: "Dan Mercer" };
+  const demoAsk = { ...ask, church_id: DEMO_LINE_CHURCH_ID, open_demo: true, visitor };
+
+  test("marks the session as a demo, drops the pastor's email, and uses the demo web line", async () => {
+    let seen;
+    const answer = async (_env, caller) => {
+      seen = caller;
+      return "ok";
+    };
+    const ok = await handleWebChat(post(demoAsk), { ANNOUNCE_TOKEN: TOKEN }, { data: fakeData(demoCaller), answer });
+    assert.equal(ok.status, 200);
+    assert.equal(seen.demo, true);
+    assert.equal(seen.email, null);
+    assert.equal(seen.churchName, "Demo Community Church");
+  });
+
+  test("an open_demo flag on a real church is ignored, so Providence stays unchanged", async () => {
+    let seen;
+    const answer = async (_env, caller) => {
+      seen = caller;
+      return "ok";
+    };
+    const prov = { ...known, email: "chris@example.com" };
+    const ok = await handleWebChat(post({ ...ask, open_demo: true, visitor }), { ANNOUNCE_TOKEN: TOKEN }, { data: fakeData(prov), answer });
+    assert.equal(ok.status, 200);
+    assert.equal(seen.demo, undefined);
+    assert.equal(seen.email, "chris@example.com");
+  });
+
+  test("the demo web line asks for an email, names the made-up church, and never offers the handbook", async () => {
+    let sent;
+    const fetchImpl = async (input, init) => {
+      if (String(input).startsWith("https://api.anthropic.com/")) {
+        sent = JSON.parse(init.body);
+        return Response.json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" });
+      }
+      return Response.json([]);
+    };
+    await handleWebChat(post(demoAsk), { ANNOUNCE_TOKEN: TOKEN, ANTHROPIC_API_KEY: "k" }, { data: fakeData(demoCaller), fetchImpl });
+    assert.match(sent.system, /Demo Community Church, a made-up sample church/);
+    assert.match(sent.system, /ask for his email address/i);
+    assert.match(sent.system, /confirm the spelling/);
+    assert.doesNotMatch(sent.system, /Providence|ProvBot|pastoralrag|faq_content|lands in his inbox/);
+    assert.ok(sent.tools.some((tool) => tool.name === "email_report" && tool.input_schema.properties.email));
+    assert.ok(!sent.tools.some((tool) => tool.name === "leader_handbook"));
+    assert.match(DEMO_WEB_LINE, /fictional Demo Community Church data/);
+    assert.match(WEB_LINE, /lands in his inbox/);
   });
 });
 

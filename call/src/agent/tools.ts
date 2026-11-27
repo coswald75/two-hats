@@ -12,7 +12,7 @@ import {
   demoUpcomingDates,
   validEmail,
 } from "./demo.ts";
-import { demoAdmit } from "./demo-gate.ts";
+import { demoAdmit, demoWebEmailAdmit, demoWebEmailRefund } from "./demo-gate.ts";
 import { recordCallerUsage } from "./usage.ts";
 import { createChurchInfo, speakDay, type ChurchInfo } from "./church.ts";
 import { examQuestionTool, saveExamAttemptTool } from "./exam.ts";
@@ -141,6 +141,10 @@ export const DEMO_VOICE_TOOL_SCHEMAS: ToolSchema[] = VOICE_TOOL_SCHEMAS.map((too
   tool.name === "email_report" ? { ...tool, input_schema: { ...tool.input_schema, properties: { ...tool.input_schema.properties, email: DEMO_EMAIL_FIELD } } } : tool,
 );
 
+export const DEMO_WEB_TOOL_SCHEMAS: ToolSchema[] = AGENT_TOOL_SCHEMAS.map((tool) =>
+  tool.name === "email_report" ? { ...tool, input_schema: { ...tool.input_schema, properties: { ...tool.input_schema.properties, email: DEMO_EMAIL_FIELD } } } : tool,
+);
+
 export interface ToolContext {
   env: Env;
   caller: CallerRecord;
@@ -159,6 +163,9 @@ export interface ToolContext {
   facts?: import("./church.ts").CallFacts | null;
   /** Tools already used on this turn, so church_info is not fetched twice. */
   already?: Set<string>;
+  /** Open web demo: cap emailed reports per hashed visitor, not by phone. */
+  demoVisitor?: string;
+  webDemo?: boolean;
 }
 
 export function gateTool(name: ToolName, caller: CallerRecord, pinOk: boolean): string | null {
@@ -300,13 +307,27 @@ async function demoTool(name: ToolName, input: Record<string, unknown>, ctx: Too
   }
   if (EMAIL_TOOLS.includes(name)) {
     const given = validEmail(input.email);
-    if (given) ctx.caller.email = given;
-    if (!ctx.caller.email) {
-      return "Ask for their email address first, read it back once to confirm the spelling, then call this tool again with the email field. Do not guess an address.";
-    }
-    const admitted = await demoAdmit(ctx.env, "email", ctx.caller.phone ?? "");
-    if (!admitted.ok) {
-      return "This demo number has used today's emailed reports. Say so politely in one line, and offer to answer briefly on the call instead.";
+    const askFirst = "Ask for their email address first, read it back once to confirm the spelling, then call this tool again with the email field. Do not guess an address, and do not use an address from the church directory.";
+    if (ctx.webDemo) {
+      // The signed-in demo pastor has a fictional address on file. Never use it; only the visitor's.
+      ctx.caller.email = given;
+      if (!given) return askFirst;
+      if (!ctx.demoVisitor) {
+        return "Emailing a report is not available on this demo session. Say so, and do not invent an address.";
+      }
+      const admitted = await demoWebEmailAdmit(ctx.env, ctx.demoVisitor);
+      if (!admitted.ok) {
+        return admitted.reason === "number"
+          ? "This visitor has used today's emailed demo reports (2). Say so politely, and offer to answer on the page instead."
+          : "The demo has used today's emailed reports (20). Say so politely, and offer to answer on the page instead.";
+      }
+    } else {
+      if (given) ctx.caller.email = given;
+      if (!ctx.caller.email) return askFirst;
+      const admitted = await demoAdmit(ctx.env, "email", ctx.caller.phone ?? "");
+      if (!admitted.ok) {
+        return "This demo number has used today's emailed reports. Say so politely in one line, and offer to answer briefly on the call instead.";
+      }
     }
     if (!ctx.callerMailer) ctx.callerMailer = createDemoMailer(ctx.env, DEMO_EMAIL_LABEL, ctx.fetchImpl);
     return null;
@@ -352,6 +373,7 @@ async function emailReport(input: Record<string, unknown>, ctx: ToolContext, fet
     return `Report queued on: ${request.topic}. Say in one short line that you'll email him a report on that, then ask if there's anything quick you can look up. Do not answer the question itself, and do not read the address.`;
   }
   const sent = await work;
+  if (!sent && ctx.webDemo && ctx.demoVisitor) await demoWebEmailRefund(ctx.env, ctx.demoVisitor);
   return sent ? `The report on ${request.topic} was sent to your email. Say so in one line, as "sent to your email". Do not say "address on file".` : "The report could not be sent. Say so, and suggest trying again later.";
 }
 

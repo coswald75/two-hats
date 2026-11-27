@@ -56,7 +56,7 @@ import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems,
 import { examFeedback, type StudyEnv } from "./study-extras";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { activityView, recordPlayed } from "./activity";
-import { DEMO_CAPS, DEMO_DRAFT, DEMO_READ_ONLY, DEMO_VOICE_CHARS_MAX, DemoCapReached, demoSpend, demoTeamPost, demoVisitor } from "./demo-open";
+import { DEMO_CAPS, DEMO_DRAFT, DEMO_PREPKING, DEMO_READ_ONLY, DEMO_VOICE_CHARS_MAX, DemoCapReached, demoSpend, demoTeamPost, demoVisitor, validDemoEmail } from "./demo-open";
 import type { ByoScope } from "./byo-podcast";
 import { teamChurches, chat, currentMember, memberChurches, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamSignInOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
@@ -314,7 +314,7 @@ async function teamViewer(request: Request, env: Env): Promise<Viewer> {
 }
 
 const teamSignInSchema = z.object({ email: z.string().max(320), password: z.string().max(500) });
-const prepKingSchema = z.object({ passage: z.string().max(200), sunday: z.string().max(20).optional(), notes: z.string().max(2_000).optional() });
+const prepKingSchema = z.object({ passage: z.string().max(200), sunday: z.string().max(20).optional(), notes: z.string().max(2_000).optional(), email: z.string().max(254).optional() });
 const noteSchema = z.object({ item_id: z.string().uuid(), kind: z.enum(["seen", "done", "undone", "reply"]), body: z.string().max(4_000).optional() });
 const playedSchema = z.object({ item_id: z.string().min(1).max(80) });
 const wallSchema = z.object({ kind: z.enum(["cheer", "prayer", "win"]), body: z.string().max(2_000), about_person_id: z.string().uuid().nullable().optional(), pastor_only: z.boolean().optional() });
@@ -359,6 +359,11 @@ async function teamRouteInner(request: Request, env: Env, url: URL, refund: { ru
     if (viewer.kind === "leader" && isOpenDemo(viewer.props)) {
       const visitor = await demoVisitor(request);
       scope = { visitor, maxChars: DEMO_VOICE_CHARS_MAX, keepSeconds: 24 * 3600 };
+      if (isPost && pathname === "/api/team/prep-king") {
+        const ask = await bodyOf(request, prepKingSchema);
+        if (!validDemoEmail(ask.email)) throw new Refusal(400, "Enter the email address where the brief should go.");
+        throw new Refusal(403, DEMO_PREPKING);
+      }
       if (isPost) {
         const rule = demoTeamPost(pathname);
         if (rule.kind === "refuse") throw new Refusal(403, rule.message);
@@ -374,7 +379,7 @@ async function teamRouteInner(request: Request, env: Env, url: URL, refund: { ru
     if (pathname === "/api/team/paths" && request.method === "GET") return json(await rosterPaths(env, viewer));
     if (pathname === "/api/team/page" && request.method === "GET") return json(pageView(viewer, url.searchParams.get("path") ?? ""));
     if (pathname === "/api/team/prep-king" && isPost) return json(await prepKing(env, viewer, await bodyOf(request, prepKingSchema)));
-    if (pathname === "/api/team/chat" && isPost) return json(await chat(env, viewer, (await bodyOf(request, chatSchema)).messages));
+    if (pathname === "/api/team/chat" && isPost) return json(await chat(env, viewer, (await bodyOf(request, chatSchema)).messages, scope?.visitor ? { visitor: scope.visitor } : undefined));
     const get = request.method === "GET";
     if (pathname === "/api/team/content" && get) return json({ ...CONTENT, audio: AUDIO.map(({ id, kind, title, week, seconds }) => ({ id, kind, title, week, seconds })) }, 200, undefined, "private, max-age=600");
     if (pathname === "/api/team/home" && get) return json(await homeView(env, viewer, pageMan(viewer, url.searchParams.get("path") ?? "")));

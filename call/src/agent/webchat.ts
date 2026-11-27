@@ -8,8 +8,9 @@ import { createPastoralData } from "./data.ts";
 import { logEvent } from "./log.ts";
 import { agentSystemPrompt } from "./prompt.ts";
 import { anthropic, textOf } from "./sms.ts";
-import { AGENT_TOOL_SCHEMAS, runTool } from "./tools.ts";
+import { AGENT_TOOL_SCHEMAS, DEMO_WEB_TOOL_SCHEMAS, runTool } from "./tools.ts";
 import { HANDBOOK_TOOL, handbookAllowed, handbookTool } from "./handbook.ts";
+import { DEMO_CHURCH_NAME, demoLineChurchId } from "./demo.ts";
 import type { CallerRecord, PastoralData } from "./types.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -70,10 +71,30 @@ export const WEB_LINE = [
 export const HANDBOOK_LINE =
   "leader_handbook holds Providence's internal PCC Leader Handbook: how each ministry runs, who leads it, its forms, schedules, and open questions. Call it for church admin and ministry-process questions. It is internal to the leaders; do not quote it to anyone outside the team.";
 
-export async function answerWeb(env: Env, caller: CallerRecord, turns: ChatTurn[], data: PastoralData, fetchImpl: typeof fetch): Promise<string> {
+export const DEMO_WEB_LINE = [
+  "This conversation is the Two Hats web chat in the open demo for Demo Community Church, a made-up sample church. Every name and detail about the church is pretend.",
+  "The visitor is not registered and has no email on file. Never use an address from the church directory, and never invent one.",
+  "This is a reading chat, not a phone call. Any earlier rule to keep answers to one or two short sentences, or to keep a Scripture quote to one sentence, does not apply here.",
+  "Match the length to the question: a quick fact gets a sentence or two; a Bible study, a doctrine question, a passage walk-through, or church-admin planning can run several paragraphs with plain numbered or dashed lists. Quote Scripture in the ESV, and give the reference only when you are not sure of the ESV wording.",
+  "Write plain text. No markdown headings, no bold, no tables. Do not use an em dash.",
+  "Keep the thread of the conversation: he may build on earlier questions over many turns.",
+  "For anything he wants to keep on paper, offer to email a report. First ask for his email address, read it back, and wait for him to confirm the spelling. Only then call email_report with that address in the email field. The report is labeled as a Two Hats demo with fictional Demo Community Church data.",
+  "Never say you pray or will pray, and never add a blessing.",
+].join(" ");
+
+export interface WebAnswerOpts {
+  /** Hashed visitor id for open-demo email caps. Never an email address. */
+  visitor?: string;
+  webDemo?: boolean;
+}
+
+export async function answerWeb(env: Env, caller: CallerRecord, turns: ChatTurn[], data: PastoralData, fetchImpl: typeof fetch, opts: WebAnswerOpts = {}): Promise<string> {
   const handbook = handbookAllowed(env, caller);
-  const system = `${agentSystemPrompt(caller, true, "sms")}\n\n${WEB_LINE}${handbook ? `\n\n${HANDBOOK_LINE}` : ""}`;
-  const tools = handbook ? [...AGENT_TOOL_SCHEMAS, HANDBOOK_TOOL] : AGENT_TOOL_SCHEMAS;
+  const webDemo = Boolean(opts.webDemo || caller.demo);
+  const system = webDemo
+    ? `${agentSystemPrompt(caller, true, "sms")}\n\n${DEMO_WEB_LINE}`
+    : `${agentSystemPrompt(caller, true, "sms")}\n\n${WEB_LINE}${handbook ? `\n\n${HANDBOOK_LINE}` : ""}`;
+  const tools = webDemo ? DEMO_WEB_TOOL_SCHEMAS : handbook ? [...AGENT_TOOL_SCHEMAS, HANDBOOK_TOOL] : AGENT_TOOL_SCHEMAS;
   const messages: Array<{ role: "user" | "assistant"; content: unknown }> = turns.map((t) => ({ role: t.role, content: t.content }));
   for (let round = 0; round < WEB_ROUNDS; round += 1) {
     const result = await anthropic(env, { max_tokens: WEB_MAX_TOKENS, system, tools, messages }, fetchImpl, WEB_MODEL_TIMEOUT_MS);
@@ -86,7 +107,7 @@ export async function answerWeb(env: Env, caller: CallerRecord, turns: ChatTurn[
       const output =
         use.name === HANDBOOK_TOOL.name
           ? (logEvent("agent_tool", { tool: HANDBOOK_TOOL.name }), await handbookTool(env, caller, String(input.query ?? "")).catch(() => "The leader handbook is not available right now. Say so, and do not invent the answer."))
-          : await runTool(String(use.name), input, { env, caller, pinOk: true, data, fetchImpl, channel: "sms" });
+          : await runTool(String(use.name), input, { env, caller, pinOk: true, data, fetchImpl, channel: "sms", webDemo, demoVisitor: opts.visitor });
       results.push({ type: "tool_result", tool_use_id: use.id, content: output });
     }
     messages.push({ role: "user", content: results });
@@ -111,7 +132,7 @@ export async function handleWebChat(request: Request, env: Env, deps: WebChatDep
   }
   if (request.method !== "POST") return json({ error: "method" }, 405);
   if (Number(request.headers.get("content-length") ?? "0") > MAX_BODY) return json({ error: "too_large" }, 413);
-  let input: { church_id?: unknown; phone?: unknown; messages?: unknown };
+  let input: { church_id?: unknown; phone?: unknown; messages?: unknown; open_demo?: unknown; visitor?: unknown };
   try {
     input = (await request.json()) as typeof input;
   } catch {
@@ -124,12 +145,16 @@ export async function handleWebChat(request: Request, env: Env, deps: WebChatDep
   if (!turns.length) return json({ error: "no_question" }, 400);
   const fetchImpl = deps.fetchImpl ?? ((i: RequestInfo | URL, init?: RequestInit) => fetch(i, init));
   const data = deps.data ?? createPastoralData(env, fetchImpl);
-  const caller = await data.findCaller(phone).catch(() => null);
+  const found = await data.findCaller(phone).catch(() => null);
   // The man must still be on this church's line.
-  if (!caller?.known || caller.churchId !== churchId) return json({ error: "not_on_line" }, 403);
+  if (!found?.known || found.churchId !== churchId) return json({ error: "not_on_line" }, 403);
+  const visitor = typeof input.visitor === "string" && /^[a-f0-9]{16}$/.test(input.visitor) ? input.visitor : undefined;
+  // Only the open demo church is marked as a demo session. A flag on a real church is ignored.
+  const webDemo = input.open_demo === true && found.churchId === demoLineChurchId(env);
+  const caller: CallerRecord = webDemo ? { ...found, demo: true, email: null, churchName: DEMO_CHURCH_NAME } : found;
   try {
-    const reply = await (deps.answer ?? answerWeb)(env, caller, turns, data, fetchImpl);
-    logEvent("webchat_answered", { turns: turns.length });
+    const reply = await (deps.answer ?? answerWeb)(env, caller, turns, data, fetchImpl, webDemo ? { webDemo: true, visitor } : {});
+    logEvent("webchat_answered", { turns: turns.length, demo: webDemo });
     return json({ reply });
   } catch (error) {
     logEvent("webchat_failed", { reason: error instanceof Error ? error.message.slice(0, 40) : "unknown" });

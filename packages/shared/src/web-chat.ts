@@ -11,7 +11,7 @@ export class WebChatError extends Error {
   }
 }
 
-export async function askWebBot(env: CallAnnouncementEnv, input: { church_id: string; phone: string; messages: ChatTurn[] }): Promise<string> {
+export async function askWebBot(env: CallAnnouncementEnv, input: { church_id: string; phone: string; messages: ChatTurn[]; open_demo?: boolean; visitor?: string }): Promise<string> {
   if (!webChatConfigured(env)) throw new WebChatError(503, "The Web Bot isn't connected yet.");
   const origin = (env.CALL_WORKER_URL?.trim() || "https://two-hats-call.internal").replace(/\/+$/, "");
   const init: RequestInit = {

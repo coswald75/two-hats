@@ -11,7 +11,7 @@ export interface CallAnnouncementEnv {
 
 export interface CallAnnouncement {
   church_id: string;
-  /** The leader's text, or null when the line reads the ProvBot schedule. */
+  /** The leader's text, or null when the line reads the AA Bot schedule. */
   body: string | null;
   source: "dashboard" | "provbot" | "none";
   spoken: string;

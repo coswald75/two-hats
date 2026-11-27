@@ -1661,6 +1661,12 @@ describe("with Supabase secrets", () => {
       await page.getByText(`Week of ${range}`, { exact: true }).waitFor();
       await page.getByText(spoken).waitFor();
       assert.equal(await page.getByText("Nothing set for this week.").count(), 0, "the schedule shows instead of 'Nothing set'");
+      await page.getByText("Callers hear the AA Bot schedule.").waitFor();
+      assert.equal(await page.getByText(/ProvBot/).count(), 0);
+      await page.getByRole("button", { name: "Edit" }).click();
+      await page.getByText("Leave it blank to read the upcoming schedule from AA Bot.").waitFor();
+      await page.getByText(/Using the AA Bot schedule/).waitFor();
+      assert.equal(await page.getByText(/ProvBot/).count(), 0);
       await page.getByText(/^All the men · (Due|Sent) [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}$/).first().waitFor();
     } finally {
       await browser.close();
@@ -1993,6 +1999,11 @@ describe("with Supabase secrets", () => {
         const page = await ctx.newPage();
         await page.goto("/demo");
         await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+        const links = await page.locator(".tab-link").allTextContents();
+        const podcasts = links.findIndex((label) => label.trim() === "Podcasts");
+        assert.ok(podcasts >= 0, "Podcasts is in the sidebar");
+        assert.equal(links[podcasts + 1].trim(), "Bots", "Bots sits right below Podcasts");
+        assert.equal(links[links.findIndex((label) => label.includes("Library")) + 1].trim(), "Connectors");
 
         await page.goto("/bots/web");
         await page.getByRole("heading", { name: "Web Bot", level: 1 }).waitFor();
@@ -2027,6 +2038,13 @@ describe("with Supabase secrets", () => {
         await page.getByRole("heading", { name: "Your team", level: 1 }).waitFor();
         assert.equal(await page.getByLabel("Man 1 name").evaluate((el) => el.hasAttribute("disabled")), true);
         assert.equal(await page.getByRole("button", { name: "Look up these men" }).evaluate((el) => el.hasAttribute("disabled")), true);
+
+        await page.goto("/demo/whammond#tools");
+        await page.getByRole("heading", { name: "Teaching Soon? Get a Prep King brief" }).waitFor();
+        await page.getByLabel("Email").waitFor();
+        await page.getByText("Prep King isn't available in the demo.").waitFor();
+        assert.equal(await page.getByText(/Sending as /).count(), 0);
+        assert.equal(await page.getByText(/dan@demo\.example\.com/).count(), 0);
 
         const body = await page.locator("body").innerText();
         assert.doesNotMatch(body, /\u2014/);
@@ -2173,7 +2191,6 @@ describe("with Supabase secrets", () => {
         ["/api/team/podcast/ship", { week_start: "2026-11-30", day: "mon" }],
         ["/api/team/feed", {}],
         ["/api/team/lead/profile", { person_id: WALT, role_title: "Vandal" }],
-        ["/api/team/prep-king", { passage: "Romans 8:28-39" }],
         ["/api/bots/aa", { elder: { person_id: WALT, phone: "9135550100" } }],
         ["/api/bots/web", { resources: {} }],
         ["/api/call-announcement", { body: "Vandalized" }],
@@ -2190,6 +2207,22 @@ describe("with Supabase secrets", () => {
       assert.equal(prepKingCalls.length, calls, "Prep King was never called");
       assert.equal(voiced.length, voicedBefore, "nothing was voiced");
       assert.deepEqual(await snapshot(), before, "nothing in the database changed");
+    });
+
+    test("open demo: Prep King asks for an email, stays unsent, and never calls the service", async () => {
+      const { who } = await openDemo();
+      const calls = prepKingCalls.length;
+      const missing = await who.post("/api/team/prep-king", { passage: "Romans 8:28-39" });
+      assert.equal(missing.status, 400);
+      assert.match((await missing.json()).error, /email address/);
+      const bad = await who.post("/api/team/prep-king", { passage: "Romans 8:28-39", email: "not-an-email" });
+      assert.equal(bad.status, 400);
+      const sent = await who.post("/api/team/prep-king", { passage: "Romans 8:28-39", email: "ozwell@mail.grokbot.com" });
+      assert.equal(sent.status, 403);
+      const body = await sent.json();
+      assert.match(body.error, /isn't available in the demo/);
+      assert.doesNotMatch(JSON.stringify(body), /ozwell@mail\.grokbot\.com/);
+      assert.equal(prepKingCalls.length, calls, "Prep King was never called");
     });
 
     test("open demo: AI calls are capped per visitor, and a failed call gives the turn back", async () => {

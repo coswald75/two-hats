@@ -1,5 +1,5 @@
 // What callers hear on the Two Hats phone line after their name. Blank means the line reads the
-// upcoming schedule from ProvBot. The church is always the signed-in leader's.
+// upcoming schedule from AA Bot. The church is always the signed-in leader's.
 import { useEffect, useState } from "preact/hooks";
 import { CALL_ANNOUNCEMENT_MAX, type CallAnnouncement } from "@two-hats/shared/call-announcement";
 import { api } from "./api";
@@ -29,7 +29,7 @@ export function CallLine() {
       const data = await api.setCallAnnouncement(body);
       setCurrent(data);
       setText(data.body ?? "");
-      setMessage(data.body ? "Saved. Callers hear this from the next call." : "Cleared. Callers hear the ProvBot schedule.");
+      setMessage(data.body ? "Saved. Callers hear this from the next call." : "Cleared. Callers hear the AA Bot schedule.");
       setEditing(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "That didn't save.");
@@ -57,9 +57,9 @@ export function CallLine() {
           <p class="call-line-now">{current.body}</p>
         ) : current?.source === "provbot" && current.spoken ? (
           <>
-            {/* With nothing typed, the line reads ProvBot's upcoming schedule; show it, dates and all. */}
+            {/* With nothing typed, the line reads AA Bot's upcoming schedule; show it, dates and all. */}
             <p class="call-line-now">{current.spoken}</p>
-            <p class="hint">Callers hear the ProvBot schedule.</p>
+            <p class="hint">Callers hear the AA Bot schedule.</p>
           </>
         ) : (
           <p class="call-line-now">Nothing set for this week.</p>
@@ -73,7 +73,7 @@ export function CallLine() {
   return (
     <section class="call-line" aria-labelledby="call-line-title">
       <h2 id="call-line-title">Call line announcement</h2>
-      <p class="intro">Callers are greeted by name and offered what's coming up. When they ask, the line reads this. Leave it blank to read the upcoming schedule from ProvBot. A sentence or two is plenty. Callers who aren't on the team list hear it too, so keep it public.</p>
+      <p class="intro">Callers are greeted by name and offered what's coming up. When they ask, the line reads this. Leave it blank to read the upcoming schedule from AA Bot. A sentence or two is plenty. Callers who aren't on the team list hear it too, so keep it public.</p>
       {error && <p class="error" role="alert">{error}</p>}
       <div class="field">
       <label for="call-line-text">What callers hear</label>
@@ -87,10 +87,10 @@ export function CallLine() {
         disabled={busy || !current}
       />
       </div>
-      <p class="hint">{text.length}/{CALL_ANNOUNCEMENT_MAX}{current?.source === "provbot" && !text ? " · Using the ProvBot schedule" : ""}</p>
+      <p class="hint">{text.length}/{CALL_ANNOUNCEMENT_MAX}{current?.source === "provbot" && !text ? " · Using the AA Bot schedule" : ""}</p>
       <div class="actions">
         <button class="primary" disabled={busy || !current || text.trim() === (current.body ?? "")} onClick={() => save(text)}>Save</button>
-        {current?.body && <button class="quiet" disabled={busy} onClick={() => save(null)}>Use ProvBot schedule</button>}
+        {current?.body && <button class="quiet" disabled={busy} onClick={() => save(null)}>Use AA Bot schedule</button>}
         <button class="quiet" disabled={busy} onClick={() => { setText(current?.body ?? ""); setEditing(false); }}>Cancel</button>
       </div>
       {message && <p class="hint" role="status">{message}</p>}

@@ -103,10 +103,11 @@ function Feed() {
   );
 }
 
-/** Request a Prep King brief. Sent only when he presses the button; his name and email come from his sign-in. */
-function PrepKing({ requester }: { requester: { name: string; email: string } | null }) {
+/** Request a Prep King brief. On a real church, name and email come from his sign-in. In the open demo, the visitor types an address; the brief is not sent. */
+function PrepKing({ requester, demo }: { requester: { name: string; email: string } | null; demo?: boolean }) {
   const [passage, setPassage] = useState("");
   const [notes, setNotes] = useState("");
+  const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -114,13 +115,19 @@ function PrepKing({ requester }: { requester: { name: string; email: string } | 
   const submit = async (event: Event) => {
     event.preventDefault();
     if (busy || !passage.trim()) return;
+    if (demo && !email.trim()) {
+      setError("Enter the email address where the brief should go.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await api.prepKing({ passage, notes: notes || undefined });
+      await api.prepKing({ passage, notes: notes || undefined, ...(demo ? { email: email.trim() } : {}) });
       setSent(true);
+      if (demo) setEmail("");
     } catch (failure) {
       setError(failure instanceof ApiError ? failure.message : "Couldn't send that. Please try again.");
+      if (demo) setEmail("");
     } finally {
       setBusy(false);
     }
@@ -130,6 +137,7 @@ function PrepKing({ requester }: { requester: { name: string; email: string } | 
     <section class="hb-card" id="prep-king" aria-labelledby="prepking-title">
       <h2 id="prepking-title" class="hb-h2">Teaching Soon? Get a Prep King brief</h2>
       <p class="hb-muted">Name your text and get a written sermon-prep brief, built for you and sent by email. Warning: this prompt is quite powerful and will produce over 20 pages of material!</p>
+      {demo && <p class="hb-error" role="status">Prep King isn't available in the demo. The brief is sent by an outside service, and we can't add a note that this is fictional Demo Community Church data or keep Providence off that email. Nothing will be sent.</p>}
       {sent ? (
         <>
           <p class="hb-status" role="status">Sent to Prep King. Your brief will come by email.</p>
@@ -139,9 +147,13 @@ function PrepKing({ requester }: { requester: { name: string; email: string } | 
         <form class="hb-form" onSubmit={submit}>
           <label class="hb-field"><span>Passage</span><input type="text" value={passage} required maxLength={200} placeholder="e.g. Romans 8:28-39" onInput={(e) => setPassage(e.currentTarget.value)} /></label>
           <label class="hb-field"><span>Notes (optional)</span><textarea rows={3} value={notes} maxLength={2000} placeholder="Series, audience, anything Prep King should know" onInput={(e) => setNotes(e.currentTarget.value)} /></label>
-          {requester && <p class="hb-muted small">Sending as {requester.name || "you"}{requester.email ? ` (${requester.email})` : ""}. The brief comes to that email.</p>}
+          {demo ? (
+            <label class="hb-field"><span>Email</span><input type="email" value={email} required maxLength={254} placeholder="you@example.com" autoComplete="email" onInput={(e) => setEmail(e.currentTarget.value)} /></label>
+          ) : (
+            requester && <p class="hb-muted small">Sending as {requester.name || "you"}{requester.email ? ` (${requester.email})` : ""}. The brief comes to that email.</p>
+          )}
           {error && <p class="hb-error" role="alert">{error}</p>}
-          <button class="hb-btn" disabled={busy || !passage.trim()}>{busy ? "Sending…" : "Send to Prep King"}</button>
+          <button class="hb-btn" disabled={busy || !passage.trim() || (demo && !email.trim())}>{busy ? "Sending…" : "Send to Prep King"}</button>
         </form>
       )}
     </section>
@@ -170,7 +182,7 @@ export function Tools({ data, path }: { data: HomeData; path: string }) {
       )}
       {data.me.own && <Feed />}
       <Chat firstName={data.me.first_name} own={data.me.own} churchName={data.church.name} />
-      <PrepKing requester={requester} />
+      <PrepKing requester={requester} demo={!!data.church.demo} />
       <section class="hb-card" aria-labelledby="install">
         <h2 id="install" class="hb-h2">Put Two Hats on your home screen</h2>
         <ol class="hb-steps">
