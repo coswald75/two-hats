@@ -1130,7 +1130,7 @@ describe("on mock data", () => {
 
       await steps.getByRole("link", { name: "Review" }).click();
       await page.getByRole("heading", { name: "Review and finish" }).waitFor();
-      assert.equal(await page.getByRole("button", { name: "Finish intake" }).isDisabled(), true);
+      assert.equal(await page.getByRole("button", { name: "Finish setup" }).isDisabled(), true);
       assert.equal(await page.getByRole("button", { name: "Clear this intake" }).isDisabled(), true);
       await clean();
       await shot("onboarding-review");
@@ -2104,10 +2104,25 @@ describe("with Supabase secrets", () => {
         assert.equal(await page.locator(".lib-desc").count(), 0);
         assert.ok(await page.getByRole("button", { name: "Show more" }).isVisible());
 
-        await page.goto("/onboarding/team");
+        // The open demo walks the intake on the made-up list (Nov 27 QA); a real church stays locked (see the onboarding tests).
+        const onboardingCalls = [];
+        page.on("request", (req) => {
+          if (new URL(req.url()).pathname.startsWith("/api/onboarding/") && req.method() === "POST") onboardingCalls.push(new URL(req.url()).pathname);
+        });
+        await page.goto("/onboarding");
+        await page.getByRole("status").filter({ hasText: "Demo walk-through" }).waitFor();
+        assert.equal(await page.getByText("Onboarding isn't open yet").count(), 0);
+        await page.getByLabel("Church name").fill("Demo Community Church");
+        await page.getByRole("button", { name: "Continue" }).click();
         await page.getByRole("heading", { name: "Your team", level: 1 }).waitFor();
-        assert.equal(await page.getByLabel("Man 1 name").evaluate((el) => el.hasAttribute("disabled")), true);
-        assert.equal(await page.getByRole("button", { name: "Look up these men" }).evaluate((el) => el.hasAttribute("disabled")), true);
+        await page.getByLabel("Man 1 name").fill("Nathan Brooks");
+        await page.getByRole("button", { name: "Look up these men" }).click();
+        await page.getByRole("heading", { name: "Check the matches", level: 1 }).waitFor();
+        await page.getByText(/made-up sample church list/).first().waitFor();
+        await page.goto("/onboarding/review");
+        await page.getByRole("button", { name: "Finish setup" }).waitFor();
+        assert.deepEqual(onboardingCalls, [], "the demo intake never posts to the server");
+        await page.evaluate(() => localStorage.clear());
 
         await page.goto("/demo/whammond#tools");
         await page.getByRole("heading", { name: "Teaching Soon? Get a Prep King brief" }).waitFor();

@@ -205,12 +205,12 @@ const DIRECTORY = [...SAMPLE_DIRECTORY].sort((a, b) => fullName(a).localeCompare
 /** Sample connector used by the dev intake. Swap this for a live church database later. */
 export const mockCrm: CrmConnector = {
   source: "mock",
-  label: "Sample church database",
+  label: "Made-up sample church list",
   async matchPeople(names: string[]): Promise<CrmMatchBatch> {
     await new Promise((resolve) => setTimeout(resolve, 350));
     return {
       source: "mock",
-      label: "Sample church database",
+      label: "Made-up sample church list",
       directory: DIRECTORY,
       matches: matchNames(DIRECTORY, names),
     };

@@ -310,7 +310,7 @@ export function sizeLabel(value: SizeRange | ""): string {
 }
 
 export function emptyDatabase(): DatabaseConnection {
-  return { kind: "sample", status: "idle", fileName: "", sheetUrl: "", headers: [], rows: [], mapping: emptyMapping(), directory: [], label: "Sample church database" };
+  return { kind: "sample", status: "idle", fileName: "", sheetUrl: "", headers: [], rows: [], mapping: emptyMapping(), directory: [], label: "Made-up sample church list" };
 }
 
 export function databaseLabel(kind: DatabaseKind): string {
@@ -318,7 +318,7 @@ export function databaseLabel(kind: DatabaseKind): string {
   if (kind === "pco-csv") return "Planning Center export";
   if (kind === "spreadsheet") return "Church spreadsheet";
   if (kind === "other-csv") return "Uploaded church list";
-  return "Sample church database";
+  return "Made-up sample church list";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
