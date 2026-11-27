@@ -2087,10 +2087,28 @@ describe("with Supabase secrets", () => {
         });
         await page.goto("/drafts");
         await page.getByRole("heading", { name: "Drafts", level: 1 }).waitFor();
-        await page.getByRole("button", { name: /Approve/ }).first().click();
-        const note = page.locator("main p.notice[role=status]").filter({ hasText: /^Demo: on a real church this would go to the men's app/ });
-        await note.waitFor();
+        const card = page.locator("article.draft").filter({ hasText: "A draft waiting for approval" });
+        const note = (text) => page.locator("main p.notice[role=status]").filter({ hasText: text });
+        // Approve: a calm note, and the card leaves the list as it would on a real church (Nov 27 QA, R6).
+        await card.getByRole("button", { name: "Approve & send" }).click();
+        await note(/^Demo: approved\. On a real church it would now go to the men's app/).waitFor();
+        await card.waitFor({ state: "detached" });
+        assert.equal(await page.locator(".tab-link .count").count(), 0, "the Drafts badge drops with it");
         assert.equal(await page.locator("main p.error").count(), 0, "no red error after a demo approve");
+        // A reload brings the sample draft back. Edit, then Save changes: the form closes with a note.
+        await page.reload();
+        await card.waitFor();
+        await card.getByRole("button", { name: "Edit" }).click();
+        await page.getByLabel("Title").fill("A draft, edited by a judge");
+        await page.getByRole("button", { name: "Save changes" }).click();
+        await note(/^Demo: your changes would be saved/).waitFor();
+        await card.waitFor();
+        // Discard, then confirm: the card goes, with a note.
+        await card.getByRole("button", { name: "Discard" }).click();
+        await card.getByRole("button", { name: "Yes, discard it" }).click();
+        await note(/^Demo: discarded\./).waitFor();
+        await card.waitFor({ state: "detached" });
+        assert.equal(await page.locator("main p.error").count(), 0, "no red error after a demo discard");
 
         await page.goto("/connectors");
         await page.getByRole("heading", { name: "Google Calendar", level: 2 }).waitFor();

@@ -28,6 +28,14 @@ export function demoConnectorNote(provider: string | undefined, action: string |
   return `Demo: on a real church, Connect opens ${name}'s sign-in so the pastor can let Two Hats read the church calendar. Demo Community Church uses a sample calendar instead, so nothing connects here.`;
 }
 
+/** What each draft button would have done on a real church. The demo board answers with this and changes nothing. */
+export function demoDraftNote(action: string | undefined): string {
+  if (action === "approve") return "Demo: approved. On a real church it would now go to the men's app and show on This Week. Nothing was sent. Reload the page to bring the sample draft back.";
+  if (action === "discard") return "Demo: discarded. On a real church the draft would be gone. Nothing was changed. Reload the page to bring it back.";
+  if (action === "edit") return "Demo: your changes would be saved to the draft on a real church. Nothing was saved here.";
+  return DEMO_DRAFT;
+}
+
 export type DemoSpend = "chat" | "feedback" | "byo-script" | "byo-voice";
 
 /** Per visitor (by IP) per Chicago day, and for the whole demo per day. */
