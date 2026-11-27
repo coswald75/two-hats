@@ -26,11 +26,16 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
   if (!view) return null;
   const count = words(script);
   const tooLong = count > view.limits.script_words;
-  const write = async () => {
+  const write = async (shorter = false) => {
     setWriting(true);
     setError(null);
+    const cap = view.demo?.voice_chars;
+    const limit = cap ? ` Keep the spoken script under ${cap} characters.` : "";
+    const room = Math.max(0, view.limits.prompt_chars - limit.length);
+    const body = shorter && script.trim() ? `Rewrite this shorter, same point.\n\n${script}` : prompt.trim();
+    const ask = `${body.slice(0, room)}${limit}`.trim();
     try {
-      const r = await byoApi.script(prompt);
+      const r = await byoApi.script(ask);
       setScript(r.script);
       load();
     } catch (e) {
@@ -72,9 +77,12 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
         onInput={(e) => setPrompt(e.currentTarget.value)}
       />
       <div class="byo-row">
-        <button class="pp-ship-btn" disabled={writing || voicing || !prompt.trim() || view.scripts_left === 0} onClick={write}>
-          {writing ? "Writing the script… (up to a minute or two)" : script ? "Write a new script" : "Write the script"}
+        <button class="pp-ship-btn" disabled={writing || voicing || !prompt.trim() || view.scripts_left === 0} onClick={() => write(false)}>
+          {writing ? "Writing the script… (about 30 seconds)" : script ? "Write a new script" : "Write the script"}
         </button>
+        {view.demo && script.trim() && (
+          <button type="button" class="quiet" disabled={writing || voicing || view.scripts_left === 0} onClick={() => write(true)}>Make it shorter</button>
+        )}
         <span class="byo-meta">{prompt.length.toLocaleString("en-US")} / {view.limits.prompt_chars.toLocaleString("en-US")} characters · {view.scripts_left} scripts left today</span>
       </div>
       {script && (
@@ -82,14 +90,19 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
           <label class="pp-label" for="byo-script">Script (edit anything before it's voiced)</label>
           <textarea id="byo-script" class="byo-script" rows={16} value={script} onInput={(e) => setScript(e.currentTarget.value)} />
           <div class="byo-row">
-            <button class={tooLong || !view.voicing_ready ? "pp-ship-btn locked" : "pp-ship-btn"} disabled={voicing || writing || tooLong || !view.voicing_ready || view.voicings_left === 0 || !script.trim()} onClick={voice}>
+            <button class={tooLong || (view.demo && script.length > view.demo.voice_chars) || !view.voicing_ready ? "pp-ship-btn locked" : "pp-ship-btn"} disabled={voicing || writing || tooLong || (view.demo != null && script.length > view.demo.voice_chars) || !view.voicing_ready || view.voicings_left === 0 || !script.trim()} onClick={voice}>
               {voicing ? "Voicing with Brian… (a few minutes for a long script)" : "Voice it with Brian"}
             </button>
-            <span class={tooLong ? "byo-meta pp-warn-small" : "byo-meta"}>
-              {count.toLocaleString("en-US")} of {view.limits.script_words.toLocaleString("en-US")} words · about {Math.max(1, Math.round(count / 150))} min · {view.voicings_left} voicings left today
+            <span class={tooLong || (view.demo && script.length > view.demo.voice_chars) ? "byo-meta pp-warn-small" : "byo-meta"}>
+              {view.demo
+                ? `${script.length.toLocaleString("en-US")} / ${view.demo.voice_chars.toLocaleString("en-US")} characters`
+                : `${count.toLocaleString("en-US")} of ${view.limits.script_words.toLocaleString("en-US")} words`}
+              {" "}· about {Math.max(1, Math.round(count / 150))} min · {view.voicings_left} voicings left today
             </span>
           </div>
-          {!view.voicing_ready && <p class="pp-why">Voicing isn't connected yet. <a href="/connectors">Add an ElevenLabs key on Connectors.</a></p>}
+          {!view.voicing_ready && (view.demo
+            ? <p class="pp-why">Voicing is resting right now in the demo; try again later or read the script.</p>
+            : <p class="pp-why">Voicing isn't connected yet. <a href="/connectors">Add an ElevenLabs key on Connectors.</a></p>)}
         </>
       )}
       {error && <p class="error" role="alert">{error}</p>}

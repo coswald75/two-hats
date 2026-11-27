@@ -1824,8 +1824,8 @@ describe("with Supabase secrets", () => {
       assert.equal((await lee.get(`/api/team/podcast/byo/audio/${draft.id}`)).status, 503);
       const listed = await (await sam.get("/api/team/podcast/byo")).json();
       assert.equal(listed.drafts[0].id, draft.id);
-      assert.equal(listed.scripts_left, 19);
-      assert.equal(listed.voicings_left, 5);
+      assert.equal(listed.scripts_left, view.scripts_left - 1);
+      assert.equal(listed.voicings_left, view.voicings_left - 1);
       const feed = await (await sam.get("/api/team/feed")).json();
       assert.equal(feed.items.some((i) => i.id === draft.id), false, "never added to the feed");
       assert.equal((await rows("select 1 from twohats.podcast_ships where audio_id like 'byo-%'", [])).length, 0, "never in podcast_ships");
@@ -1865,6 +1865,11 @@ describe("with Supabase secrets", () => {
         await page.getByRole("heading", { name: "Build an episode", level: 2 }).waitFor();
         await page.getByRole("heading", { name: "Build your own", level: 2 }).waitFor();
         await page.getByRole("heading", { name: "Oh, and another thing", level: 3 }).waitFor();
+        await page.getByText("Your own words.", { exact: true }).waitFor();
+        await page.getByText("Publishes this day's episode to the men's private feed.").first().waitFor();
+        await page.getByText(/A short add-on near the end\./).waitFor();
+        await page.getByText("Brian is the AI narrator voice that reads your words aloud.").waitFor();
+        assert.equal(await page.getByText("The demo doesn't make real links.").count(), 0, "a real church still gets its own feed, not the sample");
         await page.getByRole("checkbox", { name: "Include the Build your own script in this episode" }).waitFor();
         await week.getByText(/Your part:.*of 30:00/).first().waitFor();
         await week.getByText("You cover: devotional leadership, theology").waitFor();
@@ -2309,6 +2314,42 @@ describe("with Supabase secrets", () => {
       return { response, who, set };
     };
 
+    test("open demo: the feed card shows a sample link, and the builder explains itself in plain words", async () => {
+      const { who, set } = await openDemo();
+      assert.ok(set, "a demo session");
+      const caps = await (await who.get("/api/team/podcast/byo")).json();
+      assert.ok(caps.demo?.voice_chars > 0);
+      assert.equal((await (await who.get("/api/team/feed")).json()).url, null);
+      const [name, value] = set.split("=");
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1280, height: 900 } });
+        await ctx.addCookies([{ name, value, url: base }]);
+        const page = await ctx.newPage();
+        await page.goto("/podcasts");
+        await page.getByRole("heading", { name: "Build an episode", level: 2 }).waitFor();
+        await page.getByText("Sample link: this is what your men would add in Apple Podcasts. The demo doesn't make real links.").waitFor();
+        await page.getByText("https://twohats.example/feed/sample/podcast.xml").waitFor();
+        assert.equal(await page.getByRole("button", { name: "Make the team's feed link" }).count(), 0);
+        await page.getByText("Your own words.", { exact: true }).waitFor();
+        await page.getByText("Publishes this day's episode to the men's private feed.").first().waitFor();
+        await page.getByText(/A short add-on near the end\./).waitFor();
+        await page.getByText("Brian is the AI narrator voice that reads your words aloud.").waitFor();
+        assert.equal(await page.getByText("a minute or two").count(), 0);
+        assert.equal(await page.getByText(/add an ElevenLabs key on Connectors/).count(), 0);
+        const capLabel = caps.demo.voice_chars.toLocaleString("en-US");
+        await page.getByText(new RegExp(`/ ${capLabel} characters`)).first().waitFor();
+        // Writing a script here would spend the demo's shared per-visitor script cap, which the cap test needs.
+        await page.getByRole("button", { name: "Write the script" }).waitFor();
+        const byo = readFileSync(new URL("../web/src/BuildYourOwn.tsx", import.meta.url), "utf8");
+        assert.match(byo, /Make it shorter/);
+        assert.match(byo, /about 30 seconds/);
+        assert.match(byo, /Voicing is resting right now in the demo; try again later or read the script/);
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("open demo: /demo with no cookie lands on Dan's This Week board, and every man's page opens as his pastor", async () => {
       const { response, who, set } = await openDemo();
       assert.equal(response.status, 302);
@@ -2424,7 +2465,14 @@ describe("with Supabase secrets", () => {
 
     test("open demo: AI calls are capped per visitor, and a failed call gives the turn back", async () => {
       const { who } = await openDemo();
-      for (let i = 0; i < 3; i++) assert.equal((await who.post("/api/team/podcast/byo/script", { prompt: `A short word on rest, take ${i}.` })).status, 200, `script ${i}`);
+      const caps = await (await who.get("/api/team/podcast/byo")).json();
+      for (let i = 0; i < 3; i++) {
+        const wrote = await who.post("/api/team/podcast/byo/script", { prompt: `A short word on rest, take ${i}.` });
+        assert.equal(wrote.status, 200, `script ${i}`);
+        const body = await wrote.json();
+        assert.ok(body.script.length <= caps.demo.voice_chars, "a demo script stays inside the voicing cap the page shows");
+        assert.match(scriptAsks.at(-1).prompt, new RegExp(`under ${caps.demo.voice_chars} characters`));
+      }
       const capped = await who.post("/api/team/podcast/byo/script", { prompt: "One more." });
       assert.equal(capped.status, 429);
       assert.match((await capped.json()).error, /demo's limit of 3 scripts/);
