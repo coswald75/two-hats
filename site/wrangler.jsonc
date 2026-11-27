@@ -5,6 +5,8 @@
   "compatibility_date": "2026-10-01",
   // Public business site for Ozwell LLC / Two Hats (needed for Twilio A2P 10DLC vetting).
   // Approved by Chris on Nov 23, 2026. Cloudflare creates the DNS records for these custom domains.
+  // Do not wrangler deploy this Worker without Chris's direct OK. Preview with:
+  // wrangler versions upload
   "workers_dev": false,
   "routes": [
     { "pattern": "twohats.app", "custom_domain": true },

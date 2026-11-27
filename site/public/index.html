@@ -3,43 +3,559 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Two Hats | Behind the Scenes, Before the Lord</title>
-<meta name="description" content="Two Hats is an app and phone and text assistant for bivocational pastors and the senior pastors who lead them. A product of Ozwell LLC.">
-<link rel="stylesheet" href="/style.css">
+<title>Two Hats | Behind the Scenes, Before the Lord.</title>
+<meta name="description" content="A ministry assistant for pastors who also hold another job, and for the unpaid or part-time staff pastors beside them.">
+<meta name="theme-color" content="#fbf8f1">
+<meta name="page-type" content="software">
+
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48.png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="canonical" href="https://twohats.app/">
+
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://twohats.app/">
+<meta property="og:title" content="Two Hats | Behind the Scenes, Before the Lord.">
+<meta property="og:description" content="A ministry assistant for pastors who also hold another job, and for the unpaid or part-time staff pastors beside them.">
+<meta property="og:image" content="https://twohats.app/assets/og-1200x630.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Two Hats | Behind the Scenes, Before the Lord.">
+<meta name="twitter:description" content="A ministry assistant for pastors who also hold another job, and for the unpaid or part-time staff pastors beside them.">
+<meta name="twitter:image" content="https://twohats.app/assets/og-1200x630.jpg">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet">
+
+<style>
+:root {
+  --th-paper: #fbf8f1;
+  --th-surface: #fffdf9;
+  --th-teal: #14546f;
+  --th-teal-dark: #0f4258;
+  --th-rust: #b8472f;
+  --th-highlight: #f6ecd0;
+  --th-tint: #e6eff2;
+  --th-on-teal: #fff;
+  --th-rule: #e8e2d4;
+  --th-text: #22272b;
+  --th-text-2: #3b434b;
+  --th-text-3: #5d6670;
+  --th-radius-card: 16px;
+  --th-radius-btn: 12px;
+  --th-max: 1080px;
+  --th-pad: 40px;
+  --th-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --th-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--th-paper);
+  color: var(--th-text);
+  font-family: var(--th-sans);
+  font-size: 17px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+img { max-width: 100%; height: auto; display: block; }
+a { color: var(--th-teal); }
+a:hover { color: var(--th-teal-dark); }
+a:focus-visible, button:focus-visible {
+  outline: 2px solid var(--th-teal);
+  outline-offset: 3px;
+}
+.skip {
+  position: absolute;
+  left: 12px;
+  top: -40px;
+  z-index: 20;
+  background: var(--th-teal);
+  color: var(--th-on-teal);
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 14px;
+}
+.skip:focus { top: 12px; color: var(--th-on-teal); }
+
+.wrap {
+  width: min(var(--th-max), calc(100% - (var(--th-pad) * 2)));
+  margin-inline: auto;
+}
+
+/* Hero */
+.hero {
+  padding: 72px 0 48px;
+  text-align: center;
+}
+.brand {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-decoration: none;
+  color: inherit;
+}
+.brand:hover { color: inherit; }
+.brand img {
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+}
+.brand h1 {
+  margin: 0;
+  font-family: var(--th-serif);
+  font-weight: 600;
+  font-size: 48px;
+  line-height: 1.1;
+  color: var(--th-teal);
+  letter-spacing: -0.02em;
+}
+.tagline {
+  margin: 16px 0 0;
+  font-family: var(--th-serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 24px;
+  line-height: 1.3;
+  color: var(--th-text-2);
+}
+.lede {
+  margin: 24px auto 0;
+  max-width: 36em;
+  font-size: 18px;
+  line-height: 1.55;
+  color: var(--th-text);
+}
+.stat {
+  margin: 12px auto 0;
+  max-width: 36em;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--th-text-3);
+}
+.actions {
+  margin-top: 32px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  justify-content: center;
+  align-items: center;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 12px 24px;
+  background: var(--th-teal);
+  color: var(--th-on-teal);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 20px;
+  border-radius: var(--th-radius-btn);
+  border: 0;
+  transition: background 160ms ease, transform 160ms ease;
+}
+.btn:hover {
+  background: var(--th-teal-dark);
+  color: var(--th-on-teal);
+}
+.btn:active { transform: translateY(1px); }
+.text-link {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--th-teal);
+  text-decoration: none;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  border-bottom: 1px solid transparent;
+  transition: border-color 160ms ease, color 160ms ease;
+}
+.text-link:hover {
+  color: var(--th-teal-dark);
+  border-bottom-color: var(--th-teal-dark);
+}
+
+/* One quiet entrance on the hero */
+.hero .brand,
+.hero .tagline,
+.hero .lede,
+.hero .stat,
+.hero .actions {
+  animation: rise 700ms cubic-bezier(.2,.7,.2,1) both;
+}
+.hero .tagline { animation-delay: 80ms; }
+.hero .lede { animation-delay: 140ms; }
+.hero .stat { animation-delay: 200ms; }
+.hero .actions { animation-delay: 260ms; }
+@keyframes rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero .brand,
+  .hero .tagline,
+  .hero .lede,
+  .hero .stat,
+  .hero .actions {
+    animation: none;
+  }
+}
+
+/* Pitch video */
+.pitch {
+  padding: 8px 0 64px;
+}
+.player {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #1a1a18;
+  border-radius: var(--th-radius-card);
+  overflow: hidden;
+  border: 1px solid var(--th-rule);
+  box-shadow: 0 12px 40px rgba(34, 39, 43, 0.08);
+}
+.player img.poster {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.player iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.play-hit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 20px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+.play-hit::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 20, 24, 0.18);
+  transition: background 180ms ease;
+}
+.play-hit:hover::before { background: rgba(15, 20, 24, 0.28); }
+.play-mark {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background: var(--th-teal);
+  color: var(--th-on-teal);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 24px rgba(15, 66, 88, 0.35);
+  transition: background 160ms ease, transform 160ms ease;
+}
+.play-hit:hover .play-mark {
+  background: var(--th-teal-dark);
+  transform: scale(1.04);
+}
+.play-mark svg {
+  width: 28px;
+  height: 28px;
+  margin-left: 3px;
+  fill: currentColor;
+}
+.video-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  margin: 14px 0 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--th-text-2);
+}
+.video-meta .duration {
+  font-variant-numeric: tabular-nums;
+  color: var(--th-text-3);
+  font-weight: 500;
+}
+.player-note {
+  margin: 10px 0 0;
+  font-size: 14px;
+  color: var(--th-text-3);
+}
+
+/* Points + phone */
+.proof {
+  padding: 16px 0 88px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 56px 64px;
+  align-items: start;
+}
+.points h2 {
+  font-family: var(--th-serif);
+  font-weight: 600;
+  font-size: 28px;
+  line-height: 1.2;
+  margin: 0 0 28px;
+  color: var(--th-text);
+}
+.point {
+  padding: 0 0 22px;
+  margin: 0 0 22px;
+  border-bottom: 1px solid var(--th-rule);
+}
+.point:last-of-type { margin-bottom: 0; }
+.point h3 {
+  margin: 0 0 8px;
+  font-family: var(--th-serif);
+  font-weight: 600;
+  font-size: 20px;
+  line-height: 1.3;
+  color: var(--th-text);
+}
+.point p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--th-text-2);
+}
+.safeguard {
+  margin: 28px 0 0;
+  padding: 14px 16px;
+  background: var(--th-tint);
+  border: 1px solid #c5d6dc;
+  border-radius: var(--th-radius-btn);
+  color: var(--th-teal-dark);
+  font-size: 15px;
+  line-height: 1.45;
+  font-weight: 500;
+}
+
+.phone {
+  margin: 0;
+}
+.bezel {
+  background: #1f2428;
+  border-radius: 36px;
+  padding: 12px 10px 14px;
+  box-shadow: 0 18px 50px rgba(34, 39, 43, 0.16);
+}
+.bezel img {
+  width: 100%;
+  border-radius: 26px;
+  background: var(--th-paper);
+}
+.phone figcaption {
+  margin-top: 14px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--th-text-3);
+  text-align: center;
+}
+
+/* Footer */
+footer {
+  border-top: 1px solid var(--th-rule);
+  padding: 32px 0 48px;
+  color: var(--th-text-3);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.foot {
+  display: grid;
+  gap: 16px;
+}
+.foot-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--th-teal);
+  font-family: var(--th-serif);
+  font-weight: 600;
+  font-size: 18px;
+}
+.foot-brand:hover { color: var(--th-teal-dark); }
+.foot-brand img { width: 36px; height: 36px; object-fit: contain; }
+.foot p { margin: 0; }
+.legal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 4px;
+}
+.legal a {
+  color: var(--th-text-3);
+  text-decoration: none;
+}
+.legal a:hover { color: var(--th-teal); }
+
+@media (max-width: 880px) {
+  :root { --th-pad: 20px; }
+  .hero { padding: 48px 0 36px; }
+  .brand img { width: 72px; height: 72px; }
+  .brand h1 { font-size: 36px; }
+  .tagline { font-size: 20px; }
+  .lede { font-size: 17px; }
+  .proof {
+    grid-template-columns: 1fr;
+    gap: 40px;
+    padding-bottom: 64px;
+  }
+  .phone { max-width: 300px; margin-inline: auto; }
+  .points h2 { font-size: 24px; }
+}
+@media (max-width: 520px) {
+  .hero { padding: 36px 0 28px; }
+  .brand h1 { font-size: 32px; }
+  .tagline { font-size: 18px; margin-top: 12px; }
+  .actions { margin-top: 24px; }
+  .pitch { padding-bottom: 48px; }
+  .play-mark { width: 56px; height: 56px; }
+  .play-hit { padding: 12px; }
+}
+</style>
 </head>
 <body>
-<header><div class="wrap"><nav>
-<a class="brand" href="/">Two Hats</a>
-<div class="links"><a href="/sms">Texting</a><a href="/privacy">Privacy</a><a href="/sms-terms">SMS Terms</a></div>
-</nav></div></header>
-<main><div class="wrap">
+  <a class="skip" href="#main">Skip to content</a>
 
-<h1>Two Hats</h1>
-<p class="tagline">Behind the Scenes, Before the Lord.</p>
-<p>Two Hats is an app and phone and text assistant for bivocational pastors and the senior pastors who lead them. Many pastors serve the church while also working another job. Two Hats helps them stay in the know while they're on the go.</p>
-<div class="card">
-<h2 style="margin-top:0">What Two Hats does</h2>
-<ul>
-<li>Answers a pastor's questions by phone or text, such as notes to prepare for a meeting.</li>
-<li>Keeps the leadership team current on prayer needs and care for the people they shepherd.</li>
-<li>Prepares short plans and summaries and sends them by email when asked.</li>
-<li>Offers short audio teaching that pastors can listen to on the road.</li>
-</ul>
-</div>
-<div class="card">
-<h2 style="margin-top:0">Who it is for</h2>
-<p>Two Hats is not a public service. A church's senior pastor sets up his team, and only the pastors and leaders he adds can use it.</p>
-</div>
-<div class="card">
-<h2 style="margin-top:0">Contact</h2>
-<p>Ozwell LLC<br>7926 Hallet St<br>Lenexa, KS 66215</p>
-<p>Email: <a href="mailto:chris@sovgracekc.org">chris@sovgracekc.org</a></p>
-</div>
-</div></main>
-<footer><div class="wrap">
-<p>Two Hats is a product of Ozwell LLC, 7926 Hallet St, Lenexa, KS 66215. Contact: <a href="mailto:chris@sovgracekc.org">chris@sovgracekc.org</a></p>
-<p><a href="/privacy">Privacy Policy</a> &middot; <a href="/sms-terms">SMS Terms</a> &middot; <a href="/sms">Text Messaging</a></p>
-<p>&copy; 2026 Ozwell LLC</p>
-</div></footer>
+  <main id="main">
+    <section class="hero wrap" aria-label="Two Hats">
+      <a class="brand" href="/">
+        <img src="/assets/mark-192.png" width="192" height="192" alt="">
+        <h1>Two Hats</h1>
+      </a>
+      <p class="tagline">Behind the Scenes, Before the Lord.</p>
+      <p class="lede">A ministry assistant for pastors who also hold another job, and for the unpaid or part-time staff pastors beside them.</p>
+      <p class="stat">More than 500,000 pastors wear two hats, by Chris's estimate.</p>
+      <div class="actions">
+        <a class="btn" href="https://two-hats-web.chris-386.workers.dev/demo">Try the demo</a>
+        <a class="text-link" href="https://two-hats-web.chris-386.workers.dev/">For church leaders</a>
+      </div>
+    </section>
+
+    <section class="pitch wrap" aria-labelledby="pitch-heading">
+      <!--
+        Lite YouTube embed.
+        Replace VIDEO_ID below (in data-youtube-id and the constant in the script)
+        with the id from the uploaded pitch. Do not self-serve the MP4.
+      -->
+      <div class="player" id="pitch-player" data-youtube-id="VIDEO_ID">
+        <img class="poster" src="/assets/pitch-poster.jpg" width="1280" height="720" alt="Illustrated Two Hats team group from the pitch video.">
+        <button type="button" class="play-hit" id="pitch-play" aria-label="Play the 4-minute pitch">
+          <span class="play-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false"><path d="M8 5.5v13l11-6.5-11-6.5z"></path></svg>
+          </span>
+        </button>
+      </div>
+      <p class="video-meta">
+        <span id="pitch-heading">Watch the 4-minute pitch</span>
+        <span class="duration">4:03</span>
+      </p>
+      <p class="player-note" id="pitch-note" hidden></p>
+    </section>
+
+    <section class="proof wrap">
+      <div class="points">
+        <h2>What it gives him</h2>
+        <article class="point">
+          <h3>No new app to learn</h3>
+          <p>He saves one number like any other contact. Call or text, hands-free in the truck.</p>
+        </article>
+        <article class="point">
+          <h3>A private team podcast</h3>
+          <p>Three episodes a week, about 30 minutes each, for the commute.</p>
+        </article>
+        <article class="point">
+          <h3>One private login for the pastor</h3>
+          <p>The board shows usage counts, not conversations.</p>
+        </article>
+        <p class="safeguard">Every AI output stays a Draft until a person approves it.</p>
+      </div>
+      <figure class="phone">
+        <div class="bezel">
+          <img src="/assets/today-fold.png" width="390" height="844" alt="The Today screen for Daniel, a deacon at the fictional Grace Hill Church, with Wednesday's 30-minute drive and a note from his pastor.">
+        </div>
+        <figcaption>Today, on a man's page. Fictional demo data.</figcaption>
+      </figure>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot">
+      <a class="foot-brand" href="/">
+        <img src="/assets/mark-192.png" width="36" height="36" alt="">
+        Two Hats
+      </a>
+      <p>Built for the 2026 AI for Church Hackathon.</p>
+      <p>A product of Ozwell LLC.</p>
+      <nav class="legal" aria-label="Legal">
+        <a href="/privacy">Privacy</a>
+        <a href="/sms-terms">SMS Terms</a>
+        <a href="/sms">Texting</a>
+      </nav>
+    </div>
+  </footer>
+
+<script>
+/* Replace VIDEO_ID with the YouTube video id after the pitch is uploaded.
+   Example: "dQw4w9WgXcQ" (do not leave the placeholder in production).
+   Prefer youtube-nocookie. Host on YouTube (unlisted or public) or Vimeo.
+   Do not self-serve the 217 MB MP4 from twohats.app. */
+const YOUTUBE_VIDEO_ID = "VIDEO_ID";
+
+(function () {
+  const player = document.getElementById("pitch-player");
+  const button = document.getElementById("pitch-play");
+  const note = document.getElementById("pitch-note");
+  if (!player || !button) return;
+
+  function id() {
+    const fromDom = (player.getAttribute("data-youtube-id") || "").trim();
+    return fromDom || YOUTUBE_VIDEO_ID;
+  }
+
+  button.addEventListener("click", function () {
+    const videoId = id();
+    if (!videoId || videoId === "VIDEO_ID") {
+      if (note) {
+        note.hidden = false;
+        note.textContent = "Add the YouTube id (replace VIDEO_ID) after the pitch is uploaded. The file should not be served from this site.";
+      }
+      return;
+    }
+    const iframe = document.createElement("iframe");
+    iframe.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(videoId) + "?autoplay=1&rel=0&modestbranding=1";
+    iframe.title = "Two Hats pitch, 4 minutes 3 seconds";
+    iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+    iframe.setAttribute("allowfullscreen", "");
+    iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+    button.remove();
+    const poster = player.querySelector("img.poster");
+    if (poster) poster.remove();
+    player.appendChild(iframe);
+    iframe.focus();
+  });
+})();
+</script>
 </body>
 </html>
