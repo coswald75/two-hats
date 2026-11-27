@@ -155,3 +155,7 @@
 }
 .cx-more summary:hover { color: var(--th-teal-dark); }
 .cx-more .cx-how, .cx-more .cx-check, .cx-more .cx-note, .cx-more .cx-key { margin-top: 8px; }
+
+/* Nov 27 QA: "My home page" and "Sign out" ran together ("My home pageSign out"), worst at phone width. */
+.account { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
+.account .account-email { flex-basis: 100%; margin-bottom: 0; }
