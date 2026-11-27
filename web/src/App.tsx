@@ -194,6 +194,18 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
               {p.tab === "drafts" && board && board.drafts.length > 0 && <span class="count" aria-label={`${board.drafts.length} waiting`}>{board.drafts.length}</span>}
             </a>
           ))}
+          <a
+            class={bots ? "tab-link active" : "tab-link"}
+            href="/bots"
+            aria-current={bots ? "page" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              go("/bots");
+            }}
+          >
+            {icon(<><rect x="5" y="8" width="14" height="11" rx="2" /><path d="M12 4v4M9 13h.01M15 13h.01M9.500 16.500h5" /><circle cx="12" cy="3.500" r="1" /></>)}
+            <span>Bots</span>
+          </a>
           <p class="tab-label">Library</p>
           <a
             class={library ? "tab-link active" : "tab-link"}
@@ -218,18 +230,6 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
           >
             {icon(<><path d="M9 7V3M15 7V3" /><rect x="6" y="7" width="12" height="6" rx="2" /><path d="M12 13v3a4 4 0 0 1-4 4H6" /></>)}
             <span>Connectors</span>
-          </a>
-          <a
-            class={bots ? "tab-link active" : "tab-link"}
-            href="/bots"
-            aria-current={bots ? "page" : undefined}
-            onClick={(event) => {
-              event.preventDefault();
-              go("/bots");
-            }}
-          >
-            {icon(<><rect x="5" y="8" width="14" height="11" rx="2" /><path d="M12 4v4M9 13h.01M15 13h.01M9.500 16.500h5" /><circle cx="12" cy="3.500" r="1" /></>)}
-            <span>Bots</span>
           </a>
           <a
             class={onboarding && !bots && !connectors && !library ? "tab-link active" : "tab-link"}

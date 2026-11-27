@@ -18,12 +18,12 @@ import {
   withoutEmail,
   validEmail,
 } from "../call/src/agent/demo.ts";
-import { admit, demoLimits, emptyState, endCall } from "../call/src/agent/demo-gate.ts";
+import { admit, admitWebEmail, demoLimits, emptyState, endCall, refundWebEmail, WEB_DEMO_EMAILS_PER_DAY, WEB_DEMO_EMAILS_PER_VISITOR } from "../call/src/agent/demo-gate.ts";
 import { agentSystemPrompt } from "../call/src/agent/prompt.ts";
 import { reportRecipient } from "../call/src/agent/report.ts";
 import { greetingFor, setDemoTimeLimit } from "../call/src/agent/route.ts";
 import { callFrom } from "../call/src/agent/message.ts";
-import { DEMO_VOICE_TOOL_SCHEMAS, runTool, VOICE_TOOL_SCHEMAS } from "../call/src/agent/tools.ts";
+import { AGENT_TOOL_SCHEMAS, DEMO_VOICE_TOOL_SCHEMAS, DEMO_WEB_TOOL_SCHEMAS, runTool, VOICE_TOOL_SCHEMAS } from "../call/src/agent/tools.ts";
 import { DemoMailer } from "../call/src/mail.ts";
 import { PROVIDENCE_CHURCH_ID } from "../call/src/agent/church.ts";
 
@@ -164,6 +164,35 @@ describe("demo tools", () => {
     assert.equal(VOICE_TOOL_SCHEMAS.find((t) => t.name === "email_report").input_schema.properties.email, undefined);
   });
 
+  test("the web tools are the same list, with an email field only on the demo report tool", () => {
+    assert.deepEqual(DEMO_WEB_TOOL_SCHEMAS.map((t) => t.name), AGENT_TOOL_SCHEMAS.map((t) => t.name));
+    assert.ok(DEMO_WEB_TOOL_SCHEMAS.find((t) => t.name === "email_report").input_schema.properties.email);
+    assert.equal(AGENT_TOOL_SCHEMAS.find((t) => t.name === "email_report").input_schema.properties.email, undefined);
+  });
+
+  test("a web demo report needs the visitor's email, ignores the pastor's, and is labeled as a demo", async () => {
+    const caller = { ...guest(), email: "dan@demo.example.com" };
+    const data = withDemoLine(ON, liveSource());
+    const ctx = { env: ON, caller, pinOk: true, data, fetchImpl: noNetwork, webDemo: true, demoVisitor: "aaaaaaaaaaaaaaaa" };
+    const ask = await runTool("email_report", { topic: "hospital visit with Linda Park", kind: "driver_plan" }, ctx);
+    assert.match(ask, /Ask for their email address first/);
+    assert.equal(caller.email, null);
+    const sent = [];
+    const mailer = new DemoMailer({ send: async (m) => { sent.push(m); return { id: "1" }; } }, "This is a Two Hats demo for Demo Community Church, a made-up sample church.");
+    const done = await runTool(
+      "email_report",
+      { topic: "hospital visit with Linda Park", kind: "driver_plan", email: "Judge@Example.com" },
+      { ...ctx, caller, callerMailer: mailer, complete: async () => "Data\nAsk how she is sleeping.\n\nVerses\nPsalm 46:1" },
+    );
+    assert.match(done, /sent to your email/);
+    assert.equal(caller.email, "judge@example.com");
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, "judge@example.com");
+    assert.match(sent[0].subject, /^\[Two Hats demo\]/);
+    assert.match(sent[0].text, /Demo Community Church, a made-up sample church/);
+    assert.doesNotMatch(sent[0].text, /Providence/);
+  });
+
   test("the demo prompt names the made-up church and keeps the house rules", () => {
     for (const channel of ["voice", "sms"]) {
       const prompt = agentSystemPrompt(guest(), true, channel, demoFacts(new Date("2026-11-26T18:00:00Z")));
@@ -231,6 +260,29 @@ describe("demo caps", () => {
     admit(state, "call", "a", limits, "CA1");
     admit(state, "call", "a", limits, "CA1");
     assert.equal(state.numbers.a.calls, 1);
+  });
+
+  test("open web demo emails are capped at 2 per visitor and 20 a day, separate from the phone line", () => {
+    const state = emptyState("2026-11-27");
+    const limits = demoLimits({});
+    assert.equal(WEB_DEMO_EMAILS_PER_VISITOR, 2);
+    assert.equal(WEB_DEMO_EMAILS_PER_DAY, 20);
+    assert.equal(admitWebEmail(state, "visitor-a").ok, true);
+    assert.equal(admitWebEmail(state, "visitor-a").ok, true);
+    assert.equal(admitWebEmail(state, "visitor-a").ok, false);
+    assert.equal(admitWebEmail(state, "visitor-a").reason, "number");
+    assert.equal(admitWebEmail(state, "visitor-b").ok, true);
+    refundWebEmail(state, "visitor-a");
+    assert.equal(admitWebEmail(state, "visitor-a").ok, true);
+    for (let i = 0; i < 17; i++) assert.equal(admitWebEmail(state, `v${i}`).ok, true, `fill ${i}`);
+    assert.equal(state.webEmails, 20);
+    const full = admitWebEmail(state, "late");
+    assert.equal(full.ok, false);
+    assert.equal(full.reason, "global");
+    // Phone demo caps are unchanged.
+    assert.equal(admit(state, "email", "phone-a", limits).ok, true);
+    assert.equal(state.emails, 1);
+    assert.equal(state.webEmails, 20);
   });
 });
 

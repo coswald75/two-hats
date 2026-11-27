@@ -62,10 +62,37 @@ export interface GateState {
   refused: number;
   /** Seconds held for a call still in progress, keyed by CallSid. */
   pending: Record<string, number>;
+  /** Open web demo emails, counted separately from the phone demo line. */
+  webEmails?: number;
+  webVisitors?: Record<string, number>;
 }
 
 export function emptyState(day: string): GateState {
-  return { day, numbers: {}, calls: 0, callSeconds: 0, texts: 0, emails: 0, refused: 0, pending: {} };
+  return { day, numbers: {}, calls: 0, callSeconds: 0, texts: 0, emails: 0, refused: 0, pending: {}, webEmails: 0, webVisitors: {} };
+}
+
+/** Open web demo emails: 2 per visitor (hashed IP) and 20 for the whole demo per Chicago day. */
+export const WEB_DEMO_EMAILS_PER_VISITOR = 2;
+export const WEB_DEMO_EMAILS_PER_DAY = 20;
+
+export function admitWebEmail(state: GateState, visitor: string, visitorCap = WEB_DEMO_EMAILS_PER_VISITOR, dayCap = WEB_DEMO_EMAILS_PER_DAY): Admission {
+  const visitors = (state.webVisitors ??= {});
+  state.webEmails ??= 0;
+  const mine = visitors[visitor] ?? 0;
+  if (mine >= visitorCap) return { ok: false, reason: "number" };
+  if (state.webEmails >= dayCap) return { ok: false, reason: "global" };
+  visitors[visitor] = mine + 1;
+  state.webEmails += 1;
+  return { ok: true, first: mine === 0 };
+}
+
+/** Give back a turn when the send then failed, so a broken request does not use up the cap. */
+export function refundWebEmail(state: GateState, visitor: string): void {
+  const visitors = (state.webVisitors ??= {});
+  state.webEmails ??= 0;
+  const mine = visitors[visitor] ?? 0;
+  if (mine > 0) visitors[visitor] = mine - 1;
+  if (state.webEmails > 0) state.webEmails -= 1;
 }
 
 /** Pure counting rule, so it can be tested without a Durable Object. */
@@ -138,8 +165,18 @@ export class DemoGate implements DurableObject {
       await this.ctx.storage.put("state", state);
       return Response.json({ ok: true });
     }
+    if (body.op === "admit_web_email" && body.who) {
+      const result = admitWebEmail(state, body.who);
+      await this.ctx.storage.put("state", state);
+      return Response.json(result);
+    }
+    if (body.op === "refund_web_email" && body.who) {
+      refundWebEmail(state, body.who);
+      await this.ctx.storage.put("state", state);
+      return Response.json({ ok: true });
+    }
     if (body.op === "stats") {
-      return Response.json({ day: state.day, numbers: Object.keys(state.numbers).length, calls: state.calls, callMinutes: Math.round(state.callSeconds / 60), texts: state.texts, emails: state.emails, refused: state.refused });
+      return Response.json({ day: state.day, numbers: Object.keys(state.numbers).length, calls: state.calls, callMinutes: Math.round(state.callSeconds / 60), texts: state.texts, emails: state.emails, webEmails: state.webEmails ?? 0, refused: state.refused });
     }
     return Response.json({ error: "unknown op" }, { status: 400 });
   }
@@ -179,5 +216,30 @@ export async function demoCallEnded(env: Pick<Env, "DEMO_GATE">, callSid: string
     logEvent("demo_call_ended", { demo: true, seconds: Math.round(seconds) });
   } catch {
     logEvent("demo_gate_failed", { kind: "end" });
+  }
+}
+
+/** Caps for emailed reports from the open web demo, keyed by the visitor hash (not a phone). */
+export async function demoWebEmailAdmit(env: Pick<Env, "DEMO_GATE">, visitor: string): Promise<Admission> {
+  const stub = gateStub(env);
+  if (!stub) return { ok: true, first: true };
+  try {
+    const response = await stub.fetch("https://demo-gate/", { method: "POST", body: JSON.stringify({ op: "admit_web_email", who: visitor }) });
+    const result = (await response.json()) as Admission;
+    logEvent("demo_usage", { demo: true, kind: "web_email", ok: result.ok, reason: result.reason ?? "none" });
+    return result;
+  } catch {
+    logEvent("demo_gate_failed", { kind: "web_email" });
+    return { ok: true, first: false };
+  }
+}
+
+export async function demoWebEmailRefund(env: Pick<Env, "DEMO_GATE">, visitor: string): Promise<void> {
+  const stub = gateStub(env);
+  if (!stub) return;
+  try {
+    await stub.fetch("https://demo-gate/", { method: "POST", body: JSON.stringify({ op: "refund_web_email", who: visitor }) });
+  } catch {
+    logEvent("demo_gate_failed", { kind: "web_email_refund" });
   }
 }

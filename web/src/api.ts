@@ -79,7 +79,7 @@ export const api = {
   teamPaths: () => call<{ paths: Record<string, string>; roles?: Record<string, string>; photos?: Record<string, string> }>("/api/team/paths"),
   activity: (path: string) => call<ManActivity>(`/api/team/activity?path=${encodeURIComponent(path)}`),
   teamPage: (path: string) => call<TeamPage>(`/api/team/page?path=${encodeURIComponent(path)}`),
-  prepKing: (ask: { passage: string; sunday?: string; notes?: string }) => call<{ sent: true }>("/api/team/prep-king", ask),
+  prepKing: (ask: { passage: string; sunday?: string; notes?: string; email?: string }) => call<{ sent: true }>("/api/team/prep-king", ask),
   teamChat: (messages: ChatTurn[]) => call<{ reply: string }>("/api/team/chat", { messages }),
   changePlanner: (action: PlannerAction) => call<Planned>("/api/planner", action),
 };
