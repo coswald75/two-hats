@@ -17,6 +17,22 @@ const WEEKS: PathWeek[] = (CONTENT.path as { weeks: PathWeek[] }[]).flatMap((p) 
 
 export const weekFor = (n: number): PathWeek | null => WEEKS.find((w) => w.from <= n && n <= w.to) ?? null;
 
+type Lesson = { week: number; paragraphs: string[] };
+const LESSONS = (CONTENT as unknown as { theology: Lesson[] }).theology;
+export const ANY_WEEK_QUESTION = "In five sentences, explain what you studied this week to someone who has never heard it.";
+
+/** The week's exam question, the same one Today and Study show (web/src/home/model.ts weekQuestion):
+ *  the lesson's own exam-style question, else the path's prompt, else a plain any-week question. */
+export function weekQuestion(n: number): string {
+  const lesson = LESSONS.find((l) => l.week === n);
+  for (let i = (lesson?.paragraphs.length ?? 0) - 1; i >= 0; i--) {
+    const m = /exam-style question[^.]*\.\s*(?:Practice it out loud\.\s*)?(.+)$/.exec(lesson!.paragraphs[i]!);
+    if (m) return m[1]!.trim();
+  }
+  const week = weekFor(n) ?? WEEKS.find((w) => w.from > n) ?? null;
+  return week?.prompt || ANY_WEEK_QUESTION;
+}
+
 /** The week's self-sabotage tests, from its "Also this week" line (the 🛡 items). */
 export function checksIn(touch: string | null | undefined): string[] {
   return (touch ?? "")
@@ -42,8 +58,7 @@ export interface ExamFeedback {
 /** He asks for feedback on his own written answer. Private: it goes back to him only. */
 export async function examFeedback(env: StudyEnv, viewer: Viewer, ask: { week: number; answer: string }): Promise<{ feedback: ExamFeedback; left: number }> {
   const self = actorId(viewer);
-  const week = weekFor(ask.week);
-  if (!week?.prompt) throw new TeamRefusal(400, "That week has no exam question.");
+  const question = weekQuestion(ask.week);
   const answer = ask.answer.trim();
   if (!answer) throw new TeamRefusal(400, "Write your answer first.");
   if (answer.length > 6000) throw new TeamRefusal(400, "Keep your answer under 6,000 characters.");
@@ -58,7 +73,7 @@ export async function examFeedback(env: StudyEnv, viewer: Viewer, ask: { week: n
   const init: RequestInit = {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ week: ask.week, question: week.prompt, answer }),
+    body: JSON.stringify({ week: ask.week, question, answer }),
     signal: AbortSignal.timeout(120_000),
   };
   let response: Response;

@@ -311,6 +311,13 @@ export function examQuestion(lesson: Lesson | null): string | null {
   return null;
 }
 
+export const ANY_WEEK_QUESTION = "In five sentences, explain what you studied this week to someone who has never heard it.";
+
+/** One exam question per path week, the same on Today, Study and the feedback writer (worker/study-extras.ts matches this). */
+export function weekQuestion(content: Content, n: number): string {
+  return examQuestion(lessonFor(content, n)) ?? weekOf(content, n)?.week.prompt ?? ANY_WEEK_QUESTION;
+}
+
 const BROTHERHOOD = [
   "Pray for {b} by name on your drive, then send him one line saying you did.",
   "Send {b} one sentence about something God is doing in him that you've noticed.",
@@ -357,8 +364,7 @@ export function rhythmFor(content: Content, n: number, brotherName: string | nul
     { key: "fri", day: "Friday", lead: "For the brotherhood: how we love one another.", clips: [at(kind("brotherhood"), n), at(kind("devotional"), n + 4)].filter((a): a is AudioMeta => !!a), lessonId: null },
   ];
   const loci = content.palace.rooms.flatMap((room) => room.loci.map((locus) => ({ room, locus })));
-  const step = weekOf(content, n);
-  const question = examQuestion(lesson) ?? step?.week.prompt ?? "In five sentences, explain what you studied this week to someone who has never heard it.";
+  const question = weekQuestion(content, n);
   const b = brotherName ?? "a brother";
   return {
     week: n,
