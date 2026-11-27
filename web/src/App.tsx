@@ -20,6 +20,7 @@ import { Library, LIBRARY_PATH } from "./Library";
 import { TeamBoard } from "./TeamBoard";
 import { BrandLockup } from "./Brand";
 import { ErrorText } from "./ErrorText";
+import { stopPlayLog } from "./home/model";
 
 const POLL_MS = 15_000;
 
@@ -377,6 +378,8 @@ export function App() {
     }
   }
   if (session.signed_in) {
+    // The open demo saves nothing, so its players don't record listens (they'd only be refused).
+    if (session.demo) stopPlayLog();
     const view = home ? <Home path={path} onSignedOut={check} /> : <Board session={session} onSignedOut={check} homePath={me?.path ?? null} />;
     return session.demo ? <><DemoBar onMan={!!home} own={!!home && !!me?.path && path.replace(/\/$/, "") === me.path} />{view}</> : view;
   }

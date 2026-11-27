@@ -275,14 +275,21 @@ export function featuredDay(now = new Date()): "mon" | "wed" | "fri" {
   return day === "Mon" ? "mon" : day === "Tue" || day === "Wed" ? "wed" : "fri";
 }
 
+const clock = (seconds: number) => {
+  const t = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+};
+
 function usePlayer(clips: { id: string; title: string }[], onFinished: () => void) {
   const refs = useRef<(HTMLAudioElement | null)[]>([]);
   const [playing, setPlaying] = useState(false);
   const [at, setAt] = useState(0);
+  const [pos, setPos] = useState(0);
   useEffect(() => {
     refs.current.forEach((a) => a?.pause());
     setPlaying(false);
     setAt(0);
+    setPos(0);
   }, [clips.map((c) => c.id).join(",")]);
   const toggle = () => {
     const audio = refs.current[at];
@@ -300,8 +307,10 @@ function usePlayer(clips: { id: string; title: string }[], onFinished: () => voi
       heard(clips[i]!.id, clips[i]!.title);
     },
     onPause: () => setPlaying(false),
+    onTimeUpdate: (e: Event) => setPos((e.currentTarget as HTMLAudioElement).currentTime),
     onEnded: () => {
       const next = refs.current[i + 1];
+      setPos(0);
       if (next) {
         setAt(i + 1);
         next.play().catch(() => setPlaying(false));
@@ -312,7 +321,7 @@ function usePlayer(clips: { id: string; title: string }[], onFinished: () => voi
       }
     },
   });
-  return { playing, toggle, bind };
+  return { playing, toggle, bind, at, pos };
 }
 
 export function DriveCard({ data, content, onRead, reload }: { data: HomeData; content: Content; onRead: (id: string) => void; reload: () => void }) {
@@ -328,10 +337,13 @@ export function DriveCard({ data, content, onRead, reload }: { data: HomeData; c
   const done = (k: string) => marks[`rhythm:${n}-${k}`]?.status === "done";
   const finished = r.drives.filter((x) => done(x.key)).length;
   const total = d.clips.reduce((s, c) => s + c.seconds, 0);
-  const { playing, toggle, bind } = usePlayer(d.clips, () => {
+  const { playing, toggle, bind, at, pos } = usePlayer(d.clips, () => {
     if (own && !done(d.key)) run(() => home.mark(`rhythm:${n}-${d.key}`, "done"));
   });
   const name = `${d.day}'s drive`;
+  // Where he is in the whole drive, across its clips (Nov 27 QA: the bar under Play only counts drives done).
+  const elapsed = Math.min(total, d.clips.slice(0, at).reduce((sum, c) => sum + c.seconds, 0) + pos);
+  const started = playing || elapsed > 0;
   return (
     <section class="hb-drive" aria-labelledby="drive-title">
       <p class="hb-kicker">{d.day} · Your 30 minutes on the road</p>
@@ -346,6 +358,14 @@ export function DriveCard({ data, content, onRead, reload }: { data: HomeData; c
           </button>
         )}
       </div>
+      {started && total > 0 && (
+        <div class="hb-drive-now">
+          <div class="hb-drive-playbar" role="progressbar" aria-label={`${name}: listened`} aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(elapsed)} aria-valuetext={`${clock(elapsed)} of ${clock(total)}`}>
+            <span style={{ width: `${(elapsed / total) * 100}%` }} />
+          </div>
+          <p class="hb-drive-time"><span>{clock(elapsed)}</span><span>{d.clips.length > 1 ? `Clip ${at + 1} of ${d.clips.length} · ` : ""}{clock(total)}</span></p>
+        </div>
+      )}
       {d.clips.map((a, i) => (
         <audio key={a.id} class="hb-sr-audio" preload="none" src={audioSrc(a.id)} aria-label={`Listen: ${a.title}`} {...bind(i)} />
       ))}
