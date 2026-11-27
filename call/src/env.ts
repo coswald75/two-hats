@@ -68,4 +68,6 @@ export interface Env {
   DEMO_TEST_TOKEN?: string;
   /** One Durable Object that counts demo usage. Bound in wrangler.jsonc. */
   DEMO_GATE?: DurableObjectNamespace;
+  /** Church documents for the Web Bot (the Providence leader handbook). Bound in wrangler.jsonc. Never holds phones or private emails. */
+  CHURCH_DOCS?: KVNamespace;
 }

@@ -409,14 +409,14 @@ export function parseReading(raw: string): Reading | null {
   };
 }
 
-export async function anthropic(env: Env, body: Record<string, unknown>, fetchImpl: typeof fetch): Promise<{ content?: Array<Record<string, unknown>>; stop_reason?: string }> {
+export async function anthropic(env: Env, body: Record<string, unknown>, fetchImpl: typeof fetch, timeoutMs = 25_000): Promise<{ content?: Array<Record<string, unknown>>; stop_reason?: string }> {
   const key = env.ANTHROPIC_API_KEY ?? "";
   if (!key) throw new Error("anthropic_not_configured");
   const response = await fetchImpl("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json" },
     body: JSON.stringify({ model: agentModel(env, "anthropic"), output_config: { effort: "low" }, ...body }),
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`anthropic_http_${response.status}`);
   return (await response.json()) as { content?: Array<Record<string, unknown>>; stop_reason?: string };

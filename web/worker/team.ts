@@ -30,7 +30,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MIN_PASSWORD = 16;
 const SIGN_IN_FAILED = "That email or password didn't match.";
 const LOCKED = "Too many failed attempts. Wait 15 minutes, then try again.";
+// Cost guards for the Web Bot (loosened Nov 27 for long studies): per man per hour and per day,
+// and per church per day.
 const CHATS_PER_HOUR = 60;
+const CHATS_PER_DAY = 150;
+const CHURCH_CHATS_PER_DAY = 800;
 
 export const teamChurches = (env: TeamEnv) => (env.TEAM_CHURCH_IDS ?? "").split(",").map((id) => id.trim()).filter((id) => UUID.test(id));
 export const teamOpen = (env: TeamEnv) => supabaseConfigured(env) && (env.TEAM_PASSWORD?.length ?? 0) >= MIN_PASSWORD && teamChurches(env).length > 0;
@@ -259,9 +263,17 @@ export async function chat(env: TeamEnv, viewer: Viewer, rawMessages: unknown): 
   const messages = cleanTurns(rawMessages);
   if (!messages.length || messages.at(-1)!.role !== "user") throw new TeamRefusal(400, "Type a question first.");
   const key = `th:webchat-count:${viewer.man.person_id}:${Math.floor(Date.now() / 3_600_000)}`;
-  const used = Number((await env.OAUTH_KV.get(key)) ?? 0);
-  if (used >= CHATS_PER_HOUR) throw new TeamRefusal(429, "That's a lot of questions for one hour. Try again a little later.");
-  await env.OAUTH_KV.put(key, String(used + 1), { expirationTtl: 3_700 });
+  const day = Math.floor(Date.now() / 86_400_000);
+  const dayKey = `th:webchat-day:${viewer.man.person_id}:${day}`;
+  const churchKey = `th:webchat-church-day:${viewer.r.church_id}:${day}`;
+  const [used, usedToday, churchToday] = (await Promise.all([env.OAUTH_KV.get(key), env.OAUTH_KV.get(dayKey), env.OAUTH_KV.get(churchKey)])).map((v) => Number(v ?? 0));
+  if (used! >= CHATS_PER_HOUR) throw new TeamRefusal(429, "That's a lot of questions for one hour. Try again a little later.");
+  if (usedToday! >= CHATS_PER_DAY || churchToday! >= CHURCH_CHATS_PER_DAY) throw new TeamRefusal(429, "The Web Bot has hit today's limit. It resets tomorrow.");
+  await Promise.all([
+    env.OAUTH_KV.put(key, String(used! + 1), { expirationTtl: 3_700 }),
+    env.OAUTH_KV.put(dayKey, String(usedToday! + 1), { expirationTtl: 90_000 }),
+    env.OAUTH_KV.put(churchKey, String(churchToday! + 1), { expirationTtl: 90_000 }),
+  ]);
   try {
     const reply = await askWebBot(env, { church_id: viewer.r.church_id, phone: viewer.man.phone, messages });
     await recordUsage(env, viewer.r.church_id, viewer.man.person_id, "Web Bot");

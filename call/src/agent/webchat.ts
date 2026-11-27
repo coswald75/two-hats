@@ -9,12 +9,18 @@ import { logEvent } from "./log.ts";
 import { agentSystemPrompt } from "./prompt.ts";
 import { anthropic, textOf } from "./sms.ts";
 import { AGENT_TOOL_SCHEMAS, runTool } from "./tools.ts";
+import { HANDBOOK_TOOL, handbookAllowed, handbookTool } from "./handbook.ts";
 import type { CallerRecord, PastoralData } from "./types.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_BODY = 32 * 1024;
-const MAX_TURNS = 12;
-const MAX_CHARS = 1_500;
+// Loosened Nov 27 (Chris): long Bible studies and church-admin conversations. Daily cost guards
+// live on the dashboard worker (per man per hour and per day).
+const MAX_BODY = 512 * 1024;
+export const MAX_TURNS = 40;
+export const MAX_CHARS = 8_000;
+export const WEB_MAX_TOKENS = 4_000;
+const WEB_ROUNDS = 6;
+const WEB_MODEL_TIMEOUT_MS = 120_000;
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -51,20 +57,36 @@ export function cleanTurns(raw: unknown): ChatTurn[] {
   return turns.length && turns[turns.length - 1]!.role === "user" ? turns : [];
 }
 
-export const WEB_LINE =
-  "This conversation is the Two Hats web chat on the signed-in man's own home page. He is on the church's team, so he has elder clearance. Answer in plain text: a few short sentences, or a short plain list when that is clearer. No markdown headings, no bold. For a long study, meeting prep, or anything better on paper, offer to call email_report so it lands in his inbox. Never say you pray or will pray, and never add a blessing.";
+export const WEB_LINE = [
+  "This conversation is the Two Hats web chat on the signed-in man's own home page. He is on the church's team, so he has elder clearance.",
+  "This is a reading chat, not a phone call. Any earlier rule to keep answers to one or two short sentences, or to keep a Scripture quote to one sentence, does not apply here.",
+  "Match the length to the question: a quick fact gets a sentence or two; a Bible study, a doctrine question, a passage walk-through, or church-admin planning can run several paragraphs with plain numbered or dashed lists. Quote Scripture in the ESV, and give the reference only when you are not sure of the ESV wording.",
+  "Write plain text. No markdown headings, no bold, no tables. Do not use an em dash.",
+  "Keep the thread of the conversation: he may build on earlier questions over many turns.",
+  "For anything he wants to keep on paper, offer to call email_report so it lands in his inbox.",
+  "Never say you pray or will pray, and never add a blessing.",
+].join(" ");
+
+export const HANDBOOK_LINE =
+  "leader_handbook holds Providence's internal PCC Leader Handbook: how each ministry runs, who leads it, its forms, schedules, and open questions. Call it for church admin and ministry-process questions. It is internal to the leaders; do not quote it to anyone outside the team.";
 
 export async function answerWeb(env: Env, caller: CallerRecord, turns: ChatTurn[], data: PastoralData, fetchImpl: typeof fetch): Promise<string> {
-  const system = `${agentSystemPrompt(caller, true, "sms")}\n\n${WEB_LINE}`;
+  const handbook = handbookAllowed(env, caller);
+  const system = `${agentSystemPrompt(caller, true, "sms")}\n\n${WEB_LINE}${handbook ? `\n\n${HANDBOOK_LINE}` : ""}`;
+  const tools = handbook ? [...AGENT_TOOL_SCHEMAS, HANDBOOK_TOOL] : AGENT_TOOL_SCHEMAS;
   const messages: Array<{ role: "user" | "assistant"; content: unknown }> = turns.map((t) => ({ role: t.role, content: t.content }));
-  for (let round = 0; round < 4; round += 1) {
-    const result = await anthropic(env, { max_tokens: 900, system, tools: AGENT_TOOL_SCHEMAS, messages }, fetchImpl);
+  for (let round = 0; round < WEB_ROUNDS; round += 1) {
+    const result = await anthropic(env, { max_tokens: WEB_MAX_TOKENS, system, tools, messages }, fetchImpl, WEB_MODEL_TIMEOUT_MS);
     const uses = (result.content ?? []).filter((part) => part.type === "tool_use");
     if (!uses.length || result.stop_reason !== "tool_use") return sanitizePlan(textOf(result.content) || "I couldn't find an answer to that.");
     messages.push({ role: "assistant", content: result.content });
     const results = [];
     for (const use of uses) {
-      const output = await runTool(String(use.name), (use.input as Record<string, unknown>) ?? {}, { env, caller, pinOk: true, data, fetchImpl, channel: "sms" });
+      const input = (use.input as Record<string, unknown>) ?? {};
+      const output =
+        use.name === HANDBOOK_TOOL.name
+          ? (logEvent("agent_tool", { tool: HANDBOOK_TOOL.name }), await handbookTool(env, caller, String(input.query ?? "")).catch(() => "The leader handbook is not available right now. Say so, and do not invent the answer."))
+          : await runTool(String(use.name), input, { env, caller, pinOk: true, data, fetchImpl, channel: "sms" });
       results.push({ type: "tool_result", tool_use_id: use.id, content: output });
     }
     messages.push({ role: "user", content: results });

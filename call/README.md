@@ -187,3 +187,9 @@ pnpm --filter @two-hats/call typecheck
 ```
 
 The tests cover signature validation, the TwiML the caller hears, the DRIVER prompt, the ESV passage lookup, the rule that a DRIVER plan goes only to `TEST_EMAIL_TO`, the `/agent` menu, the tool gates, and the streamed reply.
+
+### Web Bot (Nov 27)
+
+`POST /webchat` answers the Web Bot on each man's home page. It keeps up to 40 turns of 8,000 characters each, asks for up to 4,000 output tokens, and allows six tool rounds, so a Bible study or church-admin conversation can run long. Cost guards sit on the dashboard worker: 60 questions per man per hour, 150 per man per day, and 800 per church per day.
+
+`leader_handbook` is a Web Bot-only tool for Providence. It reads the PCC Leader Handbook from the `CHURCH_DOCS` KV namespace (key `handbook:<church id>`), with phones and private emails stripped before upload. The handbook is never in this repo, never offered to the demo church, and not on the phone line or texts. To refresh it, strip contact details and run `npx wrangler kv key put "handbook:<church id>" --path <file> --namespace-id d6891732c0c648308c33dec26a06a595 --remote`, then delete the local copy.
