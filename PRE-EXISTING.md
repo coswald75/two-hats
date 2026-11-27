@@ -41,7 +41,7 @@ Prep King is an existing sermon-prep service. This repository first mentions it 
 
 The October 30 plan in `7772e91` already lists a Twilio account and the Two Hats number, (913) 513-2698, as existing, and distinguishes that number from another number on the same account. This file treats that contemporaneous disclosure as the evidence that the account and number were not created in the window.
 
-The call Worker that uses Twilio was added in `cff3879` (November 5, 2026, 5:21 PM CT). Inbound SMS and MMS were added in `6ac475b` (November 23, 2026, 10:54 AM CT). The public site used for text registration was added in `a7d178e` (November 23, 2026, 10:24 AM CT).
+The call Worker that uses Twilio was added in `cff3879` (November 5, 2026, 5:21 PM CT). Inbound SMS and MMS were added in `6ac475b` (November 23, 2026, 10:54 AM CT). The public site used for text registration was added in `a7d178e` (November 23, 2026, 10:24 AM CT). The twohats.app home was later rebuilt in `f51a68d` (November 27, 2026, 10:20 AM CT) on the `two-hats-site` Worker; the SMS and legal pages were kept.
 
 ### ElevenLabs
 
@@ -59,7 +59,9 @@ The October 30 plan in `7772e91` lists the DRIVER framework as pre-existing. The
 
 ### Self Sabotage Stopper
 
-The October 30 plan lists Self Sabotage Stopper questions as pre-existing. This repository does not contain an imported question set or a Self Sabotage feature. The name appears in the plan and in an inventory note about an existing ProvBot function (`web/src/bots/provbot-inventory.ts`, added in `89af51a` on November 23, 2026). That function is not wired up here.
+The October 30 plan lists Self Sabotage Stopper questions as pre-existing. This repository does not contain an imported question set. The tool itself lives outside this repository, and this history does not date when it was created.
+
+What was built in the window is a weekly check in the Study path (`cf185ec`, November 27, 2026, 8:26 AM CT). On weeks that call for it, Take this week's check opens the existing external tool in a new tab, and an I took it tick is stored as a private Activity event (Self check, Completed, not shared). Scores never enter Two Hats. On the demo church, the live tool link is replaced by a note, and the tick still works (`a50baba`, November 27, 2026, 8:28 AM CT). The name also appears in an inventory note about an existing ProvBot function (`web/src/bots/provbot-inventory.ts`, added in `89af51a` on November 23, 2026). That function is not wired up here.
 
 ### Ordination and teaching standards
 
@@ -86,9 +88,10 @@ All application code in this repository was committed on or after October 30, 20
 - November 23, 2026: the public site, the Almost Analog voice agent, SMS and photo texts, church calendar and directory tools, emailed reports, the Bots dashboard, team home pages, the Web Bot, a Prep King request form, the pastor Lead tab, in-app drive-time audio, and exam practice on the call.
 - November 24, 2026: Podcast Planning with premade segments, Google Calendar and Planning Center connectors, and the current board design.
 - November 25, 2026: the private team podcast feed, the ElevenLabs connector and Ship it, the Basecamp-style calendar link for the board and the call line, leader Activity and usage counts, press 2 for a longer message, and live theology search over sermons and the teaching library.
-- November 26, 2026: text replies through the registered messaging service, synthesized text answers with a ranked source email (`34aac88`), and longer press-2 transcripts (`74e87c5`).
+- November 26, 2026: text replies through the registered messaging service, synthesized text answers with a ranked source email (`34aac88`), and longer press-2 transcripts (`74e87c5`). Later the same day: a README and this disclosure file (`56a5a52`), a capped demo call line for unknown numbers (`4837e39`), a silence check-in and demo-line diagnostics with no speech text (`6b8617c` and `2bfc7e1`), and Build your own in Podcast Planning, which drafts a script and can voice a private draft that is not added to the feed (`28276a0`).
+- November 27, 2026: review-round edits on the Web Bot, a leader handbook tool, and related board copy (`bbc9080`); private study exam feedback (five points, one ESV verse, 10 a day, nothing stored) and the weekly self-sabotage check (`cf185ec`, with the demo-church note in `a50baba` and the view-as Study tile in `d336cca`); the board v2 redesign (`2b13535`) and follow-up gap fixes (`d925f7e`); an open `/demo` path that signs a visitor in as the demo church's pastor with no password, while Providence stays gated, AI calls are capped, and demo writes and sends are simulated or refused (`39d9226` and `21f0585`); a new twohats.app home on the `two-hats-site` Worker, with Try the demo pointing at that `/demo` path (`f51a68d`); demo email capture for Web Bot reports, Bots moved under Podcasts, and AA Bot copy (`f51b44d`); and demo Prep King notice copy that names no real church, with the send button left disabled (`12035ef`).
 
-Demo and sample data used for judging should come from the fictional demo church routes, not from a live church login.
+Demo and sample data used for judging should come from the open `/demo` path (the fictional Demo Community Church, with no sign-in), not from a live church login.
 
 ## How to verify
 
