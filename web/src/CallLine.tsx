@@ -56,6 +56,12 @@ export function CallLine() {
         {error && <ErrorText text={error} />}
         {current?.body ? (
           <p class="call-line-now">{current.body}</p>
+        ) : current?.source === "calendar" && current.spoken ? (
+          <>
+            {/* The demo church: the line reads the sample church calendar. */}
+            <p class="call-line-now">{current.spoken}</p>
+            <p class="hint">Callers hear the church calendar.</p>
+          </>
         ) : current?.source === "provbot" && current.spoken ? (
           <>
             {/* With nothing typed, the line reads AA Bot's upcoming schedule; show it, dates and all. */}
@@ -83,7 +89,7 @@ export function CallLine() {
         rows={4}
         maxLength={CALL_ANNOUNCEMENT_MAX}
         value={text}
-        placeholder={current?.source === "provbot" ? current.spoken : "Coming up this week..."}
+        placeholder={current?.source === "provbot" || current?.source === "calendar" ? current.spoken : "Coming up this week..."}
         onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
         disabled={busy || !current}
       />

@@ -13,7 +13,7 @@ export interface CallAnnouncement {
   church_id: string;
   /** The leader's text, or null when the line reads the AA Bot schedule. */
   body: string | null;
-  source: "dashboard" | "provbot" | "none";
+  source: "dashboard" | "provbot" | "calendar" | "none";
   spoken: string;
   preview: string;
   updated_at?: string | null;
