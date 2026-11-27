@@ -2042,13 +2042,32 @@ describe("with Supabase secrets", () => {
         await page.goto("/demo/whammond#tools");
         await page.getByRole("heading", { name: "Teaching Soon? Get a Prep King brief" }).waitFor();
         await page.getByLabel("Email").waitFor();
-        await page.getByText("Prep King isn't available in the demo.").waitFor();
+        const prepNotice = "Prep King isn't available in the demo. The brief is sent by an outside service, and we can't mark it as fictional Demo Community Church data, so nothing will be sent.";
+        await page.getByText(prepNotice).waitFor();
         assert.equal(await page.getByText(/Sending as /).count(), 0);
         assert.equal(await page.getByText(/dan@demo\.example\.com/).count(), 0);
+        const prep = page.locator("#prep-king");
+        assert.doesNotMatch(await prep.innerText(), /Providence/);
+        const banner = prep.locator(".hb-soon-banner");
+        const bannerStyle = await banner.evaluate((el) => {
+          const s = getComputedStyle(el);
+          return { bg: s.backgroundColor, border: s.borderTopColor };
+        });
+        assert.equal(bannerStyle.bg, "rgb(230, 239, 242)");
+        assert.equal(bannerStyle.border, "rgb(197, 214, 220)");
+        const send = page.getByRole("button", { name: "Send to Prep King" });
+        assert.equal(await send.isDisabled(), true);
+        const sendStyle = await send.evaluate((el) => {
+          const s = getComputedStyle(el);
+          return { bg: s.backgroundColor, color: s.color };
+        });
+        assert.equal(sendStyle.bg, "rgb(232, 226, 212)");
+        assert.equal(sendStyle.color, "rgb(93, 102, 112)");
 
         const body = await page.locator("body").innerText();
         assert.doesNotMatch(body, /\u2014/);
         assert.doesNotMatch(body, /Sovereign Grace/);
+        assert.doesNotMatch(body, /Providence/);
       } finally {
         await browser.close();
       }
@@ -2220,7 +2239,8 @@ describe("with Supabase secrets", () => {
       const sent = await who.post("/api/team/prep-king", { passage: "Romans 8:28-39", email: "ozwell@mail.grokbot.com" });
       assert.equal(sent.status, 403);
       const body = await sent.json();
-      assert.match(body.error, /isn't available in the demo/);
+      assert.equal(body.error, "Prep King isn't available in the demo. The brief is sent by an outside service, and we can't mark it as fictional Demo Community Church data, so nothing will be sent.");
+      assert.doesNotMatch(body.error, /Providence/);
       assert.doesNotMatch(JSON.stringify(body), /ozwell@mail\.grokbot\.com/);
       assert.equal(prepKingCalls.length, calls, "Prep King was never called");
     });
