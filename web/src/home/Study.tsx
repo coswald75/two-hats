@@ -15,17 +15,23 @@ function Readings({ text }: { text: string }) {
 
 function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week: Week; data: HomeData; content: Content; onRead: (id: string) => void; reload: () => void }) {
   const own = data.me.own;
+  // The pastor viewing a man's page sees the man's tile and acts as himself (the banner says so).
+  // His saves and feedback are his own; the man's private words never come to this browser.
+  const viewAs = !own && data.me.can_lead;
+  const acting = own || viewAs;
   const done = data.study.marks[`week:${n}`]?.status === "done";
   const saved = data.study.marks[`answer:${n}`];
   const spoken = data.study.marks[`oral:${n}`]?.body ?? null;
   const spokenAnswer = spoken ? spoken.split(/\n\n/).slice(1).join("\n\n") || spoken : null;
-  const [answer, setAnswer] = useState(saved?.body ?? "");
+  const [answer, setAnswer] = useState(own ? saved?.body ?? "" : "");
   const [shared, setShared] = useState(saved?.shared ?? true);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const lesson = lessonFor(content, n);
   const checks = checksIn(week.touch);
-  const checked = data.study.marks[`check:${n}`]?.status === "done";
+  const hisCheck = data.study.marks[`check:${n}`]?.status === "done";
+  const [myCheck, setMyCheck] = useState(false);
+  const checked = own ? hisCheck : myCheck;
   const [feedback, setFeedback] = useState<ExamFeedback | null>(null);
   const [thinking, setThinking] = useState(false);
 
@@ -75,7 +81,8 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
         <>
           <h3 class="hb-h3">Also this week</h3>
           <p class="hb-muted">{week.touch}</p>
-          {checks.length > 0 && (own ? (
+          {checks.length > 0 && viewAs && <p class="hb-muted small">{hisCheck ? "His self-sabotage check: used ✓" : "His self-sabotage check: not used yet"}</p>}
+          {checks.length > 0 && (acting ? (
             <div class="hb-check-row">
               {data.church.demo ? (
                 // The made-up demo church never links to Providence's real tool, so a judge's scores can't land there.
@@ -83,8 +90,8 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
               ) : (
                 <a class="hb-btn ghost" href={SELF_CHECK_URL} target="_blank" rel="noopener">Take this week's check</a>
               )}
-              <label class="hb-check"><input type="checkbox" checked={checked} disabled={busy} onChange={(e) => { const on = e.currentTarget.checked; save(() => home.mark(`check:${n}`, on ? "done" : "clear"), on ? "Noted. Your scores stay in the check tool." : "Unticked."); }} /> I took it</label>
-              <p class="hb-muted small">This week: {checks.join(", ")}. Your scores stay private to you. Your pastor only sees that you took it.</p>
+              <label class="hb-check"><input type="checkbox" checked={checked} disabled={busy} onChange={(e) => { const on = e.currentTarget.checked; if (viewAs) setMyCheck(on); save(() => home.mark(`check:${n}`, on ? "done" : "clear"), on ? (viewAs ? "Noted as you. Your scores stay in the check tool." : "Noted. Your scores stay in the check tool.") : "Unticked."); }} /> I took it</label>
+              <p class="hb-muted small">This week: {checks.join(", ")}. {viewAs ? "Your tick is saved as you, not him." : "Your scores stay private to you. Your pastor only sees that you took it."}</p>
             </div>
           ) : (
             <p class="hb-muted small">{checked ? "Self-sabotage check used ✓" : "Self-sabotage check not used yet"}</p>
@@ -95,10 +102,15 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
         <>
           <h3 class="hb-h3">Practice the exam question</h3>
           <p class="hb-prompt">{week.prompt}</p>
-          {own ? (
-            <form class="hb-form" onSubmit={(e) => { e.preventDefault(); save(() => home.mark(`answer:${n}`, "answer", answer, shared), shared ? "Saved, and shared with your pastor." : "Saved for you only."); }}>
-              <label class="hb-field"><span>Your answer, in your own words (5 to 7 sentences)</span><textarea rows={6} maxLength={6000} value={answer} onInput={(e) => setAnswer(e.currentTarget.value)} /></label>
-              <label class="hb-check"><input type="checkbox" checked={shared} onChange={(e) => setShared(e.currentTarget.checked)} /> Let my pastor read it</label>
+          {viewAs && (saved ? (
+            <p class="hb-reply"><span>His answer{saved.shared ? "" : " (private)"}</span>{saved.shared && saved.body ? saved.body : "He kept this one to himself."}</p>
+          ) : (
+            <p class="hb-muted">His answer: No answer saved yet.</p>
+          ))}
+          {acting ? (
+            <form class="hb-form" onSubmit={(e) => { e.preventDefault(); save(() => home.mark(`answer:${n}`, "answer", answer, shared), viewAs ? "Saved to your own practice answers." : shared ? "Saved, and shared with your pastor." : "Saved for you only."); }}>
+              <label class="hb-field"><span>{viewAs ? "Your answer, saved as you (5 to 7 sentences)" : "Your answer, in your own words (5 to 7 sentences)"}</span><textarea rows={6} maxLength={6000} value={answer} onInput={(e) => setAnswer(e.currentTarget.value)} /></label>
+              {!viewAs && <label class="hb-check"><input type="checkbox" checked={shared} onChange={(e) => setShared(e.currentTarget.checked)} /> Let my pastor read it</label>}
               <div class="hb-row tight">
                 <button class="hb-btn" disabled={busy || !answer.trim()}>Save my answer</button>
                 <button type="button" class="hb-btn ghost" disabled={thinking || !answer.trim()} onClick={getFeedback}>{thinking ? "Reading your answer…" : "Get feedback"}</button>
@@ -109,7 +121,7 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
           ) : (
             <p class="hb-muted">No answer saved yet.</p>
           )}
-          {own && feedback && (
+          {acting && feedback && (
             <div class="hb-reply hb-feedback" aria-live="polite">
               <span>Feedback (only you can see this)</span>
               <p>{feedback.summary}</p>

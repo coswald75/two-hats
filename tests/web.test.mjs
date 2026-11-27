@@ -2745,6 +2745,8 @@ describe("with Supabase secrets", () => {
       assert.equal(JSON.stringify(await (await sam.get("/api/team/lead")).json()).includes("rules what we believe"), false);
       assert.equal((await rows("select count(*)::int as n from twohats.study_marks where body like '%rules what we believe%'")).at(0).n, 0);
       for (let i = 0; i < 9; i++) assert.equal((await dave.post("/api/team/study/feedback", { week: 7, answer: "No, God does not lie." })).status, 200);
+      const asPastor = await sam.post("/api/team/study/feedback", { week: 6, answer: "The pastor practicing on a man's page." });
+      assert.equal(asPastor.status, 200, "the pastor can practice too, as himself");
       const capped = await dave.post("/api/team/study/feedback", { week: 7, answer: "Again." });
       assert.equal(capped.status, 429);
     });
@@ -3058,6 +3060,16 @@ describe("with Supabase secrets", () => {
         const leader = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
         await leader.addCookies([{ name, value, url: base }]);
         const lp = await leader.newPage();
+        // Viewing Dave's page as he sees it: the week's exam question and check are actionable, as the pastor.
+        await lp.goto("/grace/dturner#study");
+        await lp.getByRole("heading", { name: "Study to show yourself approved" }).waitFor();
+        await lp.getByLabel(/Your answer, saved as you/).waitFor();
+        await lp.getByRole("button", { name: "Get feedback" }).waitFor();
+        await lp.getByRole("button", { name: "Save my answer" }).waitFor();
+        await lp.getByRole("link", { name: "Take this week's check" }).waitFor();
+        await lp.getByLabel("I took it").waitFor();
+        assert.equal(await lp.getByLabel("Let my pastor read it").count(), 0);
+        await lp.screenshot({ path: `${OUT}home-study-view-as.png`, fullPage: true });
         await lp.goto("/grace/swhitfield#lead");
         await lp.getByRole("heading", { name: "Send to your men" }).waitFor();
         await lp.getByRole("button", { name: "Encourage a brother" }).click();
