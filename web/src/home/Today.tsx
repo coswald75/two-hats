@@ -5,6 +5,7 @@ import { ApiError } from "../api";
 import { dueText, esvLink, home, TYPE_LABEL, when, type Content, type HomeData, type Note, type Phase, type Week } from "./model";
 import { BrotherCard, DriveCard, SmallThings } from "./Week";
 import type { Tab } from "./HomeBase";
+import { ErrorText } from "../ErrorText";
 
 export function NoteCard({ note, own, reload }: { note: Note; own: boolean; reload: () => void }) {
   const [open, setOpen] = useState(!note.done);
@@ -43,7 +44,7 @@ export function NoteCard({ note, own, reload }: { note: Note; own: boolean; relo
           {note.body && note.body.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}
           {note.media_url && <p><a class="hb-btn ghost" href={note.media_url} target="_blank" rel="noopener">{note.type === "podcast" ? "Listen" : "Open the link"}</a></p>}
           {note.replies.map((r, i) => <p class="hb-reply" key={i}><span>You replied {when(r.at)}</span>{r.body}</p>)}
-          {error && <p class="hb-error" role="alert">{error}</p>}
+          {error && <ErrorText text={error} home />}
           {own && (
             <div class="hb-row">
               {note.done ? (

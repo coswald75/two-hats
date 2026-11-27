@@ -2062,6 +2062,40 @@ describe("with Supabase secrets", () => {
       }
     });
 
+    test("open demo: Approve and Connect answer with a calm demo note, not a red error (Nov 27 QA)", async () => {
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 } });
+        const page = await ctx.newPage();
+        await page.goto("/demo");
+        await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+
+        // Show one waiting draft (another church's id, which the demo never touches) so there is something to approve.
+        await page.route("**/api/board", async (route) => {
+          const board = await (await route.fetch()).json();
+          if (!board.drafts.length) {
+            board.drafts = [{ id: OTHER_DRAFT, type: "devotional", title: "A draft waiting for approval", body: "Isaiah 40:31 for the drive in.", scripture_ref: "Isaiah 40:31", media_url: null, due_at: null, status: "draft", ai_generated: true, source_note: null, created_at: new Date().toISOString(), approved_at: null, approved_by: null, audience: { all_members: true }, audience_label: "All the men", recipient_count: 4, progress: [] }];
+          }
+          await route.fulfill({ json: board });
+        });
+        await page.goto("/drafts");
+        await page.getByRole("heading", { name: "Drafts", level: 1 }).waitFor();
+        await page.getByRole("button", { name: /Approve/ }).first().click();
+        const note = page.locator("main p.notice[role=status]").filter({ hasText: /^Demo: on a real church this would go to the men's app/ });
+        await note.waitFor();
+        assert.equal(await page.locator("main p.error").count(), 0, "no red error after a demo approve");
+
+        await page.goto("/connectors");
+        await page.getByRole("heading", { name: "Google Calendar", level: 2 }).waitFor();
+        await page.getByRole("button", { name: "Connect Google Calendar" }).click();
+        await page.locator(".cx-card p.notice").filter({ hasText: /opens Google's sign-in/ }).waitFor();
+        assert.equal(await page.locator(".cx-card p.error").count(), 0, "no red error after a demo connect");
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("board v2 gaps: the open demo hides Providence internals, cites ESV, and keeps Connectors compact", async () => {
       const browser = await chromium.launch();
       try {

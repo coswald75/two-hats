@@ -138,7 +138,7 @@
   .cx .cx-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; row-gap: 8px; align-items: start; }
   .cx .cx-card > * { grid-column: 1; }
   .cx .cx-card > .cx-actions { grid-column: 2; grid-row: 1 / span 3; justify-self: end; margin-top: 0; flex-wrap: nowrap; }
-  .cx .cx-card > .cx-el, .cx .cx-card > .cx-ical, .cx .cx-card > .cx-how, .cx .cx-card > .cx-setup, .cx .cx-card > .cx-more, .cx .cx-card > .error { grid-column: 1 / -1; }
+  .cx .cx-card > .cx-el, .cx .cx-card > .cx-ical, .cx .cx-card > .cx-how, .cx .cx-card > .cx-setup, .cx .cx-card > .cx-more, .cx .cx-card > .error, .cx .cx-card > .notice { grid-column: 1 / -1; }
   .cx .cx-actions .cx-confirm { max-width: 320px; }
 }
 

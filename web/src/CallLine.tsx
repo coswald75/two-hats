@@ -3,6 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { CALL_ANNOUNCEMENT_MAX, type CallAnnouncement } from "@two-hats/shared/call-announcement";
 import { api } from "./api";
+import { ErrorText } from "./ErrorText";
 
 export function CallLine() {
   const [current, setCurrent] = useState<CallAnnouncement | null>(null);
@@ -52,7 +53,7 @@ export function CallLine() {
     return (
       <section class="call-line" aria-labelledby="call-line-title">
         <h2 id="call-line-title">Call line announcement</h2>
-        {error && <p class="error" role="alert">{error}</p>}
+        {error && <ErrorText text={error} />}
         {current?.body ? (
           <p class="call-line-now">{current.body}</p>
         ) : current?.source === "provbot" && current.spoken ? (
@@ -74,7 +75,7 @@ export function CallLine() {
     <section class="call-line" aria-labelledby="call-line-title">
       <h2 id="call-line-title">Call line announcement</h2>
       <p class="intro">Callers are greeted by name and offered what's coming up. When they ask, the line reads this. Leave it blank to read the upcoming schedule from AA Bot. A sentence or two is plenty. Callers who aren't on the team list hear it too, so keep it public.</p>
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <ErrorText text={error} />}
       <div class="field">
       <label for="call-line-text">What callers hear</label>
       <textarea

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import { ApiError } from "../api";
 import { home, when, type Content, type Draft, type LeadData, type Note, type SendType } from "./model";
 import { NoteCard } from "./Today";
+import { ErrorText } from "../ErrorText";
 
 const TYPES: { type: SendType; label: string }[] = [
   { type: "assignment", label: "Ministry assignment" },
@@ -214,7 +215,7 @@ export function Lead({ content }: { content: Content | null }) {
   }, []);
   useEffect(load, [load]);
 
-  if (error) return <p class="hb-error" role="alert">{error}</p>;
+  if (error) return <ErrorText text={error} home />;
   if (!data) return <div class="hb-skeleton" aria-busy="true" />;
   const archive = async (id: string) => {
     if (!confirm("Take this off their pages?")) return;

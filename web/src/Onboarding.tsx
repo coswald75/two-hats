@@ -31,6 +31,7 @@ import {
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import "./onboarding/onboarding.css";
+import { ErrorText } from "./ErrorText";
 
 const MAX_MEN = 24;
 
@@ -343,7 +344,7 @@ function TeamStep({ draft, setDraft, pulling, pullError, onBack, onLookup }: {
           </button>
         </div>
         {!ready && <p class="details">Add at least one name to look them up.</p>}
-        {pullError && <p class="error" role="alert">{pullError}</p>}
+        {pullError && <ErrorText text={pullError} />}
         {pulling && <p class="notice" role="status">Looking them up.</p>}
         <div class="ob-nav">
           <button type="button" class="quiet" onClick={onBack}>Back</button>

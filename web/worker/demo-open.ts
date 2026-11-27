@@ -15,6 +15,16 @@ export const DEMO_READ_ONLY = "That's turned off in the demo, so the made-up chu
 export const DEMO_PREPKING = "Prep King isn't available in the demo. The brief is sent by an outside service, and we can't mark it as fictional Demo Community Church data, so nothing will be sent.";
 export const DEMO_DRAFT = "Demo: on a real church this would go to the men's app. Nothing was saved or sent.";
 
+/**
+ * What Connect does on a real church, for the open demo, which never connects anything. Google Calendar
+ * and Planning Center only; ElevenLabs and the calendar link keep the plain refusal.
+ */
+export function demoConnectorNote(provider: string | undefined, action: string | undefined): string {
+  const name = provider === "google-calendar" ? "Google" : provider === "planning-center" ? "Planning Center" : null;
+  if (!name || action !== "connect") return DEMO_READ_ONLY;
+  return `Demo: on a real church, Connect opens ${name}'s sign-in so the pastor can let Two Hats read the church calendar. Demo Community Church uses a sample calendar instead, so nothing connects here.`;
+}
+
 export type DemoSpend = "chat" | "feedback" | "byo-script" | "byo-voice";
 
 /** Per visitor (by IP) per Chicago day, and for the whole demo per day. */
