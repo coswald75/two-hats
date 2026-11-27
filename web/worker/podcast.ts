@@ -9,6 +9,7 @@ import type { AudioEnv, AudioItem } from "./audio";
 import { elevenLabsCreds } from "./elevenlabs";
 import type { ConnectorEnv } from "./connectors";
 import { openingMonday } from "../src/builder-plan";
+import { voiceFailureReason } from "./byo-text";
 import { addDays, chicagoDay, weekStartOf } from "./home";
 import { memberChurches, TeamRefusal, type Viewer } from "./team";
 import aristoi from "./content/aristoi-content.json";
@@ -194,8 +195,12 @@ async function voice(env: PodcastEnv, text: string, creds: { apiKey: string; voi
     headers: { "xi-api-key": creds.apiKey, "content-type": "application/json", accept: "audio/mpeg" },
     body: JSON.stringify({ text, model_id: MODEL }),
   });
-  // The status only: the text is the pastor's words and the men's prayer requests.
-  if (!response.ok) throw new TeamRefusal(502, `The voice service said no (${response.status}). Nothing was shipped.`);
+  // The pastor sees the same short note as before. The reason code is for the log only, never a key.
+  if (!response.ok) {
+    const raw = await response.text().catch(() => "");
+    console.error("elevenlabs voice failed", response.status, voiceFailureReason(raw) ?? "no reason code");
+    throw new TeamRefusal(502, `The voice service said no (${response.status}). Nothing was shipped.`);
+  }
   return stripId3(new Uint8Array(await response.arrayBuffer()));
 }
 

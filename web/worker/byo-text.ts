@@ -12,6 +12,25 @@ export function fitVoiceChars(text: string, max: number): string {
   return (end > max * 0.5 ? cut.slice(0, end + 1) : cut).trim();
 }
 
+/**
+ * The reason code from an ElevenLabs error, such as api_key_id_used_as_api_key.
+ * The message is ignored: it can echo a key. Returns nothing when there is no code.
+ */
+export function voiceFailureReason(body: string): string | undefined {
+  let data: { detail?: unknown };
+  try {
+    data = JSON.parse(body) as { detail?: unknown };
+  } catch {
+    return undefined;
+  }
+  const d = data.detail;
+  if (!d || typeof d !== "object" || Array.isArray(d)) return undefined;
+  const row = d as { status?: unknown; code?: unknown };
+  const codes = [row.status, row.code].filter((part): part is string => typeof part === "string" && /^[a-z0-9_]+$/i.test(part));
+  const unique = [...new Set(codes)];
+  return unique.length ? unique.join(" ") : undefined;
+}
+
 /** What Brian reads: his edited script, with dashes the voice would stumble on smoothed out. */
 export function voiceText(script: string) {
   return script.replace(/\r\n/g, "\n").replace(/[ \t]*\u2014[ \t]*/g, ", ").replace(/\u2013/g, "-").replace(/\n{3,}/g, "\n\n").trim();

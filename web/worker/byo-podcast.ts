@@ -12,7 +12,7 @@ import { stripId3, type PodcastEnv } from "./podcast";
 import { memberChurches, TeamRefusal, type Viewer } from "./team";
 import { DEMO_VOICE_CHARS_MAX } from "./demo-open";
 import { isOpenDemo } from "@two-hats/shared/identity";
-import { fitVoiceChars, pieces, voiceText } from "./byo-text";
+import { fitVoiceChars, pieces, voiceFailureReason, voiceText } from "./byo-text";
 
 export const BYO_PROMPT_MAX = 2_000;
 export const BYO_WORDS_MAX = 3_000;
@@ -147,8 +147,12 @@ async function voicePiece(creds: { apiKey: string; voiceId: string; base: string
     headers: { "xi-api-key": creds.apiKey, "content-type": "application/json", accept: "audio/mpeg" },
     body: JSON.stringify({ text, model_id: MODEL, ...(previous ? { previous_text: previous.slice(-500) } : {}), ...(next ? { next_text: next.slice(0, 500) } : {}) }),
   });
-  // The status only: the text is the pastor's words.
-  if (!response.ok) throw new TeamRefusal(502, `The voice service said no (${response.status}). Nothing was saved.`);
+  // The pastor sees the same short note as before. The reason code is for the log only, never a key.
+  if (!response.ok) {
+    const raw = await response.text().catch(() => "");
+    console.error("elevenlabs voice failed", response.status, voiceFailureReason(raw) ?? "no reason code");
+    throw new TeamRefusal(502, `The voice service said no (${response.status}). Nothing was saved.`);
+  }
   return stripId3(new Uint8Array(await response.arrayBuffer()));
 }
 
