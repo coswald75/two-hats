@@ -49,3 +49,39 @@
 .bot-cols { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; }
 .bot-preview { padding: 16px 18px; border: 1px dashed var(--th-rule); border-radius: var(--th-radius); background: var(--th-surface); }
 .bot-preview p { margin: 0 0 8px; color: var(--th-text-2); }
+
+/* Waiting notice: same tint banner as Onboarding, not rust on highlight. */
+.bot-soon-banner {
+  margin: 0 0 24px;
+  padding: 16px 20px;
+  border: 1px solid #c5d6dc;
+  border-radius: var(--th-radius-card);
+  background: var(--th-tint);
+}
+.bot-soon-banner p { margin: 0; max-width: 40rem; }
+.bot-soon-kicker {
+  margin: 0 0 2px;
+  color: var(--th-teal-dark);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.bot-demo-perms {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 1px solid var(--th-rule);
+  border-radius: var(--th-radius-card);
+  background: var(--th-surface);
+}
+.bot-demo-perms li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--th-rule);
+}
+.bot-demo-perms li:first-child { border-top: 0; }
+.bot-demo-perms strong { font-size: 15px; line-height: 22px; }
+.bot-demo-perms span { color: var(--th-text-2); font-size: 14px; line-height: 20px; }

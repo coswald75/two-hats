@@ -251,7 +251,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
         </div>
       </aside>
       <main class={!onboarding && !activity && page.tab === "podcasts" ? "page wide" : isOnboardingPath(pathname) ? "page" : "page week"}>
-        {bots && <Bots pathname={pathname} go={go} board={board} />}
+        {bots && <Bots pathname={pathname} go={go} board={board} demo={!!session.demo} />}
         {connectors && <Connectors />}
         {library && <Library inShell />}
         {onboarding && !bots && !connectors && !library && <Onboarding pathname={pathname} go={go} />}

@@ -29,7 +29,7 @@ import {
   teamKey,
 } from "./onboarding/model";
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import "./onboarding/onboarding.css";
 
 const MAX_MEN = 24;
@@ -65,6 +65,14 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
   useEffect(() => {
     if (!isKnownOnboardingPath(pathname)) go("/onboarding");
   }, [pathname, go]);
+
+  const preview = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(() => {
+    if (!ONBOARDING_LOCKED) return;
+    const root = preview.current;
+    if (!root) return;
+    root.querySelectorAll("input, textarea, select, button").forEach((el) => el.setAttribute("disabled", ""));
+  });
 
   const jump = (id: StepId) => {
     const target = ONBOARDING_STEPS.find((item) => item.id === id)!;
@@ -105,7 +113,7 @@ export function Onboarding({ pathname, go, connector = mockCrm }: { pathname: st
         })}
       </ol>
       <div class="ob-stage">
-        <fieldset class="ob-preview" disabled>
+        <fieldset class="ob-preview" disabled ref={preview}>
           {step === "church" && <ChurchStep draft={draft} setDraft={setDraft} onContinue={() => jump("team")} />}
           {step === "team" && (
             <TeamStep

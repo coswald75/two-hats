@@ -526,6 +526,7 @@ describe("on mock data", () => {
       await goDrafts(page);
       const draft = page.locator(".draft").filter({ hasText: "Walking through the valley" }).filter({ hasText: "Devotional" });
       await draft.waitFor();
+      await draft.getByText("Psalm 23:4 (ESV)", { exact: true }).waitFor();
 
       await draft.getByRole("button", { name: "Edit" }).click();
       await page.locator("form.editor").getByLabel("Title").fill("Should not stick");
@@ -1117,8 +1118,14 @@ describe("on mock data", () => {
       assert.equal(await page.getByLabel("Man 1 name").count(), 0, "team fields are on the team step, not review");
       await steps.getByRole("link", { name: "Team" }).click();
       await page.getByRole("heading", { name: "Your team" }).waitFor();
-      assert.equal(await page.getByLabel("Man 1 name").isDisabled(), true);
-      assert.equal(await page.getByRole("button", { name: "Look up these men" }).isDisabled(), true);
+      const man1 = page.getByLabel("Man 1 name");
+      assert.equal(await man1.isDisabled(), true);
+      assert.equal(await man1.evaluate((el) => el.hasAttribute("disabled")), true, "the field itself is disabled");
+      const lookup = page.getByRole("button", { name: "Look up these men" });
+      assert.equal(await lookup.isDisabled(), true);
+      assert.equal(await lookup.evaluate((el) => el.hasAttribute("disabled")), true);
+      const fill = await lookup.evaluate((el) => getComputedStyle(el).backgroundColor);
+      assert.notEqual(fill, "rgb(20, 84, 111)", "the locked primary is idle grey, not teal");
       await shot("onboarding-team");
 
       await steps.getByRole("link", { name: "Review" }).click();
@@ -1974,6 +1981,56 @@ describe("with Supabase secrets", () => {
         // This Week: a 20px face beside each demo man's first name.
         await page.getByRole("link", { name: "Two Hats, go to This Week" }).click();
         await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+      } finally {
+        await browser.close();
+      }
+    });
+
+    test("board v2 gaps: the open demo hides Providence internals, cites ESV, and keeps Connectors compact", async () => {
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 } });
+        const page = await ctx.newPage();
+        await page.goto("/demo");
+        await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+
+        await page.goto("/bots/web");
+        await page.getByRole("heading", { name: "Web Bot", level: 1 }).waitFor();
+        await page.getByText("Not enforced yet").waitFor();
+        const web = await page.locator("main").innerText();
+        assert.doesNotMatch(web, /ProvBot/);
+        assert.doesNotMatch(web, /pastoralrag/i);
+        assert.doesNotMatch(web, /faq_content/);
+        assert.match(web, /Demo Community Church/);
+        const kicker = page.locator(".bot-soon-kicker");
+        await kicker.waitFor();
+        const kickerColor = await kicker.evaluate((el) => getComputedStyle(el).color);
+        assert.notEqual(kickerColor, "rgb(184, 71, 47)", "the waiting kicker is not rust");
+
+        await page.goto("/connectors");
+        await page.getByRole("heading", { name: "Connectors", level: 1 }).waitFor();
+        await page.getByRole("heading", { name: "Calendar link (iCal)", level: 2 }).waitFor();
+        const headings = await page.locator(".cx-grid h2").allInnerTexts();
+        assert.deepEqual(headings, ["Calendar link (iCal)", "ElevenLabs", "Google Calendar", "Planning Center"]);
+        assert.equal(await page.locator(".cx-chip").filter({ hasText: "workers.dev" }).count(), 0);
+        await page.getByRole("heading", { name: "Coming soon", level: 2 }).waitFor();
+        const cxText = await page.locator("main").innerText();
+        assert.doesNotMatch(cxText, /prayer requests/);
+
+        await page.goto("/library");
+        await page.getByRole("heading", { name: "Content Library", level: 1 }).waitFor();
+        await page.locator(".lib-piece").first().waitFor();
+        assert.equal(await page.locator(".lib-desc").count(), 0);
+        assert.ok(await page.getByRole("button", { name: "Show more" }).isVisible());
+
+        await page.goto("/onboarding/team");
+        await page.getByRole("heading", { name: "Your team", level: 1 }).waitFor();
+        assert.equal(await page.getByLabel("Man 1 name").evaluate((el) => el.hasAttribute("disabled")), true);
+        assert.equal(await page.getByRole("button", { name: "Look up these men" }).evaluate((el) => el.hasAttribute("disabled")), true);
+
+        const body = await page.locator("body").innerText();
+        assert.doesNotMatch(body, /\u2014/);
+        assert.doesNotMatch(body, /Sovereign Grace/);
       } finally {
         await browser.close();
       }

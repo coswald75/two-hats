@@ -44,10 +44,12 @@ function Head({ eyebrow, title, intro, go }: { eyebrow: string; title: string; i
   );
 }
 
-export function Bots({ pathname, go, board }: { pathname: string; go: (path: string) => void; board: BoardData | null }) {
+export function Bots({ pathname, go, board, demo }: { pathname: string; go: (path: string) => void; board: BoardData | null; demo?: boolean }) {
   const path = pathname.replace(/\/+$/, "");
   if (path === BOTS_PATHS.aa) return <AaBot go={go} board={board} />;
-  if (path === BOTS_PATHS.web) return <WebBot go={go} />;
+  // Until the board is in, hide Providence internals rather than flash them at a demo visitor.
+  const hideInternals = Boolean(demo || !board || board.church.name === "Demo Community Church");
+  if (path === BOTS_PATHS.web) return <WebBot go={go} hideInternals={hideInternals} />;
   return (
     <>
       <Head eyebrow="" title="Bots" intro="The assistants that answer for your church, and how each one behaves." go={go} />
@@ -239,7 +241,38 @@ function AaBot({ go, board }: { go: (path: string) => void; board: BoardData | n
   );
 }
 
-function WebBot({ go }: { go: (path: string) => void }) {
+
+function DemoPermissions() {
+  return (
+    <section class="bot-section" aria-labelledby="web-perms">
+      <h2 id="web-perms">Permissions</h2>
+      <p class="hint">
+        Check what the assistant may use, and pick who may see it: Public, Members, Leaders, Elders. The website chat is public today, so anything above Public stays out of it until a members sign-in exists.
+      </p>
+      <ul class="bot-demo-perms">
+        <li>
+          <strong>Church FAQ answers</strong>
+          <span>Public. What the chat reads when a visitor asks about the church.</span>
+        </li>
+        <li>
+          <strong>This week's calendar and announcements</strong>
+          <span>Public. Dates and notes the church has already published.</span>
+        </li>
+        <li>
+          <strong>Published sermons</strong>
+          <span>Public. Sermons this church has posted for anyone to hear.</span>
+        </li>
+        <li>
+          <strong>Leadership notes</strong>
+          <span>Leaders. Held out of the public chat.</span>
+        </li>
+      </ul>
+      <p class="hint">This is a sample plan for Demo Community Church. Choices on this page are not a live switch.</p>
+    </section>
+  );
+}
+
+function WebBot({ go, hideInternals }: { go: (path: string) => void; hideInternals: boolean }) {
   const [state, setState] = useState<PermissionState>(() => defaults(INV));
   const [error, setError] = useState<string | null>(null);
   const [flash, saved] = useFlash();
@@ -275,12 +308,15 @@ function WebBot({ go }: { go: (path: string) => void }) {
   return (
     <>
       <Head eyebrow="Church website chat" title="Web Bot" intro={WEB_SUMMARY} go={go} />
-      <p class="bot-note" role="note">
-        <Tag kind="soon">Not enforced yet</Tag> These boxes are a plan, not a switch. Choices are saved for your church but don't change the live website chat. Making them enforce access needs a chat update, and that waits on your OK.
-        {flash && <span class="bot-saved" role="status"> Saved.</span>}
-      </p>
+      <div class="bot-soon-banner" role="note">
+        <p class="bot-soon-kicker">Not enforced yet</p>
+        <p>
+          These boxes are a plan, not a switch. Choices are saved for your church but don't change the live website chat. Making them enforce access needs a chat update, and that waits on your OK.
+          {flash && <span class="bot-saved" role="status"> Saved.</span>}
+        </p>
+      </div>
       {error && <p class="error" role="alert">{error}</p>}
-      <section class="bot-section" aria-labelledby="web-perms">
+      {hideInternals ? <DemoPermissions /> : <section class="bot-section" aria-labelledby="web-perms">
         <h2 id="web-perms">Permissions</h2>
         <p class="hint">
           Check what the assistant may use, and pick who may see it: {LEVELS.map((l) => LEVEL_LABEL[l]).join(", ")}. The website chat is public today, so anything above Public stays out of it until a members sign-in exists.
@@ -342,7 +378,7 @@ function WebBot({ go }: { go: (path: string) => void }) {
             </details>
           );
         })}
-      </section>
+      </section>}
 
       <section class="bot-section bot-preview" aria-labelledby="web-test-chat">
         <h2 id="web-test-chat">Test chat <Tag kind="soon">Coming soon</Tag></h2>
