@@ -15,6 +15,7 @@ import {
   searchTerm,
   sermonHits,
   sermonPath,
+  fitDemoSpoken,
   spokenScript,
 } from "../web/src/builder-plan.ts";
 
@@ -114,6 +115,27 @@ describe("the episode script", () => {
     assert.equal(plan.pieces[0].title, "Hath He Said");
     assert.deepEqual(plan.men, [WALT]);
     assert.deepEqual(plan.weeks, ["2026-11-30"]);
+  });
+  test("a saved demo script is cut under the voicing cap, and the week's greeting stays", () => {
+    const long = "Rest is a gift from God. ".repeat(200);
+    const fit = fitDemoSpoken({
+      greeting: "Morning, men of Demo Community.",
+      farewell: "See you Sunday.",
+      script: long,
+      another: "And one more thing. Call one man.",
+      includeScript: true,
+    }, 1500);
+    const spoken = spokenScript([
+      "Morning, men of Demo Community.",
+      fit.script,
+      fit.another,
+      "See you Sunday.",
+    ]);
+    assert.ok(spoken.length <= 1500);
+    assert.ok(fit.script.endsWith("."));
+    assert.ok(fit.script.length < long.length);
+    const short = fitDemoSpoken({ greeting: "Hi.", farewell: "", script: "Rest.", another: "", includeScript: true }, 1500);
+    assert.equal(short.script, "Rest.");
   });
   test("library search matches title and row", () => {
     const rows = matchLibrary([

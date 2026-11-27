@@ -2316,6 +2316,35 @@ describe("with Supabase secrets", () => {
       return { response, who, set };
     };
 
+    test("open demo: a saved script longer than the voicing cap is shortened when the page loads", async () => {
+      const { who, set } = await openDemo();
+      const caps = await (await who.get("/api/team/podcast/byo")).json();
+      const long = "Rest is a gift from God. ".repeat(160);
+      assert.ok(long.length > caps.demo.voice_chars);
+      const [name, value] = set.split("=");
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base });
+        await ctx.addCookies([{ name, value, url: base }]);
+        await ctx.addInitScript((saved) => localStorage.setItem("th.episode-builder.v1", saved), JSON.stringify({
+          intro: "", outro: "", another: "", script: long, includeScript: true, audience: "team", men: [], weeks: ["2026-11-30"], once: "", pieces: [],
+        }));
+        const page = await ctx.newPage();
+        await page.goto("/podcasts");
+        await page.waitForFunction((max) => {
+          const el = document.querySelector("#byo-script");
+          return el instanceof HTMLTextAreaElement && el.value.length > 40 && el.value.length <= max;
+        }, caps.demo.voice_chars);
+        const shown = await page.locator("#byo-script").inputValue();
+        assert.ok(shown.length <= caps.demo.voice_chars);
+        assert.equal(await page.getByText(/It's \d/).count(), 0);
+        await page.locator("#byo-script").fill("Rest is a gift.");
+        assert.equal(await page.getByText(/over this visit's limit/).count(), 0);
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("open demo: the feed card shows a sample link, and the builder explains itself in plain words", async () => {
       const { who, set } = await openDemo();
       assert.ok(set, "a demo session");

@@ -1,15 +1,28 @@
-// Plain-text helpers for Build your own voicing. No imports, so the tests can load them directly.
+// Plain-text helpers for Build your own voicing. fitVoiceChars lives with the page helpers so a saved
+// script and a newly written one share one cut.
 
 const PIECE_CHARS = 4_000; // well under ElevenLabs' per-request limit
 
-/** Cuts a script so a demo voicing can read it, at a sentence end when one is in reach. */
-export function fitVoiceChars(text: string, max: number): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (max <= 0) return "";
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max);
-  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
-  return (end > max * 0.5 ? cut.slice(0, end + 1) : cut).trim();
+export { fitVoiceChars } from "../src/builder-plan.ts";
+
+/** A short reason from an ElevenLabs error body. No key, no spoken text. */
+export function voiceFailureNote(status: number, body: string): string {
+  let detail = "";
+  try {
+    const data = JSON.parse(body) as { detail?: unknown };
+    const d = data.detail;
+    if (typeof d === "string") detail = d;
+    else if (Array.isArray(d)) {
+      detail = d.map((item) => (item && typeof item === "object" && "msg" in item ? String((item as { msg: unknown }).msg) : "")).filter(Boolean).join("; ");
+    } else if (d && typeof d === "object") {
+      const row = d as { status?: unknown; message?: unknown };
+      detail = [row.status, row.message].filter((part) => typeof part === "string" && part).join(": ");
+    }
+  } catch {
+    detail = "";
+  }
+  detail = detail.replace(/\b(?:sk|xi)_[A-Za-z0-9_-]{8,}\b/g, "").replace(/\s+/g, " ").trim().slice(0, 180);
+  return detail ? `${status}: ${detail}` : String(status);
 }
 
 /** What Brian reads: his edited script, with dashes the voice would stumble on smoothed out. */
