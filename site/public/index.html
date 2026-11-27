@@ -307,39 +307,72 @@ a:focus-visible, button:focus-visible {
   padding: 16px 0 88px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 56px 64px;
+  gap: 40px 64px;
   align-items: start;
 }
-.points h2 {
+.points {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.phone { margin: 0; }
+.points-heading h2 {
   font-family: var(--th-serif);
   font-weight: 600;
   font-size: 28px;
   line-height: 1.2;
-  margin: 0 0 28px;
+  margin: 0;
   color: var(--th-text);
 }
-.point {
-  padding: 0 0 22px;
-  margin: 0 0 22px;
-  border-bottom: 1px solid var(--th-rule);
+.point.lead {
+  margin: 0;
+  padding: 22px 24px 24px;
+  background: var(--th-highlight);
+  border-radius: var(--th-radius-card);
 }
-.point:last-of-type { margin-bottom: 0; }
-.point h3 {
-  margin: 0 0 8px;
+.point.lead h3 {
+  margin: 0 0 12px;
   font-family: var(--th-serif);
   font-weight: 600;
-  font-size: 20px;
-  line-height: 1.3;
+  font-size: 26px;
+  line-height: 1.2;
   color: var(--th-text);
 }
-.point p {
+.point.lead p {
   margin: 0;
-  font-size: 16px;
+  font-size: 18px;
   line-height: 1.55;
   color: var(--th-text-2);
 }
+.points-rest {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px 28px;
+  align-items: start;
+}
+.point.sub {
+  margin: 0;
+  padding: 0;
+}
+.point.sub h3 {
+  margin: 0 0 6px;
+  font-family: var(--th-serif);
+  font-weight: 600;
+  font-size: 18px;
+  line-height: 1.3;
+  color: var(--th-text);
+}
+.point.sub p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--th-text-2);
+}
+.nowrap { white-space: nowrap; }
 .safeguard {
-  margin: 28px 0 0;
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
   padding: 14px 16px;
   background: var(--th-tint);
   border: 1px solid #c5d6dc;
@@ -350,9 +383,6 @@ a:focus-visible, button:focus-visible {
   font-weight: 500;
 }
 
-.phone {
-  margin: 0;
-}
 .bezel {
   background: #1f2428;
   border-radius: 36px;
@@ -418,11 +448,20 @@ footer {
   .lede { font-size: 17px; }
   .proof {
     grid-template-columns: 1fr;
-    gap: 40px;
+    gap: 24px;
     padding-bottom: 64px;
   }
-  .phone { max-width: 300px; margin-inline: auto; }
-  .points h2 { font-size: 24px; }
+  .phone { max-width: 300px; margin-inline: auto; width: 100%; }
+  .points-heading h2 { font-size: 24px; }
+  .point.lead h3 { font-size: 24px; }
+  .point.lead { padding: 18px 18px 20px; }
+  .points-rest { grid-template-columns: 1fr; gap: 20px; }
+  /* Phone sits between the lead and the two quieter points. */
+  .phone { order: 1; }
+  .points { display: contents; }
+  .points-heading { order: 0; }
+  .point.lead { order: 0; }
+  .points-rest { order: 2; }
 }
 @media (max-width: 520px) {
   .hero { padding: 36px 0 28px; }
@@ -474,28 +513,32 @@ footer {
       <p class="player-note" id="pitch-note" hidden></p>
     </section>
 
-    <section class="proof wrap">
+    <section class="proof wrap" aria-labelledby="gives-heading">
       <div class="points">
-        <h2>What it gives him</h2>
-        <article class="point">
-          <h3>No new app to learn</h3>
-          <p>He saves one number like any other contact. Call or text, hands-free in the truck.</p>
+        <div class="points-heading">
+          <h2 id="gives-heading">What it gives him</h2>
+        </div>
+        <article class="point lead">
+          <h3>His church secretary and pastor's library,<br> in his pocket</h3>
+          <p>Call or text, any hour. Ask what time setup is or who's serving Sunday, or ask about a passage, a doctrine, or a hard conversation. Answers come from his church's own records and from sources his senior pastor chose, in his own tradition. Not the open internet.</p>
         </article>
-        <article class="point">
-          <h3>A private team podcast</h3>
-          <p>Three episodes a week, about 30 minutes each, for the commute.</p>
-        </article>
-        <article class="point">
-          <h3>One private login for the pastor</h3>
-          <p>The board shows usage counts, not conversations.</p>
-        </article>
-        <p class="safeguard">Every AI output stays a Draft until a person approves it.</p>
+        <div class="points-rest">
+          <article class="point sub">
+            <h3>Growth in the margins</h3>
+            <p>Three short podcast episodes a week from the same library, for the drive or the lunch break. Steady theological growth without finding extra hours.</p>
+          </article>
+          <article class="point sub">
+            <h3>One private login for the pastor</h3>
+            <p>He picks the sources and sees usage counts, <span class="nowrap">not conversations</span>.</p>
+          </article>
+          <p class="safeguard">Every AI output stays a Draft until a person approves it.</p>
+        </div>
       </div>
       <figure class="phone">
         <div class="bezel">
-          <img src="/assets/today-fold.png" width="390" height="844" alt="The Today screen for Daniel, a deacon at the fictional Grace Hill Church, with Wednesday's 30-minute drive and a note from his pastor.">
+          <img src="/assets/text-thread.png" srcset="/assets/text-thread@2x.png 2x" width="390" height="844" alt="A text thread with the Two Hats assistant for the fictional Demo Community Church, answering a question about perseverance and Sunday setup time from the pastor's library.">
         </div>
-        <figcaption>Today, on a man's page. Fictional demo data.</figcaption>
+        <figcaption>A text to the church line. Fictional demo data.</figcaption>
       </figure>
     </section>
   </main>
