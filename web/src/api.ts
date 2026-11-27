@@ -2,6 +2,7 @@
 import type { PlannerAction, PlannerView } from "@two-hats/shared/planner";
 import type { CallAnnouncement } from "@two-hats/shared/call-announcement";
 import type { AaBotView, WebBotView } from "@two-hats/shared/bot-settings";
+import type { Inventory } from "./bots/permissions";
 import type { Audience, BoardData, DraftEdits } from "@two-hats/shared/types";
 import type { ManActivity } from "@two-hats/shared/activity";
 
@@ -73,6 +74,7 @@ export const api = {
   aaBot: () => call<AaBotView>("/api/bots/aa"),
   saveAaBot: (change: { settings?: unknown; elder?: { person_id: string; phone?: string; email?: string } }) => call<AaBotView>("/api/bots/aa", change),
   webBot: () => call<WebBotView>("/api/bots/web"),
+  webBotInventory: () => call<Inventory>("/api/bots/web/inventory"),
   saveWebBot: (resources: Record<string, { enabled: boolean; level: string }>) => call<WebBotView>("/api/bots/web", { resources }),
   teamSignIn: (email: string, password: string) => call<{ signed_in: true; path: string }>("/api/team/sign-in", { email, password }),
   teamSignOut: () => call("/api/team/sign-out", {}),

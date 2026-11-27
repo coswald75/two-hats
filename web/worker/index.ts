@@ -35,6 +35,7 @@ import {
 import type { HouseholdEdit } from "@two-hats/shared/elder-prayer";
 import { DEMO_HOUSEHOLD, MAX_TOOL_USES_PER_MAN, SAMPLE_AUDIO_PATH, checkedInHousehold, householdView, manEpisodes, manNeeds, manPeople, manPrayerList, manStudy, type ManTool } from "@two-hats/shared/man";
 import { aaView, BotInputError, saveAa, saveWeb, webView } from "./bots";
+import { PROVBOT_INVENTORY } from "../src/bots/provbot-inventory";
 import { MockChurchStore as BaseMockStore } from "@two-hats/shared/mock-store";
 import { operations } from "@two-hats/shared/operations";
 import { applyPlannerAction, currentPlanner, plannerNow, plannerView, publishDue, type PlannerAction, type PlannerState, type PlannerStore } from "@two-hats/shared/planner";
@@ -57,7 +58,7 @@ import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems,
 import { examFeedback, type StudyEnv } from "./study-extras";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { activityView, recordPlayed } from "./activity";
-import { DEMO_CAPS, demoConnectorNote, DEMO_DRAFT, DEMO_PREPKING, DEMO_READ_ONLY, DEMO_VOICE_CHARS_MAX, DemoCapReached, demoSpend, demoTeamPost, demoVisitor, validDemoEmail } from "./demo-open";
+import { DEMO_CAPS, demoCallAnnouncement, demoConnectorNote, DEMO_DRAFT, DEMO_PREPKING, DEMO_READ_ONLY, DEMO_VOICE_CHARS_MAX, DemoCapReached, demoSpend, demoTeamPost, demoVisitor, validDemoEmail } from "./demo-open";
 import type { ByoScope } from "./byo-podcast";
 import { teamChurches, chat, currentMember, memberChurches, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamSignInOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
@@ -506,7 +507,10 @@ async function route(request: Request, env: Env) {
       if (isPost) throw new Refusal(503, "The call line isn't connected to this board yet.");
       return json({ configured: false });
     }
-    if (!isPost) return json(await callLine(() => getCallAnnouncement(env, props)));
+    if (!isPost) {
+      const current = await callLine(() => getCallAnnouncement(env, props));
+      return json(isOpenDemo(props) ? demoCallAnnouncement(current) : current);
+    }
     const edit = await bodyOf(request, z.object({ body: z.string().max(CALL_ANNOUNCEMENT_MAX).nullable() }));
     return json(await callLine(() => setCallAnnouncement(env, props, edit.body, "dashboard")));
   }
@@ -519,6 +523,11 @@ async function route(request: Request, env: Env) {
       elder: z.object({ person_id: z.uuid(), phone: z.string().max(40).optional(), email: z.string().max(320).optional() }).optional(),
     }));
     return json(await botsCall(() => saveAa(env, props, change)));
+  }
+  // Providence's data inventory for the Web Bot page. Never sent to the demo church.
+  if (pathname === "/api/bots/web/inventory" && request.method === "GET") {
+    if (isOpenDemo(props) || props.church_id === DEMO_CHURCH_ID || props.church_id === demoChurchId(env)) return json({ error: "Not found." }, 404);
+    return json(PROVBOT_INVENTORY);
   }
   if (pathname === "/api/bots/web" && (request.method === "GET" || isPost)) {
     if (!isPost) return json(await botsCall(() => webView(env, props)));

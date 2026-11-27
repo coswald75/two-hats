@@ -7,8 +7,7 @@ import { CallLine } from "../CallLine";
 import type { AaBotView, AaSettings, ElderRow, GreetingStyle } from "@two-hats/shared/bot-settings";
 import { api } from "../api";
 import { AA_NUMBER, GREETINGS, LIVE_TOPICS, REPORT_TOPICS, sampleElders, showPhone } from "./aa-settings";
-import { currentLabel, defaults, LEVEL_LABEL, LEVELS, matches, type Level, type PermissionState } from "./permissions";
-import { PROVBOT_INVENTORY as INV } from "./provbot-inventory";
+import { currentLabel, defaults, LEVEL_LABEL, LEVELS, matches, type Inventory, type Level, type PermissionState } from "./permissions";
 import "./bots.css";
 import { BackLink } from "../Brand";
 import { ErrorText } from "../ErrorText";
@@ -274,23 +273,30 @@ function DemoPermissions() {
 }
 
 function WebBot({ go, hideInternals }: { go: (path: string) => void; hideInternals: boolean }) {
-  const [state, setState] = useState<PermissionState>(() => defaults(INV));
+  // Providence's inventory comes from the server for signed-in real churches only; the demo never loads it.
+  const [INV, setInv] = useState<Inventory | null>(null);
+  const [state, setState] = useState<PermissionState>({ version: 1, updatedAt: null, resources: {} });
   const [error, setError] = useState<string | null>(null);
   const [flash, saved] = useFlash();
   const [query, setQuery] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    api.webBot().then((view) => {
-      if (!view.resources) return;
-      const base = defaults(INV);
-      for (const [id, value] of Object.entries(view.resources)) {
-        if (!base.resources[id]) continue;
-        base.resources[id] = { enabled: value.enabled, level: (LEVELS as readonly string[]).includes(value.level) ? (value.level as Level) : base.resources[id]!.level };
-      }
-      setState({ ...base, updatedAt: view.updated_at });
+    if (hideInternals) return;
+    api.webBotInventory().then((inv) => {
+      setInv(inv);
+      setState(defaults(inv));
+      return api.webBot().then((view) => {
+        if (!view.resources) return;
+        const base = defaults(inv);
+        for (const [id, value] of Object.entries(view.resources)) {
+          if (!base.resources[id]) continue;
+          base.resources[id] = { enabled: value.enabled, level: (LEVELS as readonly string[]).includes(value.level) ? (value.level as Level) : base.resources[id]!.level };
+        }
+        setState({ ...base, updatedAt: view.updated_at });
+      });
     }).catch((e: Error) => setError(e.message));
-  }, []);
+  }, [hideInternals]);
 
   const persist = (next: PermissionState) => {
     setState(next);
@@ -302,7 +308,7 @@ function WebBot({ go, hideInternals }: { go: (path: string) => void; hideInterna
   const get = (id: string) => state.resources[id] ?? { enabled: false, level: "leaders" as Level };
   const change = (id: string, patch: Partial<{ enabled: boolean; level: Level }>) =>
     persist({ ...state, updatedAt: new Date().toISOString(), resources: { ...state.resources, [id]: { ...get(id), ...patch } } });
-  const items = INV.groups.flatMap((g) => g.items);
+  const items = INV ? INV.groups.flatMap((g) => g.items) : [];
   const enabled = items.filter((i) => get(i.id).enabled).length;
   const liveToday = items.filter((i) => i.current && i.current !== "none").length;
 
@@ -319,7 +325,7 @@ function WebBot({ go, hideInternals }: { go: (path: string) => void; hideInterna
         </p>
       </div>
       {error && <ErrorText text={error} />}
-      {hideInternals ? <DemoPermissions /> : <section class="bot-section" aria-labelledby="web-perms">
+      {hideInternals ? <DemoPermissions /> : !INV ? (!error && <div class="loading" aria-busy="true" aria-label="Loading permissions"><div class="skeleton line" /><div class="skeleton line short" /></div>) : <section class="bot-section" aria-labelledby="web-perms">
         <h2 id="web-perms">Permissions</h2>
         <p class="hint">
           Check what the assistant may use, and pick who may see it: {LEVELS.map((l) => LEVEL_LABEL[l]).join(", ")}. The website chat is public today, so anything above Public stays out of it until a members sign-in exists.

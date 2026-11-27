@@ -10,6 +10,9 @@
 //   and we can't mark it as fictional Demo Community Church data.
 import type { IdentityEnv } from "@two-hats/shared/identity";
 import { chicagoDay } from "./home";
+import type { CallAnnouncement } from "@two-hats/shared/call-announcement";
+import { currentWeekStart, parseIcs, sampleCalendarIcs, spokenCalendar } from "./ical";
+import { addDays } from "./connectors";
 
 export const DEMO_READ_ONLY = "That's turned off in the demo, so the made-up church looks the same for every visitor. Nothing was saved or sent.";
 export const DEMO_PREPKING = "Prep King isn't available in the demo. The brief is sent by an outside service, and we can't mark it as fictional Demo Community Church data, so nothing will be sent.";
@@ -95,4 +98,15 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function validDemoEmail(value: unknown): boolean {
   const text = String(value ?? "").trim();
   return Boolean(text) && text.length <= 254 && EMAIL.test(text);
+}
+
+/**
+ * The call line has nothing on file for the made-up church, so the demo's announcement preview reads
+ * the same sample calendar the demo board shows. Only for the open demo; real churches are unchanged.
+ */
+export function demoCallAnnouncement(current: CallAnnouncement, now = new Date()): CallAnnouncement {
+  if (current.body?.trim() || current.spoken?.trim()) return current;
+  const week = currentWeekStart(now);
+  const spoken = spokenCalendar(parseIcs(sampleCalendarIcs(now), week, addDays(week, 7)), week);
+  return { ...current, source: "calendar", spoken, preview: `When a caller asks what is coming up: ${spoken}` };
 }
