@@ -58,7 +58,7 @@ import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems,
 import { examFeedback, type StudyEnv } from "./study-extras";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { activityView, recordPlayed } from "./activity";
-import { DEMO_CAPS, demoCallAnnouncement, demoConnectorNote, DEMO_DRAFT, DEMO_PREPKING, DEMO_READ_ONLY, DEMO_VOICE_CHARS_MAX, DemoCapReached, demoSpend, demoTeamPost, demoVisitor, validDemoEmail } from "./demo-open";
+import { DEMO_CAPS, demoCallAnnouncement, demoConnectorNote, demoDraftNote, DEMO_PREPKING, DEMO_READ_ONLY, DEMO_VOICE_CHARS_MAX, DemoCapReached, demoSpend, demoTeamPost, demoVisitor, validDemoEmail } from "./demo-open";
 import type { ByoScope } from "./byo-podcast";
 import { teamChurches, chat, currentMember, memberChurches, prepKing, leaderViewer, meView, rosterPaths, pageMan, pageView, signInTeam, teamSignInOpen, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 
@@ -473,7 +473,7 @@ async function route(request: Request, env: Env) {
   // The open demo reads everything; its writes are simulated or refused (demo-open.ts).
   if (isOpenDemo(props) && isPost) {
     const draft = pathname.match(DRAFT_ROUTE);
-    if (draft) return json({ message: DEMO_DRAFT, board: await boardOf(operations(storeFor(env, props.church_id), props)), demo: true });
+    if (draft) return json({ message: demoDraftNote(draft[2]), board: await boardOf(operations(storeFor(env, props.church_id), props)), demo: true });
     const demoConnector = pathname.match(/^\/api\/connectors\/([a-z-]+)\/([a-z]+)$/);
     if (demoConnector) throw new Refusal(403, demoConnectorNote(demoConnector[1], demoConnector[2]));
     throw new Refusal(403, DEMO_READ_ONLY);

@@ -109,6 +109,8 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // The open demo changes nothing on the server, so Approve and Discard hide the card here until a reload.
+  const [demoGone, setDemoGone] = useState<string[]>([]);
 
   // Any 401 means the session is over, whichever call found out.
   const failed = useCallback((failure: unknown) => {
@@ -145,7 +147,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
     setActionError(null);
   }, [page, kickoff, onboarding, bots, connectors, library, pathname, activity, known]);
 
-  const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData; message?: string }>) => {
+  const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData; message?: string; demo?: boolean }>, removes = false) => {
     setBusy(item.id);
     setActionError(null);
     try {
@@ -153,6 +155,8 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
       setBoard(result.board);
       // The open demo answers Approve, Discard and Edit with a note instead of changing anything; say so.
       if (result.message) setActionError(result.message);
+      if (result.demo && removes) setDemoGone((gone) => [...gone, item.id]);
+      if (result.message) requestAnimationFrame(() => document.getElementById("action-note")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
       return true;
     } catch (failure) {
       setActionError(failed(failure));
@@ -164,10 +168,11 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
     }
   }, [failed, load]);
 
+  const shown: BoardData | null = board && demoGone.length ? { ...board, drafts: board.drafts.filter((d) => !demoGone.includes(d.id)) } : board;
   const actions: DraftActions | null = board && {
     busy,
     error: actionError,
-    decide: (tool, item) => act(item, () => (tool === "approve_draft" ? api.approve(item.id) : api.discard(item.id))),
+    decide: (tool, item) => act(item, () => (tool === "approve_draft" ? api.approve(item.id) : api.discard(item.id)), true),
     editor: {
       board,
       save: (item: ItemView, edits: DraftEdits) => act(item, () => api.edit(item.id, edits)),
@@ -198,7 +203,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
             >
               {p.icon}
               <span>{p.label}</span>
-              {p.tab === "drafts" && board && board.drafts.length > 0 && <span class="count" aria-label={`${board.drafts.length} waiting`}>{board.drafts.length}</span>}
+              {p.tab === "drafts" && shown && shown.drafts.length > 0 && <span class="count" aria-label={`${shown.drafts.length} waiting`}>{shown.drafts.length}</span>}
             </a>
           ))}
           <a
@@ -274,7 +279,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
           </header>
         )}
         {!onboarding && stale && board && <p class="hint" role="status">Couldn't refresh just now. Showing the last update.</p>}
-        {!onboarding && actionError && <ErrorText text={actionError} />}
+        {!onboarding && actionError && <div id="action-note"><ErrorText text={actionError} /></div>}
         {!onboarding && loadError && !board && (
           <div>
             <ErrorText text={loadError} />
@@ -290,7 +295,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
             {/* The episode list sits under the planner only when there is no plan (the sample planner). */}
             {activity && <Activity path={pathname} go={go} />}
             {!activity && !kickoff && page.tab === "team" && <TeamBoard board={board} homeLinks={homeLinks} roles={roles} photos={photos} go={go} />}
-            {!activity && !kickoff && page.tab !== "week" && page.tab !== "team" && (page.tab !== "podcasts" || samplePlanner) && <TabView tab={page.tab} board={board} actions={actions} homeLinks={homeLinks} activityLinks={Object.fromEntries(Object.entries(homeLinks).map(([id, path]) => [id, `${path}/activity`]))} onGo={go} />}
+            {!activity && !kickoff && page.tab !== "week" && page.tab !== "team" && (page.tab !== "podcasts" || samplePlanner) && <TabView tab={page.tab} board={shown!} actions={actions} homeLinks={homeLinks} activityLinks={Object.fromEntries(Object.entries(homeLinks).map(([id, path]) => [id, `${path}/activity`]))} onGo={go} />}
           </>
         )}
         </>

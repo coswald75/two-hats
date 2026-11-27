@@ -33,7 +33,7 @@ export async function call<T>(path: string, body?: unknown): Promise<T> {
 }
 
 /** message is set by the open demo, which simulates draft actions without saving or sending. */
-type Changed = { board: BoardData; message?: string };
+type Changed = { board: BoardData; message?: string; demo?: boolean };
 type Planned = { planner: PlannerView | null };
 
 export interface TeamMe {
