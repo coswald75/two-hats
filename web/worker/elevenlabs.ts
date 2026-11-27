@@ -3,7 +3,7 @@
 import { demoVoiceBase } from "../src/builder-plan";
 import { DEMO_CHURCH_ID } from "@two-hats/shared/seed";
 import { serviceClient } from "@two-hats/shared/supabase";
-import type { Props } from "@two-hats/shared/identity";
+import { leaderChurchId, type Props } from "@two-hats/shared/identity";
 import {
   aadOf,
   BRIAN_VOICE_ID,
@@ -234,8 +234,30 @@ export async function forgetElevenLabs(env: ConnectorEnv, churchId: string) {
 }
 
 /** The key and voice Ship it, and Build your own, should use. Null means voicing isn't connected. */
+/**
+ * The demo board voices with the real leader's (Providence's) saved ElevenLabs connector, opened here
+ * with CONNECTOR_KEY. Only the key is read: never that church's voice choice or anything else. The key
+ * stays on the server; callers only get audio back. Null when that church has no saved key.
+ */
+async function demoVoiceKey(env: ConnectorEnv): Promise<string | null> {
+  if (missingFor(env, "elevenlabs").length) return null;
+  try {
+    const source = await leaderChurchId(env);
+    if (!source || isDemoBoard(env, source)) return null;
+    const row = await rowOf(env, source, "elevenlabs");
+    return row ? await openKey(env, source, row) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function elevenLabsCreds(env: ConnectorEnv, churchId: string): Promise<{ apiKey: string; voiceId: string; base: string } | null> {
   const base = elevenLabsBase(env, churchId, "voice");
+  // Demo board: Providence's sealed connector first (Chris, Nov 27), ahead of the Worker secret.
+  if (base && isDemoBoard(env, churchId)) {
+    const apiKey = await demoVoiceKey(env);
+    if (apiKey) return { apiKey, voiceId: BRIAN_VOICE_ID, base };
+  }
   if (missingFor(env, "elevenlabs").length) {
     // Fall through to the Worker secret when the table isn't available in tests? No: missing means no CONNECTOR_KEY/supabase.
   }
