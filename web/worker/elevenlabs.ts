@@ -233,7 +233,6 @@ export async function forgetElevenLabs(env: ConnectorEnv, churchId: string) {
   await forgetMeta(env, churchId);
 }
 
-/** The key and voice Ship it, and Build your own, should use. Null means voicing isn't connected. */
 /**
  * The demo board voices with the real leader's (Providence's) saved ElevenLabs connector, opened here
  * with CONNECTOR_KEY. Only the key is read: never that church's voice choice or anything else. The key
@@ -251,6 +250,7 @@ async function demoVoiceKey(env: ConnectorEnv, demoChurch: string): Promise<stri
   }
 }
 
+/** The key and voice Ship it, and Build your own, should use. Null means voicing isn't connected. */
 export async function elevenLabsCreds(env: ConnectorEnv, churchId: string): Promise<{ apiKey: string; voiceId: string; base: string } | null> {
   const base = elevenLabsBase(env, churchId, "voice");
   // Demo board: Providence's sealed connector first (Chris, Nov 27), ahead of the Worker secret.
