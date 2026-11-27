@@ -110,7 +110,7 @@
 .library.in-shell .library-filters label { color: var(--th-text-3); font-size: 12px; font-weight: 600; }
 .library.in-shell .library-filters select, .library.in-shell .library-filters input { min-height: 44px; padding: 8px 12px; border: 1px solid var(--th-rule); border-radius: var(--th-radius-btn); background: var(--th-surface); min-width: 160px; }
 .library-count { color: var(--th-text-3); font-size: 13px; }
-.library-item.lib-piece { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; background: var(--th-surface); border-radius: var(--th-radius-card); padding: 16px 20px; }
+.library-item.lib-piece { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; background: var(--th-surface); border-radius: var(--th-radius-card); padding: 12px 20px; }
 .lib-play { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--th-teal); color: var(--th-on-teal); cursor: pointer; }
 .lib-play:hover { background: var(--th-teal-dark); }
 .lib-play:focus-visible { outline: 2px solid var(--th-teal); outline-offset: 2px; }
@@ -138,6 +138,20 @@
   .cx .cx-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; row-gap: 8px; align-items: start; }
   .cx .cx-card > * { grid-column: 1; }
   .cx .cx-card > .cx-actions { grid-column: 2; grid-row: 1 / span 3; justify-self: end; margin-top: 0; flex-wrap: nowrap; }
-  .cx .cx-card > .cx-el, .cx .cx-card > .cx-ical, .cx .cx-card > .cx-how, .cx .cx-card > .cx-setup, .cx .cx-card > .error { grid-column: 1 / -1; }
+  .cx .cx-card > .cx-el, .cx .cx-card > .cx-ical, .cx .cx-card > .cx-how, .cx .cx-card > .cx-setup, .cx .cx-card > .cx-more, .cx .cx-card > .error { grid-column: 1 / -1; }
   .cx .cx-actions .cx-confirm { max-width: 320px; }
 }
+
+/* Calendar extras stay out of the first screen until opened. */
+.cx-more { margin: 4px 0 0; }
+.cx-more summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--th-teal);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cx-more summary:hover { color: var(--th-teal-dark); }
+.cx-more .cx-how, .cx-more .cx-check, .cx-more .cx-note, .cx-more .cx-key { margin-top: 8px; }

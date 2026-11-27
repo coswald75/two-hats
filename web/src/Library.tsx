@@ -98,8 +98,7 @@ export function Library({ inShell = false }: { inShell?: boolean }) {
               : <span class="lib-play idle" aria-hidden="true"><PlayIcon /></span>}
             <div class="lib-main">
               <h2>{e.title}</h2>
-              <p class="library-meta"><span class="library-row">{e.row}</span>{e.series && <span>{e.series}</span>}<span class={e.status === "Recorded" ? "library-rec" : "library-script"}>{e.status}</span></p>
-              {e.description && <p class="lib-desc">{e.description}</p>}
+              <p class="library-meta">{e.row}{e.series ? ` · ${e.series}` : ""}</p>
             </div>
             <p class="lib-len">{e.duration ? minutes(e.duration) : ""}</p>
           </li>

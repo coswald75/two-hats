@@ -3,6 +3,7 @@
 // variables in views.css.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { centralTime, isoToLocalInput, localInputToIso } from "../dates.ts";
+import { citeScripture } from "../scripture.ts";
 import { PATHWAY_STAGES, type Audience, type BoardData, type DraftEdits, type ItemView, type PathwayView as PathwayRow, type PersonProgress, type TeamMemberView, type ToolAccess } from "../types.ts";
 
 export const TYPE_LABEL: Record<ItemView["type"], string> = {
@@ -166,7 +167,7 @@ export function DraftCard({ item, timezone, actions, full }: { item: ItemView; t
         <span class="label">{TYPE_LABEL[item.type]}</span>
       </div>
       <h3>{item.title}</h3>
-      {item.scripture_ref && <p class="scripture">{item.scripture_ref}</p>}
+      {item.scripture_ref && <p class="scripture">{citeScripture(item.scripture_ref)}</p>}
       {item.body && <p class={full ? "body" : "body clamp"}>{item.body}</p>}
       {item.type === "podcast" && editor && <Player src={item.media_url} title={item.title} />}
       <p class="details">
@@ -392,7 +393,7 @@ function PodcastCard({ item, timezone }: { item: ItemView; timezone: string }) {
           : <ProvenanceLabel item={item} timezone={timezone} />}
       </div>
       <h3>{item.title}</h3>
-      {item.scripture_ref && <p class="scripture">{item.scripture_ref}</p>}
+      {item.scripture_ref && <p class="scripture">{citeScripture(item.scripture_ref)}</p>}
       {item.body && <p class="body">{item.body}</p>}
       <Player src={item.media_url} title={item.title} />
       <p class="details">

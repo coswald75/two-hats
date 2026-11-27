@@ -15,6 +15,7 @@ import { DEMO_CHURCH_ID, DEMO_LEADER_ID, seedBoardDemo, seedDemo, seedFor } from
 import { activityPath, parseActivityPath } from "../packages/shared/src/team.ts";
 import { buildActivity } from "../packages/shared/src/activity.ts";
 import { buildBoard } from "../packages/shared/src/views.ts";
+import { citeScripture } from "../packages/shared/src/scripture.ts";
 
 const ACTOR = DEMO_LEADER_ID;
 const SEEDED_DRAFT = "00000000-0000-4000-8000-000000000032";
@@ -1190,4 +1191,12 @@ test("activity never includes answer bodies or scores, and still counts unshared
   assert.equal(JSON.stringify(activity).includes("must never appear"), false);
   assert.equal(activity.unused.some((u) => u.tool === "Self check"), false);
   assert.equal(JSON.stringify(activity).includes("\u2014"), false);
+});
+
+test("citeScripture adds an ESV cite to a bare reference", () => {
+  assert.equal(citeScripture("Isaiah 40:31"), "Isaiah 40:31 (ESV)");
+  assert.equal(citeScripture("Isaiah 40:31 (ESV)"), "Isaiah 40:31 (ESV)");
+  assert.equal(citeScripture("  Psalm 23:4  "), "Psalm 23:4 (ESV)");
+  assert.equal(citeScripture("Psalm 23 (esv)"), "Psalm 23 (ESV)");
+  assert.equal(citeScripture(""), "");
 });

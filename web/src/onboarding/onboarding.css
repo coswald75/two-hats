@@ -59,10 +59,26 @@
   padding: 0;
   border: 0;
   min-inline-size: 0;
-  pointer-events: none;
 }
 
 .ob-preview:disabled {
+  opacity: 1;
+}
+
+.ob-preview input:disabled,
+.ob-preview textarea:disabled,
+.ob-preview select:disabled {
+  background: var(--th-rule);
+  color: var(--th-text-3);
+  cursor: default;
+  opacity: 1;
+}
+
+.ob-locked button.primary:disabled,
+.ob-preview button.primary:disabled {
+  background: var(--th-rule);
+  border-color: var(--th-rule);
+  color: var(--th-text-3);
   opacity: 1;
 }
 
