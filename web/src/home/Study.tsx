@@ -77,7 +77,12 @@ function WeekCard({ n, week, data, content, onRead, reload }: { n: number; week:
           <p class="hb-muted">{week.touch}</p>
           {checks.length > 0 && (own ? (
             <div class="hb-check-row">
-              <a class="hb-btn ghost" href={SELF_CHECK_URL} target="_blank" rel="noopener">Take this week's check</a>
+              {data.church.demo ? (
+                // The made-up demo church never links to Providence's real tool, so a judge's scores can't land there.
+                <p class="hb-muted small hb-demo-check">In a real church this opens your self-sabotage check. Scores stay private to you.</p>
+              ) : (
+                <a class="hb-btn ghost" href={SELF_CHECK_URL} target="_blank" rel="noopener">Take this week's check</a>
+              )}
               <label class="hb-check"><input type="checkbox" checked={checked} disabled={busy} onChange={(e) => { const on = e.currentTarget.checked; save(() => home.mark(`check:${n}`, on ? "done" : "clear"), on ? "Noted. Your scores stay in the check tool." : "Unticked."); }} /> I took it</label>
               <p class="hb-muted small">This week: {checks.join(", ")}. Your scores stay private to you. Your pastor only sees that you took it.</p>
             </div>

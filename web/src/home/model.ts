@@ -67,7 +67,7 @@ export interface Mark {
 
 export interface HomeData {
   me: { person_id: string; first_name: string; last_name: string; role_title: string | null; own: boolean; viewer: "member" | "leader"; can_lead: boolean };
-  church: { name: string; call_line: string | null };
+  church: { name: string; call_line: string | null; demo?: boolean };
   notes: Note[];
   brothers: Brother[];
   brother_of_the_day: string | null;
