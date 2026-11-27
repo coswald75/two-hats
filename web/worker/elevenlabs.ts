@@ -239,11 +239,11 @@ export async function forgetElevenLabs(env: ConnectorEnv, churchId: string) {
  * with CONNECTOR_KEY. Only the key is read: never that church's voice choice or anything else. The key
  * stays on the server; callers only get audio back. Null when that church has no saved key.
  */
-async function demoVoiceKey(env: ConnectorEnv): Promise<string | null> {
+async function demoVoiceKey(env: ConnectorEnv, demoChurch: string): Promise<string | null> {
   if (missingFor(env, "elevenlabs").length) return null;
   try {
     const source = await leaderChurchId(env);
-    if (!source || isDemoBoard(env, source)) return null;
+    if (!source || source === demoChurch || source === env.DEMO_CHURCH_ID?.trim()) return null;
     const row = await rowOf(env, source, "elevenlabs");
     return row ? await openKey(env, source, row) : null;
   } catch {
@@ -255,11 +255,8 @@ export async function elevenLabsCreds(env: ConnectorEnv, churchId: string): Prom
   const base = elevenLabsBase(env, churchId, "voice");
   // Demo board: Providence's sealed connector first (Chris, Nov 27), ahead of the Worker secret.
   if (base && isDemoBoard(env, churchId)) {
-    const apiKey = await demoVoiceKey(env);
+    const apiKey = await demoVoiceKey(env, churchId);
     if (apiKey) return { apiKey, voiceId: BRIAN_VOICE_ID, base };
-  }
-  if (missingFor(env, "elevenlabs").length) {
-    // Fall through to the Worker secret when the table isn't available in tests? No: missing means no CONNECTOR_KEY/supabase.
   }
   const row = missingFor(env, "elevenlabs").length ? null : await rowOf(env, churchId, "elevenlabs").catch(() => null);
   if (row) {
