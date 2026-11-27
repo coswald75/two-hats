@@ -1,6 +1,7 @@
 // One page for a custom episode: the pastor's own words, a Build your own script segment, premade
 // library pieces, public sermon audio, and teaching texts. Who it's for, and which weeks, are on the
 // episode and on each piece. Voicing reuses Build your own and stays a private draft.
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   ApiError,
@@ -122,7 +123,7 @@ function WhoWhen({ group, audience, menIds, weeks, once, men, weekOptions, onAud
   );
 }
 
-export function EpisodeBuilder({ week }: { week: PodcastWeek }) {
+export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; fields: ComponentChildren; publish: ComponentChildren }) {
   const [plan, setPlan] = useState<EpisodePlan>(() => readPlan(week.week_start));
   const [catalog, setCatalog] = useState<BrowseCatalog | null>(null);
   const [library, setLibrary] = useState<LibraryEntry[]>([]);
@@ -199,10 +200,10 @@ export function EpisodeBuilder({ week }: { week: PodcastWeek }) {
   });
 
   const words = spokenScript([
-    plan.intro,
+    week.greeting,
     plan.includeScript ? plan.script : "",
     plan.another,
-    plan.outro,
+    week.farewell,
   ]);
   const overDemo = !!demo && words.length > demo.voice_chars;
 
@@ -266,12 +267,6 @@ export function EpisodeBuilder({ week }: { week: PodcastWeek }) {
 
   return (
     <div class="eb">
-      <header class="eb-head">
-        <p class="tf-kicker">Episode</p>
-        <h2>Build an episode</h2>
-        <p class="tf-lead">Write your own intro and outro, drop in premade pieces, and add one more thing at the end. Mix them in one episode. Brian voices your words as a private draft you can play here. Ship it, above, still publishes Monday, Wednesday, and Friday to the men's private feed.</p>
-      </header>
-
       <section class="eb-card" aria-label="Who and when">
         <h3>Who it's for, and when</h3>
         <p class="eb-help">This is the default for the episode and for each new piece. A piece can go to this week, a later week, several weeks, or a one-off.</p>
@@ -292,12 +287,9 @@ export function EpisodeBuilder({ week }: { week: PodcastWeek }) {
       </section>
 
       <section class="eb-card" aria-label="Your words">
-        <h3>Roll your own</h3>
-        <p class="eb-help">Your own words.</p>
-        <label class="pp-label" for="eb-intro">Your intro</label>
-        <textarea id="eb-intro" rows={3} maxLength={4000} value={plan.intro} placeholder="Good morning, men. This one's on keeping the Sabbath when the shift runs long." onInput={(e) => patch({ intro: e.currentTarget.value })} />
-        <label class="pp-label" for="eb-outro">Your outro</label>
-        <textarea id="eb-outro" rows={3} maxLength={4000} value={plan.outro} placeholder="See you Sunday. Take one step this week." onInput={(e) => patch({ outro: e.currentTarget.value })} />
+        <h3>Your words for this week</h3>
+        <p class="eb-help">The intro, notes, and outro are saved for this week. Ship it reads them when you publish. Notes can come from the calendar.</p>
+        {fields}
       </section>
 
       <section class="eb-card" aria-label="Premade pieces">
@@ -433,7 +425,7 @@ export function EpisodeBuilder({ week }: { week: PodcastWeek }) {
         <h3>This episode</h3>
         <p class="eb-help">Show order: your intro, the pieces you added, the script segment if it's included, the extra line, then your outro. Voice my words reads your intro, script, extra line, and outro in that order. Play through plays that draft, then each recording.</p>
         <ol class="eb-rundown">
-          {plan.intro.trim() && <li>Your intro. For {plan.audience === "team" ? "the whole team" : "the men you picked"}.</li>}
+          {week.greeting.trim() && <li>Your intro. For {plan.audience === "team" ? "the whole team" : "the men you picked"}.</li>}
           {plan.pieces.map((piece, index) => (
             <PieceLine
               key={piece.key}
@@ -448,16 +440,17 @@ export function EpisodeBuilder({ week }: { week: PodcastWeek }) {
           ))}
           {plan.includeScript && plan.script.trim() && <li>Script segment, included.</li>}
           {plan.another.trim() && <li>Oh, and another thing.</li>}
-          {plan.outro.trim() && <li>Your outro.</li>}
-          {!plan.intro.trim() && plan.pieces.length === 0 && !plan.script.trim() && !plan.another.trim() && !plan.outro.trim() && <li class="eb-piece-meta">Nothing in the episode yet.</li>}
+          {week.farewell.trim() && <li>Your outro.</li>}
+          {!week.greeting.trim() && plan.pieces.length === 0 && !plan.script.trim() && !plan.another.trim() && !week.farewell.trim() && <li class="eb-piece-meta">Nothing in the episode yet.</li>}
         </ol>
+        {demo && <p class="eb-help">Brian can read this visit's words aloud, up to {demo.voice_chars.toLocaleString("en-US")} characters, {demo.voicings_per_visitor} {demo.voicings_per_visitor === 1 ? "time" : "times"}. The recording stays here. It is not added to the men's feed unless you ship a day below.</p>}
         <div class="byo-row">
           <button class={overDemo ? "pp-ship-btn locked" : "pp-ship-btn"} type="button" disabled={voicing || !words.trim() || overDemo} onClick={voiceEpisode}>{voicing ? "Voicing with Brian…" : "Voice my words"}</button>
           <span class="byo-meta">Brian is the AI narrator voice that reads your words aloud.</span>
           <button class="quiet" type="button" disabled={!fresh && plan.pieces.every((piece) => !piece.audio)} onClick={playThrough}>Play through</button>
           <span class={overDemo ? "byo-meta pp-warn-small" : "byo-meta"}>{demo ? `${words.length.toLocaleString("en-US")} / ${demo.voice_chars.toLocaleString("en-US")} characters` : `${words.length.toLocaleString("en-US")} characters in your words`}</span>
         </div>
-        {overDemo && <p class="pp-why">That's over the demo's character limit. Shorten the intro, the script, the extra line, or the outro.</p>}
+        {overDemo && demo && <p class="pp-why">That's over this visit's limit of {demo.voice_chars.toLocaleString("en-US")} characters. Shorten the intro, the script, the extra line, or the outro.</p>}
         {error && <p class="error" role="alert">{error}</p>}
         {fresh && (
           <div class="byo-fresh" role="status">
@@ -471,6 +464,7 @@ export function EpisodeBuilder({ week }: { week: PodcastWeek }) {
           </div>
         )}
       </section>
+      {publish}
       <audio
         ref={audio}
         preload="none"

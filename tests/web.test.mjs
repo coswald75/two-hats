@@ -616,10 +616,11 @@ describe("on mock data", () => {
       await lockup.click();
       await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
       assert.match(page.url(), /\/this-week$/);
-      // Kickoff: ‹ Podcasts, and Podcasts stays current.
+      // Kickoff's address opens Podcasts. Podcasts stays current.
       await page.goto(new URL("/podcasts/kickoff", page.url()).href);
-      await page.getByRole("heading", { name: "Weekly Kickoff", level: 1 }).waitFor();
-      assert.equal(await page.locator(".back-link", { hasText: "Podcasts" }).getAttribute("href"), "/podcasts");
+      await page.getByRole("heading", { name: "This Week's Podcasts", level: 1 }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/podcasts");
+      assert.equal(await page.getByRole("heading", { name: "Weekly Kickoff", level: 1 }).count(), 0);
       assert.equal(await nav(page, "Podcasts").getAttribute("aria-current"), "page");
       // AA Bot: ‹ Bots, and Bots stays current.
       await page.goto(new URL("/bots/aa", page.url()).href);
@@ -923,30 +924,30 @@ describe("on mock data", () => {
       await page.locator(".pl-kickoff").getByText(/Tell Two Hats what matters/).waitFor();
 
       await page.getByRole("link", { name: "Start the weekly kickoff" }).click();
-      await page.getByRole("heading", { name: "Weekly Kickoff", level: 1 }).waitFor();
-      assert.equal(new URL(page.url()).pathname, "/podcasts/kickoff");
-      await page.waitForFunction(() => document.title === "Weekly Kickoff · Two Hats");
+      await page.getByRole("heading", { name: "This Week's Podcasts", level: 1 }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/podcasts", "kickoff's address opens Podcasts");
+      assert.equal(await page.getByRole("heading", { name: "Weekly Kickoff", level: 1 }).count(), 0);
       assert.equal(await nav(page, "Podcasts").getAttribute("aria-current"), "page");
-      assert.equal(await page.locator(".pl-episode").count(), 0);
-      assert.equal(await page.locator(".episode").count(), 0, "the player cards stay on the Podcasts page");
+      await page.goto(new URL("/podcasts/kickoff", page.url()).href);
+      await page.getByRole("heading", { name: "This Week's Podcasts", level: 1 }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/podcasts", "the old address opens Podcasts");
 
+      const simon = (await planned()).episodes.find((episode) => JSON.stringify(episode).includes("Simon"));
+      const kicked = await page.evaluate(async (episodeId) => {
+        const response = await fetch("/api/planner", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            action: "kickoff",
+            priorities: "Humility <img src=x onerror=alert(1)>",
+            issues: "Some friction and criticism on the team",
+            household: [{ episode_id: episodeId, area: "neighbors", detail: "Simon and the fake neighbor had a good talk" }],
+          }),
+        });
+        return response.status;
+      }, simon.id);
+      assert.equal(kicked, 200);
       await page.reload();
-      await page.getByRole("heading", { name: "Weekly Kickoff", level: 1 }).waitFor();
-      assert.equal(new URL(page.url()).pathname, "/podcasts/kickoff", "a stable address that survives a reload");
-
-      const match = page.getByRole("button", { name: "Match segments" });
-      assert.equal(await match.isDisabled(), true, "nothing to match yet");
-      await page.getByText(/The segment library \(\d+\)/).click();
-      await page.locator(".kickoff-library").getByRole("cell", { name: "A steward who longs for the King" }).waitFor();
-      await page.locator(".kickoff-library").getByRole("cell", { name: "1 Peter 5:1–4" }).waitFor();
-      await page.getByText("Let's build this week's episodes.", { exact: false }).waitFor();
-      await page.screenshot({ path: `${OUT}kickoff.png`, fullPage: true });
-
-      await page.getByLabel("What priorities do you have for your team?").fill("Humility <img src=x onerror=alert(1)>");
-      await page.getByLabel("Any issues you're seeing?").fill("Some friction and criticism on the team");
-      await page.getByLabel("Simon Prescott: area").selectOption({ label: "Neighbors and friends" });
-      await page.getByLabel("Simon Prescott: what's new").fill("Simon and the fake neighbor had a good talk");
-      await match.click();
       await page.getByRole("heading", { name: "This Week's Podcasts", level: 1 }).waitFor();
       assert.equal(new URL(page.url()).pathname, "/podcasts");
       await page.locator(".pl-kickoff").getByText(/segments matched from your priorities \(Humility, /).waitFor();
@@ -979,12 +980,13 @@ describe("on mock data", () => {
       await leadership.getByRole("heading", { name: /My own leadership title/ }).waitFor();
       for (const episode of (await planned()).episodes) assert.ok(episode.runtime_minutes >= 25 && episode.runtime_minutes <= 30, episode.id);
 
-      // The answers come back to change, and Skip then uses the defaults for everything not edited by hand.
-      await page.getByRole("link", { name: "Change the weekly kickoff" }).click();
-      const answer = page.getByLabel("Any issues you're seeing?");
-      await page.waitForFunction(() => document.querySelectorAll("textarea")[1]?.value.includes("friction"));
-      assert.equal(await answer.inputValue(), "Some friction and criticism on the team");
-      await page.getByRole("button", { name: "Skip this week" }).click();
+      // Skip uses the defaults for everything not edited by hand. The kickoff page now opens Podcasts, so this step is the same action the button posted.
+      const skippedCall = await page.evaluate(async () => {
+        const response = await fetch("/api/planner", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "skip_kickoff" }) });
+        return response.status;
+      });
+      assert.equal(skippedCall, 200);
+      await page.reload();
       await page.locator(".pl-kickoff").getByText("Kickoff skipped: this week uses the scope-and-sequence defaults.").waitFor();
       await leadership.getByRole("heading", { name: /My own leadership title/ }).waitFor();
       await devotional.getByRole("heading", { name: /Walking with you pulling weeds/ }).waitFor();
@@ -999,9 +1001,9 @@ describe("on mock data", () => {
       const { page, context, problems } = await open({ width: 390, height: 844 });
       await signInOnPage(page);
       await page.goto(`${base}/podcasts/kickoff`);
-      await page.getByRole("heading", { name: "Weekly Kickoff", level: 1 }).waitFor();
-      await page.getByRole("button", { name: "Skip this week" }).waitFor();
-      await page.getByText(/The segment library/).click();
+      await page.getByRole("heading", { name: "This Week's Podcasts", level: 1 }).waitFor();
+      assert.equal(new URL(page.url()).pathname, "/podcasts");
+      assert.equal(await page.getByRole("heading", { name: "Weekly Kickoff", level: 1 }).count(), 0);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.equal(overflow, 0, "nothing scrolls sideways");
       await page.screenshot({ path: `${OUT}phone-kickoff.png`, fullPage: true });
@@ -1840,7 +1842,7 @@ describe("with Supabase secrets", () => {
         await desk.addCookies([{ name, value, url: base }]);
         const page = await desk.newPage();
         await page.goto("/podcasts");
-        await page.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
+        await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
         // Page to the week of Nov 30 from whatever week it is now.
         // The page opens on the first premade week. Wait until the tabs are actually there, then
         // move to Nov 30 if this visit opened somewhere else.
@@ -1859,11 +1861,11 @@ describe("with Supabase secrets", () => {
         await week.waitFor();
         assert.equal(await page.locator(".pp-week").count(), 1, "one week at a time");
         assert.equal(await week.locator(".pp-day").count(), 3, "a card per drive");
-        for (const h of ["Your weekly greeting", "This week's series", "Dates and prayer requests", "Your weekly farewell", "Ship it"]) await week.getByText(h, { exact: true }).first().waitFor();
+        for (const h of ["Your intro", "This week's series", "Notes", "Your outro", "Ship it", "Publish to the team feed"]) await week.getByText(h, { exact: true }).first().waitFor();
         await week.getByText("God keeps every promise He makes").first().waitFor();
         assert.equal(await page.getByText(/aristoi/i).count(), 0, "the page does not say Aristoi");
-        await page.getByRole("heading", { name: "Build an episode", level: 2 }).waitFor();
         await page.getByRole("heading", { name: "Build your own", level: 2 }).waitFor();
+        await page.getByRole("heading", { name: "Publish to the team feed", level: 2 }).waitFor();
         await page.getByRole("heading", { name: "Oh, and another thing", level: 3 }).waitFor();
         await page.getByText("Your own words.", { exact: true }).waitFor();
         await page.getByText("Publishes this day's episode to the men's private feed.").first().waitFor();
@@ -1874,12 +1876,12 @@ describe("with Supabase secrets", () => {
         await week.getByText(/Your part:.*of 30:00/).first().waitFor();
         await week.getByText("You cover: devotional leadership, theology").waitFor();
         await week.getByText(/Pulls from Google Calendar or Planning Center/).waitFor();
-        const greeting = week.getByLabel("Your weekly greeting");
+        const greeting = week.getByLabel("Your intro");
         await greeting.fill("Good morning, men. A new week.");
-        await week.getByLabel("Your weekly farewell").click();
+        await week.getByLabel("Your outro").click();
         await week.getByText("Saved").first().waitFor();
         await page.reload();
-        await page.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
+        await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
         await page.getByRole("button", { name: /Ship it|Re-ship/ }).first().waitFor();
         assert.equal(await page.getByRole("button", { name: /Ship it|Re-ship/ }).count() >= 3, true);
         await page.screenshot({ path: `${OUT}podcast-planning.png`, fullPage: true });
@@ -1888,8 +1890,8 @@ describe("with Supabase secrets", () => {
         await phone.addCookies([{ name, value, url: base }]);
         const pp = await phone.newPage();
         await pp.goto("/podcasts");
-        await pp.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
-        await pp.locator(".pp-week").getByText("Your weekly greeting").waitFor();
+        await pp.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
+        await pp.locator(".pp-week").getByText("Your intro", { exact: true }).waitFor();
         assert.equal(await pp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "cards stack on a phone, no sideways scroll");
         await pp.screenshot({ path: `${OUT}phone-podcast-planning.png`, fullPage: true });
       } finally {
@@ -2446,6 +2448,51 @@ describe("with Supabase secrets", () => {
       assert.deepEqual(await snapshot(), before, "nothing in the database changed");
     });
 
+    test("open demo: the builder still refuses Ship it, the feed link, and a week save", async () => {
+      const { who, set } = await openDemo();
+      const browser = await chromium.launch();
+      try {
+        const desk = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 1000 } });
+        await desk.addCookies([{ name: "th_session", value: set.split("=")[1], url: base }]);
+        const page = await desk.newPage();
+        await page.goto("/podcasts");
+        await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
+        await page.getByRole("heading", { name: "Publish to the team feed", level: 2 }).waitFor();
+        await page.screenshot({ path: `${OUT}podcast-page-replace-1440.png`, fullPage: true });
+        const intro = page.getByLabel("Your intro");
+        await intro.fill("Vandalized greeting");
+        await page.getByLabel("Notes").click();
+        await page.getByText(/That's turned off in the demo/).first().waitFor();
+        const make = page.getByRole("button", { name: "Make the team's feed link" });
+        if (await make.count()) await make.click();
+        else {
+          await page.getByRole("button", { name: "Make a new link" }).click();
+          await page.getByRole("button", { name: "Make new link" }).click();
+        }
+        await page.getByText(/That's turned off in the demo/).first().waitFor();
+        const ship = page.getByRole("button", { name: /Monday, Nov 30/ });
+        await ship.click();
+        const confirm = page.getByRole("button", { name: "Ship Monday now" });
+        if (await confirm.count()) {
+          await confirm.click();
+          await page.getByText(/That's turned off in the demo/).first().waitFor();
+        }
+        const plan = await (await who.get("/api/team/podcast?from=2026-11-30")).json();
+        assert.notEqual(plan.weeks[0].greeting, "Vandalized greeting");
+        assert.equal((await who.post("/api/team/podcast/ship", { week_start: "2026-11-30", day: "mon" })).status, 403);
+        assert.equal((await who.post("/api/team/feed", {})).status, 403);
+        const phone = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+        await phone.addCookies([{ name: "th_session", value: set.split("=")[1], url: base }]);
+        const narrow = await phone.newPage();
+        await narrow.goto("/podcasts");
+        await narrow.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
+        assert.equal(await narrow.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        await narrow.screenshot({ path: `${OUT}podcast-page-replace-390.png`, fullPage: true });
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("open demo: Prep King asks for an email, stays unsent, and never calls the service", async () => {
       const { who } = await openDemo();
       const calls = prepKingCalls.length;
@@ -2854,7 +2901,7 @@ describe("with Supabase secrets", () => {
 
         // Podcast Planning: the box gets Import buttons; typed words are kept unless he says replace.
         await page.goto("/podcasts");
-        await page.getByRole("heading", { name: "Podcast Planning", level: 1 }).waitFor();
+        await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
         // The page opens on the first premade week. Wait until the tabs are actually there, then
         // move to Nov 30 if this visit opened somewhere else.
         await page.locator(".pp-tab").first().waitFor();
@@ -2869,14 +2916,19 @@ describe("with Supabase secrets", () => {
           await page.waitForTimeout(300);
         }
         const week = page.getByRole("region", { name: "Week of Nov 30" });
-        const box = week.getByLabel("Dates and prayer requests");
+        const box = week.getByLabel("Notes");
         await box.fill("Pray for the Smiths.");
         await week.getByRole("button", { name: "Import from Google Calendar" }).click();
         await week.getByText(/Found 2 events in Google Calendar/).waitFor();
         await week.screenshot({ path: `${OUT}connectors-import.png` });
         assert.equal(await box.inputValue(), "Pray for the Smiths.", "nothing changes until he picks");
+        const imported = page.waitForResponse((res) => res.url().includes("/api/team/podcast/week") && (res.request().postData() ?? "").includes("Thu, Dec 3") && res.ok());
         await week.getByRole("button", { name: "Add below what I typed" }).click();
-        await week.getByText("Saved").first().waitFor();
+        await imported;
+        await page.waitForFunction(() => {
+          const el = document.getElementById("pp-notes-2026-11-30");
+          return el instanceof HTMLTextAreaElement && el.value.includes("Thu, Dec 3");
+        });
         assert.equal(await box.inputValue(), "Pray for the Smiths.\nThu, Dec 3, 7:00 PM: Elders meeting\nSat, Dec 5: Church work day");
         const [saved] = await rows("select notes from twohats.podcast_weeks where church_id = $1 and week_start = $2", [DEMO_CHURCH, WEEK]);
         assert.match(saved.notes, /Pray for the Smiths\.\nThu, Dec 3/);
