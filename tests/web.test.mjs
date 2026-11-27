@@ -2388,6 +2388,37 @@ describe("with Supabase secrets", () => {
       assert.equal((await fetch(`${base}/demo/avatars/walt-hammond-96.png`)).status, 200);
     });
 
+    test("open demo: the account links keep a gap at phone and desk widths (Nov 27 QA)", async () => {
+      const browser = await chromium.launch();
+      try {
+        for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+          const ctx = await browser.newContext({ baseURL: base, viewport });
+          const page = await ctx.newPage();
+          // Live, Dan has a home page, so "My home page" sits beside Sign out; give him one here too.
+          await page.route("**/api/team/me", async (route) => {
+            const me = await (await route.fetch()).json();
+            await route.fulfill({ json: me && typeof me === "object" ? { ...me, path: me.path ?? "/demo/whammond" } : me });
+          });
+          await page.goto("/demo");
+          await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+          await page.locator(".account").getByRole("link", { name: "My home page" }).waitFor();
+          const out = page.locator(".account").getByRole("button", { name: "Sign out" });
+          await out.waitFor();
+          const links = page.locator(".account .text-link");
+          const boxes = [];
+          for (let i = 0; i < (await links.count()); i++) boxes.push(await links.nth(i).boundingBox());
+          for (let i = 1; i < boxes.length; i++) {
+            const [a, b] = [boxes[i - 1], boxes[i]];
+            const sameLine = Math.abs(a.y - b.y) < 4;
+            if (sameLine) assert.ok(b.x - (a.x + a.width) >= 8, `${viewport.width}px: a gap between the account links`);
+          }
+          await ctx.close();
+        }
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("open demo: an anonymous demo session can never read or write another church's data", async () => {
       const { who } = await openDemo();
       for (const path of ["/grace/dturner", "/grace/sam"]) {
