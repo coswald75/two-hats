@@ -22,7 +22,8 @@
 .pp-helper { margin: -2px 0 0; font-size: 12px; line-height: 16px; color: var(--th-text-3); }
 .pp-cell textarea { width: 100%; min-height: 7.5rem; resize: vertical; font: inherit; font-size: 14px; line-height: 21px; padding: 10px 12px; border: 1px solid var(--th-rule); border-radius: var(--th-radius-btn); background: #fbf8f1; color: var(--th-text); }
 .pp-cell textarea:focus-visible { outline: 2px solid var(--th-teal); outline-offset: 0; background: #fff; }
-.pp-hint { margin: 0; font-size: 12px; color: var(--th-text-3); }
+.pp-hint, .tf-sample { margin: 0; font-size: 12px; color: var(--th-text-3); }
+.tf-sample code { display: block; margin-top: 6px; word-break: break-all; }
 .pp-hint a { color: var(--th-teal); font-weight: 600; }
 .pp-status { margin: 0; min-height: 1em; font-size: 12px; color: var(--th-text-3); }
 .pp-import { display: flex; flex-wrap: wrap; gap: 6px; }

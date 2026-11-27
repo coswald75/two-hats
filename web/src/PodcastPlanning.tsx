@@ -3,7 +3,7 @@
 // drive (Monday, Wednesday, Friday) with the premade series, his time budget and Ship it.
 // Nothing here is public: a shipped episode goes only to the team's private feed.
 import { useEffect, useState } from "preact/hooks";
-import { ApiError, appleLink, connectorApi, feedApi, overcastLink, podcastApi, type TeamFeed, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
+import { ApiError, api, appleLink, connectorApi, feedApi, overcastLink, podcastApi, type TeamFeed, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
 import { EpisodeBuilder } from "./EpisodeBuilder";
 import "./podcast-planning.css";
 
@@ -114,6 +114,7 @@ function DayCard({ week, day, voicing, onShipped }: { week: PodcastWeek; day: Po
           </div>
         </>
       )}
+      <p class="pp-hint">Publishes this day's episode to the men's private feed.</p>
       <ShipButton week={week} day={day} voicing={voicing} onShipped={onShipped} />
       {a?.summary && (
         <details class="pp-notes-more">
@@ -237,9 +238,11 @@ export function TeamFeedCard() {
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [demo, setDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     feedApi.get().then((f) => { setFeed(f); setLoadedAt(new Date()); }, () => setFeed(null));
+    api.session().then((s) => setDemo(!!s.demo), () => setDemo(false));
   }, []);
   if (!feed || !feed.can_manage) return null;
   const make = async () => {
@@ -300,6 +303,8 @@ export function TeamFeedCard() {
               )}
             </div>
           </>
+        ) : demo ? (
+          <p class="tf-sample"><strong>Sample link:</strong> this is what your men would add in Apple Podcasts. The demo doesn't make real links. <code>https://twohats.example/feed/sample/podcast.xml</code></p>
         ) : (
           <button class="tf-btn solid" disabled={busy} onClick={make}>{busy ? "Making the link…" : "Make the team's feed link"}</button>
         )}
@@ -329,7 +334,11 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
   const [plan, setPlan] = useState<PodcastPlan | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [demoVisit, setDemoVisit] = useState(false);
   const [importers, setImporters] = useState<ConnectorView[]>([]);
+  useEffect(() => {
+    api.session().then((s) => setDemoVisit(!!s.demo), () => setDemoVisit(false));
+  }, []);
   useEffect(() => {
     connectorApi.list().then((r) => {
         const calendars = r.connectors.filter((c) => c.status === "connected" && c.provider !== "elevenlabs");
@@ -377,8 +386,14 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
           </nav>
           {!plan.voicing_ready && (
             <div class="pp-voicing" role="status">
-              <p>Voicing isn't connected yet. Everything you write is saved, and Ship it turns on once an ElevenLabs key is added.</p>
-              <a href="/connectors">Open Connectors</a>
+              {demoVisit ? (
+                <p>Voicing is resting right now in the demo; try again later or read the script.</p>
+              ) : (
+                <>
+                  <p>Voicing isn't connected yet. Everything you write is saved, and Ship it turns on once an ElevenLabs key is added.</p>
+                  <a href="/connectors">Open Connectors</a>
+                </>
+              )}
             </div>
           )}
           <WeekView

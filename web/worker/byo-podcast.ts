@@ -10,7 +10,9 @@ import { chicagoDay } from "./home";
 import { elevenLabsCreds } from "./elevenlabs";
 import { stripId3, type PodcastEnv } from "./podcast";
 import { memberChurches, TeamRefusal, type Viewer } from "./team";
-import { pieces, voiceText } from "./byo-text";
+import { DEMO_VOICE_CHARS_MAX } from "./demo-open";
+import { isOpenDemo } from "@two-hats/shared/identity";
+import { fitVoiceChars, pieces, voiceText } from "./byo-text";
 
 export const BYO_PROMPT_MAX = 2_000;
 export const BYO_WORDS_MAX = 3_000;
@@ -102,12 +104,20 @@ export async function byoView(env: ByoEnv, viewer: Viewer, scope?: ByoScope) {
   };
 }
 
+/** The same character cap the podcast page shows for a demo visit. Real churches have no cap here. */
+export function demoVoiceCharCap(viewer: Viewer): number | undefined {
+  return viewer.kind === "leader" && isOpenDemo(viewer.props) ? DEMO_VOICE_CHARS_MAX : undefined;
+}
+
 /** Asks the call worker (which holds the Anthropic key) for a script. */
 export async function byoScript(env: ByoEnv, viewer: Viewer, rawPrompt: string) {
   const v = requireByoLeader(env, viewer);
   const prompt = rawPrompt.trim();
   if (!prompt) throw new TeamRefusal(400, "Tell it what the episode should be about.");
   if (prompt.length > BYO_PROMPT_MAX) throw new TeamRefusal(400, `Keep the instructions under ${BYO_PROMPT_MAX.toLocaleString("en-US")} characters.`);
+  const maxChars = demoVoiceCharCap(v);
+  const limitNote = maxChars ? `\n\nKeep the spoken script under ${maxChars} characters.` : "";
+  const aimed = `${prompt.slice(0, BYO_PROMPT_MAX - limitNote.length)}${limitNote}`.trim();
   const token = (env.PODCAST_SCRIPT_TOKEN || env.ANNOUNCE_TOKEN)?.trim();
   const direct = env.PODCAST_SCRIPT_URL?.trim();
   if (!token || (!env.CALL_WORKER && !direct && !env.CALL_WORKER_URL?.trim())) throw new TeamRefusal(503, "Script writing isn't connected yet.");
@@ -116,7 +126,7 @@ export async function byoScript(env: ByoEnv, viewer: Viewer, rawPrompt: string) 
   const init: RequestInit = {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ church_id: v.r.church_id, church_name: v.r.church_name, prompt }),
+    body: JSON.stringify({ church_id: v.r.church_id, church_name: v.r.church_name, prompt: aimed }),
     signal: AbortSignal.timeout(170_000),
   };
   let response: Response;
@@ -127,7 +137,8 @@ export async function byoScript(env: ByoEnv, viewer: Viewer, rawPrompt: string) 
   }
   const data = (await response.json().catch(() => null)) as { script?: string; model?: string; error?: string } | null;
   if (!response.ok || typeof data?.script !== "string") throw new TeamRefusal(502, "The script writer couldn't finish that one. Try again, or shorten the instructions.");
-  return { script: data.script, words: wordCount(data.script), model: data.model ?? null };
+  const script = maxChars ? fitVoiceChars(data.script, maxChars) : data.script;
+  return { script, words: wordCount(script), model: data.model ?? null };
 }
 
 async function voicePiece(creds: { apiKey: string; voiceId: string; base: string }, text: string, previous: string, next: string): Promise<Uint8Array> {
@@ -156,7 +167,7 @@ export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string, s
   if (scope && text.length > scope.maxChars) throw new TeamRefusal(400, `In the demo, keep the script under ${scope.maxChars.toLocaleString("en-US")} characters (about ${Math.round(scope.maxChars / 6)} words). It's ${text.length.toLocaleString("en-US")}.`);
   const keep = scope?.keepSeconds ?? KEEP_SECONDS;
   const creds = await elevenLabsCreds(env, v.r.church_id);
-  if (!creds) throw new TeamRefusal(503, "Voicing isn't connected yet: add an ElevenLabs key on Connectors.");
+  if (!creds) throw new TeamRefusal(503, scope ? "Voicing is resting right now in the demo; try again later or read the script." : "Voicing isn't connected yet: add an ElevenLabs key on Connectors.");
   await spend(env, v.r.church_id, "voice");
   const parts = pieces(text);
   const audio: Uint8Array[] = [];

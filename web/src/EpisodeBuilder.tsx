@@ -293,6 +293,7 @@ export function EpisodeBuilder({ week }: { week: PodcastWeek }) {
 
       <section class="eb-card" aria-label="Your words">
         <h3>Roll your own</h3>
+        <p class="eb-help">Your own words.</p>
         <label class="pp-label" for="eb-intro">Your intro</label>
         <textarea id="eb-intro" rows={3} maxLength={4000} value={plan.intro} placeholder="Good morning, men. This one's on keeping the Sabbath when the shift runs long." onInput={(e) => patch({ intro: e.currentTarget.value })} />
         <label class="pp-label" for="eb-outro">Your outro</label>
@@ -423,7 +424,7 @@ export function EpisodeBuilder({ week }: { week: PodcastWeek }) {
 
       <section class="eb-card" aria-labelledby="eb-another">
         <h3 id="eb-another">Oh, and another thing</h3>
-        <p class="eb-help">A short extra near the end. Type it, or ask Two Hats to write it from what you put in the box. That uses the same script limit as Build your own.</p>
+        <p class="eb-help">A short add-on near the end. Type it, or ask Two Hats to write it. That uses the same script limit as Build your own.</p>
         <textarea id="eb-another-text" rows={3} maxLength={4000} aria-labelledby="eb-another" value={plan.another} placeholder="And one more thing: call one man this week." onInput={(e) => patch({ another: e.currentTarget.value })} />
         <button class="quiet" type="button" disabled={asking} onClick={askAnother}>{asking ? "Writing…" : "Write this line"}</button>
       </section>
@@ -452,8 +453,9 @@ export function EpisodeBuilder({ week }: { week: PodcastWeek }) {
         </ol>
         <div class="byo-row">
           <button class={overDemo ? "pp-ship-btn locked" : "pp-ship-btn"} type="button" disabled={voicing || !words.trim() || overDemo} onClick={voiceEpisode}>{voicing ? "Voicing with Brian…" : "Voice my words"}</button>
+          <span class="byo-meta">Brian is the AI narrator voice that reads your words aloud.</span>
           <button class="quiet" type="button" disabled={!fresh && plan.pieces.every((piece) => !piece.audio)} onClick={playThrough}>Play through</button>
-          <span class={overDemo ? "byo-meta pp-warn-small" : "byo-meta"}>{words.length.toLocaleString("en-US")} characters in your words{demo ? ` · demo limit ${demo.voice_chars.toLocaleString("en-US")}` : ""}</span>
+          <span class={overDemo ? "byo-meta pp-warn-small" : "byo-meta"}>{demo ? `${words.length.toLocaleString("en-US")} / ${demo.voice_chars.toLocaleString("en-US")} characters` : `${words.length.toLocaleString("en-US")} characters in your words`}</span>
         </div>
         {overDemo && <p class="pp-why">That's over the demo's character limit. Shorten the intro, the script, the extra line, or the outro.</p>}
         {error && <p class="error" role="alert">{error}</p>}
