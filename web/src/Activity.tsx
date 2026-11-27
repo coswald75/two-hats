@@ -5,6 +5,7 @@ import { formatDay } from "@two-hats/shared/activity";
 import { api, ApiError } from "./api";
 import "./activity.css";
 import { BackLink } from "./Brand";
+import { ErrorText } from "./ErrorText";
 
 export function Activity({ path, go }: { path: string; go: (to: string) => void }) {
   const [data, setData] = useState<ManActivity | null>(null);
@@ -30,7 +31,7 @@ export function Activity({ path, go }: { path: string; go: (to: string) => void 
         <p class="intro">What he's been using, and what he hasn't tried yet.</p>
       </header>
 
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <ErrorText text={error} />}
       {!data && !error && <div class="loading" aria-busy="true" aria-label="Loading activity"><div class="skeleton heading" /><div class="skeleton line" /><div class="skeleton line short" /></div>}
 
       {data && (

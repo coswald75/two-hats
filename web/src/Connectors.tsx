@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiError, connectorApi, type ConnectorView, type ElevenLabsCredits } from "./api";
 import "./connectors.css";
+import { ErrorText } from "./ErrorText";
 
 export const CONNECTORS_PATH = "/connectors";
 
@@ -106,7 +107,7 @@ function Card({ c, onChange, hiddenOnWeek }: { c: ConnectorView; onChange: () =>
           </div>
         )}
       </div>
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <ErrorText text={error} />}
     </section>
   );
 }
@@ -267,7 +268,7 @@ function ElevenCard({ c, onChange }: { c: ConnectorView; onChange: () => void })
           <p><span class="t">Test clip</span> · This is how your greeting will sound on the men's podcast.</p>
         </div>
       )}
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <ErrorText text={error} />}
     </section>
   );
 }
@@ -415,7 +416,7 @@ function IcalCard({ c, onChange }: { c: ConnectorView; onChange: () => void }) {
           </div>
         </details>
       )}
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <ErrorText text={error} />}
     </section>
   );
 }
@@ -450,7 +451,7 @@ export function Connectors() {
         <p class="intro">Connect the church calendar, and ElevenLabs for voicing, so This Week and Podcast Planning can use them.</p>
       </header>
       {banner && <p class={banner.ok ? "cx-banner ok" : "error"} role="status">{banner.text}</p>}
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <ErrorText text={error} />}
       {!list && !error && <div class="loading" aria-busy="true"><div class="skeleton line" /></div>}
       {list && (
         <div class="cx-grid">

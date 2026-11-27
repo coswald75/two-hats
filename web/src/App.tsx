@@ -19,6 +19,7 @@ import { Activity } from "./Activity";
 import { Library, LIBRARY_PATH } from "./Library";
 import { TeamBoard } from "./TeamBoard";
 import { BrandLockup } from "./Brand";
+import { ErrorText } from "./ErrorText";
 
 const POLL_MS = 15_000;
 
@@ -141,11 +142,14 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
     setActionError(null);
   }, [page, kickoff, onboarding, bots, connectors, library, pathname, activity]);
 
-  const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData }>) => {
+  const act = useCallback(async (item: ItemView, call: () => Promise<{ board: BoardData; message?: string }>) => {
     setBusy(item.id);
     setActionError(null);
     try {
-      setBoard((await call()).board);
+      const result = await call();
+      setBoard(result.board);
+      // The open demo answers Approve, Discard and Edit with a note instead of changing anything; say so.
+      if (result.message) setActionError(result.message);
       return true;
     } catch (failure) {
       setActionError(failed(failure));
@@ -265,10 +269,10 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
           </header>
         )}
         {!onboarding && stale && board && <p class="hint" role="status">Couldn't refresh just now. Showing the last update.</p>}
-        {!onboarding && actionError && <p class="error" role="alert">{actionError}</p>}
+        {!onboarding && actionError && <ErrorText text={actionError} />}
         {!onboarding && loadError && !board && (
           <div>
-            <p class="error" role="alert">{loadError}</p>
+            <ErrorText text={loadError} />
             <button class="quiet" onClick={() => { setLoadError(null); load(); }}>Try again</button>
           </div>
         )}
@@ -328,7 +332,7 @@ export function App() {
       <main class="signin">
         <div class="signin-panel">
           <p class="wordmark">Two Hats</p>
-          <p class="error" role="alert">{error}</p>
+          <ErrorText text={error} />
           <button class="quiet" onClick={check}>Try again</button>
         </div>
       </main>

@@ -11,6 +11,7 @@ import { currentLabel, defaults, LEVEL_LABEL, LEVELS, matches, type Level, type 
 import { PROVBOT_INVENTORY as INV } from "./provbot-inventory";
 import "./bots.css";
 import { BackLink } from "../Brand";
+import { ErrorText } from "../ErrorText";
 
 export const BOTS_PATHS = { index: "/bots", aa: "/bots/aa", web: "/bots/web" } as const;
 
@@ -156,7 +157,7 @@ function AaBot({ go, board }: { go: (path: string) => void; board: BoardData | n
           : "Changes here are saved for your church and the phone line uses them from the next call."}
         {flash && <span class="bot-saved" role="status"> Saved.</span>}
       </p>
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <ErrorText text={error} />}
       {!view && !error && <p class="hint">Loading the line's settings…</p>}
       {settings && (
         <>
@@ -315,7 +316,7 @@ function WebBot({ go, hideInternals }: { go: (path: string) => void; hideInterna
           {flash && <span class="bot-saved" role="status"> Saved.</span>}
         </p>
       </div>
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <ErrorText text={error} />}
       {hideInternals ? <DemoPermissions /> : <section class="bot-section" aria-labelledby="web-perms">
         <h2 id="web-perms">Permissions</h2>
         <p class="hint">

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError, appleLink, overcastLink, type ChatTurn } from "../api";
 import { home, type HomeData } from "./model";
+import { ErrorText } from "../ErrorText";
 
 const STARTERS = ["What time is Sunday service?", "What's coming up at church this week?", "What's the church office phone number?"];
 
@@ -59,7 +60,7 @@ function Chat({ firstName, own, churchName }: { firstName: string; own: boolean;
         {busy && <p class="chat-turn bot" aria-busy="true"><span class="chat-who">Web Bot</span>Looking that up…</p>}
         <div ref={end} />
       </div>
-      {error && <p class="hb-error" role="alert">{error}</p>}
+      {error && <ErrorText text={error} home />}
       <form class="hb-form" onSubmit={(e) => { e.preventDefault(); ask(draft); }}>
         <label class="hb-field">
           <span>Your question</span>
@@ -152,7 +153,7 @@ function PrepKing({ requester, demo }: { requester: { name: string; email: strin
           ) : (
             requester && <p class="hb-muted small">Sending as {requester.name || "you"}{requester.email ? ` (${requester.email})` : ""}. The brief comes to that email.</p>
           )}
-          {error && <p class="hb-error" role="alert">{error}</p>}
+          {error && <ErrorText text={error} home />}
           <button class="hb-btn" disabled={busy || !passage.trim() || demo}>{busy ? "Sending…" : "Send to Prep King"}</button>
         </form>
       )}

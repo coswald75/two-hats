@@ -9,6 +9,7 @@ import {
   savePcoSession,
 } from "./planning-center";
 import { guessMapping, peopleFromTable, readSpreadsheet, tableFromRows, parseCsv, type ColumnMapping } from "./spreadsheet";
+import { ErrorText } from "../ErrorText";
 
 const FIELDS: [keyof ColumnMapping, string][] = [
   ["firstName", "First name column"],
@@ -263,7 +264,7 @@ export function DatabaseSection({ database, onChange, locked = false }: { databa
           <p class="ob-nav"><button type="button" class="primary" onClick={applyMapping}>Use these columns</button></p>
         </div>
       )}
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <ErrorText text={error} />}
     </fieldset>
   );
 }
