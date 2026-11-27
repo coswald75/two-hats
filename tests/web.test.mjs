@@ -2524,7 +2524,7 @@ describe("with Supabase secrets", () => {
     test("open demo: the account links keep a gap at phone and desk widths (Nov 27 QA)", async () => {
       const browser = await chromium.launch();
       try {
-        for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+        for (const viewport of [{ width: 360, height: 780 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 1440, height: 900 }]) {
           const ctx = await browser.newContext({ baseURL: base, viewport });
           const page = await ctx.newPage();
           // Live, Dan has a home page, so "My home page" sits beside Sign out; give him one here too.
@@ -2544,6 +2544,14 @@ describe("with Supabase secrets", () => {
             const [a, b] = [boxes[i - 1], boxes[i]];
             const sameLine = Math.abs(a.y - b.y) < 4;
             if (sameLine) assert.ok(b.x - (a.x + a.width) >= 8, `${viewport.width}px: a gap between the account links`);
+          }
+          // Nov 27 QA: nothing in the account row sits on the demo banner or on the brand.
+          const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+          const bar = await page.locator(".demo-bar").boundingBox();
+          const brand = await page.locator(".sidebar .brand-lockup").boundingBox();
+          for (const box of boxes) {
+            assert.equal(overlaps(box, bar), false, `${viewport.width}px: an account link covers the demo banner`);
+            if (viewport.width <= 760) assert.equal(overlaps(box, brand), false, `${viewport.width}px: an account link covers the brand`);
           }
           await ctx.close();
         }
