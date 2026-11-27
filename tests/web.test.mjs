@@ -2153,6 +2153,7 @@ describe("with Supabase secrets", () => {
         for (const path of ["/study", "/settings", "/men", "/prep-king"]) {
           await page.goto(path);
           await page.getByRole("heading", { name: "That page isn't here", level: 1 }).waitFor();
+          await page.waitForFunction(() => document.title === "Page not found · Two Hats", null, { timeout: 5000 }).catch(() => {});
           assert.equal(await page.title(), "Page not found · Two Hats", path);
           assert.equal(await page.locator(".tab-link.active").count(), 0, path);
         }
