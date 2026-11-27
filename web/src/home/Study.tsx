@@ -213,7 +213,7 @@ function Palace({ content, data, reload }: { content: Content; data: HomeData; r
   return (
     <section aria-labelledby="palace-title">
       <h2 id="palace-title" class="hb-h2">The memory palace</h2>
-      <p class="hb-muted">One house, ten rooms, walked in the same order every time. Each spot holds one Bible fact for the Bible knowledge exam. {knownAll} of {total} spots are yours.</p>
+      <p class="hb-muted">An old way to remember: picture one house, ten rooms, walked in the same order every time. Each spot holds one Bible fact for the Bible knowledge exam. {knownAll} of {total} spots are yours.</p>
       <div class="hb-rooms">
         {content.palace.rooms.map((r) => {
           const k = r.loci.filter((l) => known(l.id)).length;
