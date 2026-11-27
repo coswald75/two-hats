@@ -137,7 +137,7 @@ function PrepKing({ requester, demo }: { requester: { name: string; email: strin
     <section class="hb-card" id="prep-king" aria-labelledby="prepking-title">
       <h2 id="prepking-title" class="hb-h2">Teaching Soon? Get a Prep King brief</h2>
       <p class="hb-muted">Name your text and get a written sermon-prep brief, built for you and sent by email. Warning: this prompt is quite powerful and will produce over 20 pages of material!</p>
-      {demo && <p class="hb-error" role="status">Prep King isn't available in the demo. The brief is sent by an outside service, and we can't add a note that this is fictional Demo Community Church data or keep Providence off that email. Nothing will be sent.</p>}
+      {demo && <div class="hb-soon-banner" role="status"><p>Prep King isn't available in the demo. The brief is sent by an outside service, and we can't mark it as fictional Demo Community Church data, so nothing will be sent.</p></div>}
       {sent ? (
         <>
           <p class="hb-status" role="status">Sent to Prep King. Your brief will come by email.</p>
@@ -153,7 +153,7 @@ function PrepKing({ requester, demo }: { requester: { name: string; email: strin
             requester && <p class="hb-muted small">Sending as {requester.name || "you"}{requester.email ? ` (${requester.email})` : ""}. The brief comes to that email.</p>
           )}
           {error && <p class="hb-error" role="alert">{error}</p>}
-          <button class="hb-btn" disabled={busy || !passage.trim() || (demo && !email.trim())}>{busy ? "Sending…" : "Send to Prep King"}</button>
+          <button class="hb-btn" disabled={busy || !passage.trim() || demo}>{busy ? "Sending…" : "Send to Prep King"}</button>
         </form>
       )}
     </section>

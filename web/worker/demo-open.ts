@@ -7,12 +7,12 @@
 // - Nothing else writes. Approving, sending, publishing, Ship it, settings and connectors
 //   are simulated or refused, so nothing reaches a real person and every visitor sees the same church.
 // - Prep King shows an email field but is not sent: the outside service would mail the brief itself,
-//   and we can't label it as fictional demo data or keep Providence off that email.
+//   and we can't mark it as fictional Demo Community Church data.
 import type { IdentityEnv } from "@two-hats/shared/identity";
 import { chicagoDay } from "./home";
 
 export const DEMO_READ_ONLY = "That's turned off in the demo, so the made-up church looks the same for every visitor. Nothing was saved or sent.";
-export const DEMO_PREPKING = "Prep King isn't available in the demo. The brief is sent by an outside service, and we can't add a note that this is fictional Demo Community Church data or keep Providence off that email. Nothing was sent.";
+export const DEMO_PREPKING = "Prep King isn't available in the demo. The brief is sent by an outside service, and we can't mark it as fictional Demo Community Church data, so nothing will be sent.";
 export const DEMO_DRAFT = "Demo: on a real church this would go to the men's app. Nothing was saved or sent.";
 
 export type DemoSpend = "chat" | "feedback" | "byo-script" | "byo-voice";
