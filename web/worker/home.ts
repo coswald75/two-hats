@@ -3,7 +3,7 @@
 // service client, scoped to the viewer's church; a man only ever writes rows as himself.
 import { serviceClient, type ServiceClient } from "@two-hats/shared/supabase";
 import { TeamRefusal, type TeamEnv, type TeamMan, type Viewer } from "./team";
-import { recordPageVisit } from "./activity";
+import { recordPageVisit, recordUsage } from "./activity";
 import curriculum from "./content/curriculum.json";
 
 export interface HomeEnv extends TeamEnv {
@@ -13,6 +13,13 @@ export interface HomeEnv extends TeamEnv {
 
 export const CONTENT = curriculum;
 const LAST_WEEK = 104;
+/** Weeks whose "Also this week" line names a self-sabotage test (the 🛡 items). */
+const checkWeeks = new Set(
+  (curriculum.path as { weeks: { from: number; to: number; touch?: string }[] }[])
+    .flatMap((p) => p.weeks)
+    .filter((w) => (w.touch ?? "").includes("\u{1F6E1}"))
+    .flatMap((w) => Array.from({ length: w.to - w.from + 1 }, (_, i) => w.from + i)),
+);
 
 type Db = ServiceClient;
 const fail = (what: string, error: { code?: string } | null) => {
@@ -238,7 +245,8 @@ export async function homeView(env: HomeEnv, viewer: Viewer, page: TeamMan) {
     study: {
       current_week: currentWeek(done, profile?.path_week),
       set_by_pastor: !!profile?.path_week,
-      marks: Object.fromEntries(marks.map((m) => [m.key, { status: m.status, body: m.body, shared: m.shared, at: m.updated_at }])),
+      // Another viewer (the pastor) never gets the words of an unshared answer or a phone practice.
+      marks: Object.fromEntries(marks.map((m) => [m.key, { status: m.status, body: own || m.shared ? m.body : null, shared: m.shared, at: m.updated_at }])),
     },
   };
 }
@@ -327,17 +335,18 @@ export async function markStudy(env: HomeEnv, viewer: Viewer, mark: StudyMark) {
   const self = actorId(viewer);
   const [kind, id] = mark.key.split(":");
   const week = Number(id);
-  const validWeek = (kind === "week" || kind === "answer") && Number.isInteger(week) && week >= 1 && week <= LAST_WEEK;
+  const validWeek = (kind === "week" || kind === "answer" || kind === "check") && Number.isInteger(week) && week >= 1 && week <= LAST_WEEK;
   const validLocus = kind === "locus" && LOCUS_IDS.has(id ?? "");
   const beat = kind === "rhythm" ? /^(\d{1,3})-(mon|wed|fri|bro)$/.exec(id ?? "") : null;
   const validBeat = !!beat && Number(beat[1]) >= 1 && Number(beat[1]) <= LAST_WEEK;
   if (!validWeek && !validLocus && !validBeat) throw new TeamRefusal(400, "That isn't a step on the path.");
+  if (kind === "check" && !checkWeeks.has(week)) throw new TeamRefusal(400, "That week has no self-sabotage check.");
   if (mark.status === "clear") {
     const { error } = await db.from("study_marks").delete().eq("church_id", viewer.r.church_id).eq("person_id", self).eq("key", mark.key);
     fail("Study clear", error);
     return { ok: true };
   }
-  const fits = ((kind === "week" || kind === "rhythm") && mark.status === "done") || (kind === "locus" && (mark.status === "known" || mark.status === "again")) || (kind === "answer" && mark.status === "answer");
+  const fits = ((kind === "week" || kind === "rhythm" || kind === "check") && mark.status === "done") || (kind === "locus" && (mark.status === "known" || mark.status === "again")) || (kind === "answer" && mark.status === "answer");
   if (!fits) throw new TeamRefusal(400, "That mark doesn't fit that step.");
   const body = kind === "answer" ? (mark.body ?? "").trim() : null;
   if (kind === "answer" && (!body || body.length > 6000)) throw new TeamRefusal(400, "Write your answer first, under 6,000 characters.");
@@ -346,6 +355,8 @@ export async function markStudy(env: HomeEnv, viewer: Viewer, mark: StudyMark) {
     { onConflict: "church_id,person_id,key" },
   );
   fail("Study write", error);
+  // The leader's Activity shows only that a check was used. Scores live in the check tool, never here.
+  if (kind === "check") await recordUsage(env, viewer.r.church_id, self, "Self check");
   return { ok: true };
 }
 

@@ -149,3 +149,54 @@ describe("leader handbook (Providence Web Bot only)", () => {
     assert.ok(sent.tools.some((t) => t.name === "leader_handbook"));
   });
 });
+
+describe("written exam feedback on the call worker", async () => {
+  const { handleExamFeedback, parseFeedback, outlineFor, FEEDBACK_SYSTEM } = await import("../call/src/agent/exam-feedback.ts");
+  const req = (body, token = TOKEN) =>
+    new Request("https://call.example/exam-feedback", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const good = { week: 6, question: "5-7 sentences: what we believe about Scripture and why it matters", answer: "Scripture is God's word." };
+  const modelText = JSON.stringify({
+    summary: "Warm and clear \u2014 add sufficiency. I'll be praying for you.",
+    points: [1, 2, 3, 4, 5, 6].map((i) => ({ point: `Point ${i}`, hit: i % 2 === 1, note: "Note." })),
+    verse: "2 Timothy 3:16-17",
+  });
+
+  test("needs the token and a real week, question, and answer", async () => {
+    assert.equal((await handleExamFeedback(req(good), {})).status, 503);
+    assert.equal((await handleExamFeedback(req(good, "wrong"), { ANNOUNCE_TOKEN: TOKEN })).status, 403);
+    assert.equal((await handleExamFeedback(req({ ...good, week: 0 }), { ANNOUNCE_TOKEN: TOKEN, ANTHROPIC_API_KEY: "k" })).status, 400);
+    assert.equal((await handleExamFeedback(req({ ...good, answer: "" }), { ANNOUNCE_TOKEN: TOKEN, ANTHROPIC_API_KEY: "k" })).status, 400);
+  });
+
+  test("five points, the lesson outline in the ask, an ESV verse fetched, no em dash, no prayer", async () => {
+    let sent;
+    const fetchImpl = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith("https://api.anthropic.com/")) {
+        sent = JSON.parse(init.body);
+        return Response.json({ content: [{ type: "text", text: `Here you go:\n${modelText}` }], stop_reason: "end_turn" });
+      }
+      if (url.includes("api.esv.org")) return Response.json({ canonical: "2 Timothy 3:16\u201317", passages: ["All Scripture is breathed out by God and profitable for teaching."] });
+      return Response.json([]);
+    };
+    const res = await handleExamFeedback(req(good), { ANNOUNCE_TOKEN: TOKEN, ANTHROPIC_API_KEY: "k", ESV_API_KEY: "e" }, { fetchImpl });
+    assert.equal(res.status, 200);
+    const { feedback } = await res.json();
+    assert.equal(feedback.points.length, 5);
+    assert.doesNotMatch(feedback.summary, /\u2014/);
+    assert.doesNotMatch(feedback.summary, /praying/i);
+    assert.equal(feedback.verse.reference.length > 0, true);
+    assert.match(feedback.verse.text ?? "", /breathed out/);
+    assert.equal(sent.system, FEEDBACK_SYSTEM);
+    assert.match(sent.messages[0].content, /five-move outline/);
+    assert.ok(outlineFor(6));
+    assert.equal(outlineFor(2), null);
+  });
+
+  test("a reply that isn't the JSON shape fails cleanly", async () => {
+    assert.equal(parseFeedback("no json here"), null);
+    assert.equal(parseFeedback('{"summary": "x", "points": []}'), null);
+    const fetchImpl = async () => Response.json({ content: [{ type: "text", text: "Sorry." }], stop_reason: "end_turn" });
+    assert.equal((await handleExamFeedback(req(good), { ANNOUNCE_TOKEN: TOKEN, ANTHROPIC_API_KEY: "k" }, { fetchImpl })).status, 502);
+  });
+});

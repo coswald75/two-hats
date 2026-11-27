@@ -18,7 +18,7 @@ export const USAGE_TOOLS = [
   "DRIVER plans",
   "Emailed reports",
   "Prep King",
-  "Self-check",
+  "Self check",
   "Long message",
 ] as const;
 export type UsageTool = (typeof USAGE_TOOLS)[number];
@@ -31,7 +31,7 @@ const WRITTEN_TOOLS = [
   "DRIVER plans",
   "Emailed reports",
   "Prep King",
-  "Self-check",
+  "Self check",
   "Long message",
 ] as const;
 
@@ -315,13 +315,13 @@ function buildUsed(src: ActivitySource, since: number): ActivityFeature[] {
     });
   }
 
-  const check = usesOf(src, "Self-check").filter((u) => inLast(u.at, since) || usesOf(src, "Self-check").length);
-  const checkAll = usesOf(src, "Self-check");
+  const check = usesOf(src, "Self check").filter((u) => inLast(u.at, since) || usesOf(src, "Self check").length);
+  const checkAll = usesOf(src, "Self check");
   if (checkAll.length) {
     const last = checkAll.map((u) => u.at).sort().at(-1)!;
     used.push({
-      tool: "Self-check",
-      note: "He completed it. Scores stay private unless he shares them, so they are not shown here.",
+      tool: "Self check",
+      note: "He ticked that he took the self-sabotage check. Scores stay in the check tool and never come into Two Hats.",
       last_used: last,
       count_label: "Completed, not shared",
       private: true,
@@ -348,7 +348,7 @@ const UNUSED_WHY: Record<string, string> = {
   "Prep King": "No study request sent",
   "Web Bot": "No questions recorded yet",
   "Emailed reports": "None emailed from the line",
-  "Self-check": "Hasn't tried this yet",
+  "Self check": "Hasn't tried this yet",
   "His page": "Hasn't opened his page yet",
   "Phone line": "No calls recorded yet",
   Texts: "No texts recorded yet",

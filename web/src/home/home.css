@@ -280,3 +280,13 @@ button.hb-tick.on { background: none; }
 /* The team feed card: steps under the add buttons. */
 .hb-steps { margin: 0.9rem 0 0.4rem; padding-left: 1.2rem; }
 .hb-steps li { margin: 0.2rem 0; }
+
+/* Study: written-exam feedback and the weekly self-sabotage check (Nov 27). */
+.hb-feedback p { margin: 0.3rem 0; white-space: normal; }
+.hb-points { list-style: none; padding: 0; margin: 0.5rem 0; white-space: normal; }
+.hb-points li { margin: 0.35rem 0; }
+.hb-points li b { display: inline-block; width: 1.2rem; color: var(--th-text-3); }
+.hb-points li.hit b { color: #14546f; }
+.hb-verse { font-style: normal; }
+.hb-check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-top: 0.4rem; }
+.hb-check-row .hb-muted { flex-basis: 100%; margin: 0; }
