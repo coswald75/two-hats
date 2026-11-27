@@ -4,6 +4,7 @@
 // AUDIO_KV (1 MiB chunks) for him to play back. It is NOT added to the team's feed or podcast_ships:
 // nothing here publishes. Drafts expire after 30 days. His prompt and script are never logged or stored
 // beyond the voiced audio itself.
+import { describeVoiceNote, type VoiceNoteInput } from "../src/builder-plan";
 import type { AudioItem } from "./audio";
 import { chicagoDay } from "./home";
 import { elevenLabsCreds } from "./elevenlabs";
@@ -35,7 +36,20 @@ export interface ByoScope { visitor: string; maxChars: number; keepSeconds: numb
 
 const draftsOf = (churchId: string, scope?: ByoScope) => (scope ? `${churchId}~${scope.visitor}` : churchId);
 
-interface ByoMeta { id: string; v: string; title: string; seconds: number; size: number; chunks: number; words: number; made_at: string }
+interface StoredPiece { title: string; audience: string; targets: string }
+interface ByoMeta {
+  id: string;
+  v: string;
+  title: string;
+  seconds: number;
+  size: number;
+  chunks: number;
+  words: number;
+  made_at: string;
+  for_label?: string | null;
+  targets_label?: string | null;
+  pieces?: StoredPiece[];
+}
 
 const metaKey = (churchId: string, id: string) => `byo:${churchId}:${id}`;
 const countKey = (churchId: string, kind: "script" | "voice", day: string) => `byo-count:${churchId}:${kind}:${day}`;
@@ -75,7 +89,16 @@ export async function byoView(env: ByoEnv, viewer: Viewer, scope?: ByoScope) {
     voicing_ready: !!(await elevenLabsCreds(env, church)),
     limits: { prompt_chars: BYO_PROMPT_MAX, script_words: BYO_WORDS_MAX, scripts_per_day: BYO_SCRIPTS_PER_DAY, voicings_per_day: BYO_VOICINGS_PER_DAY },
     ...(await usage(env, church)),
-    drafts: metas.slice(0, 10).map(({ id, title, seconds, words, made_at }) => ({ id, title, seconds, words, made_at })),
+    drafts: metas.slice(0, 10).map(({ id, title, seconds, words, made_at, for_label, targets_label, pieces }) => ({
+      id,
+      title,
+      seconds,
+      words,
+      made_at,
+      ...(for_label ? { for_label } : {}),
+      ...(targets_label ? { targets_label } : {}),
+      ...(pieces?.length ? { pieces } : {}),
+    })),
   };
 }
 
@@ -121,8 +144,11 @@ async function voicePiece(creds: { apiKey: string; voiceId: string; base: string
 const stampTitle = (at: Date) => `Build your own, ${at.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" })}`;
 
 /** Voices his edited script with Brian and saves it as a private draft. Never touches the feed. */
-export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string, scope?: ByoScope) {
+export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string, scope?: ByoScope, note?: VoiceNoteInput) {
   const v = requireByoLeader(env, viewer);
+  const roster = v.r.men.map((man) => ({ id: man.person_id, name: `${man.first_name} ${man.last_name}`.trim() }));
+  const noted = describeVoiceNote(note, roster);
+  if (noted && !noted.ok) throw new TeamRefusal(400, noted.error);
   const text = voiceText(rawScript);
   if (!text) throw new TeamRefusal(400, "There's no script to voice yet.");
   const words = wordCount(text);
@@ -148,9 +174,21 @@ export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string, s
   const chunks = Math.ceil(size / CHUNK);
   for (let i = 0; i < chunks; i++) await env.AUDIO_KV!.put(`a:${id}:${ver}:${i}`, whole.subarray(i * CHUNK, (i + 1) * CHUNK), { expirationTtl: keep });
   const now = new Date();
-  const meta: ByoMeta = { id, v: ver, title: stampTitle(now), seconds: Math.max(1, Math.round(size / BYTES_PER_SECOND)), size, chunks, words, made_at: now.toISOString() };
+  const stamped = stampTitle(now);
+  const title = noted?.ok ? `For ${noted.forLabel}: ${stamped}`.slice(0, 180) : stamped;
+  const meta: ByoMeta = {
+    id,
+    v: ver,
+    title,
+    seconds: Math.max(1, Math.round(size / BYTES_PER_SECOND)),
+    size,
+    chunks,
+    words,
+    made_at: now.toISOString(),
+    ...(noted?.ok ? { for_label: noted.forLabel, targets_label: noted.targetsLabel, pieces: noted.pieces } : {}),
+  };
   await env.AUDIO_KV!.put(metaKey(draftsOf(v.r.church_id, scope), id), JSON.stringify(meta), { expirationTtl: keep });
-  return { draft: { id, title: meta.title, seconds: meta.seconds, words, made_at: meta.made_at } };
+  return { draft: { id, title: meta.title, seconds: meta.seconds, words, made_at: meta.made_at, for_label: meta.for_label ?? null, targets_label: meta.targets_label ?? null, pieces: meta.pieces ?? [] } };
 }
 
 /** One of his church's voiced drafts, for the leader-only player. */

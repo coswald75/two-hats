@@ -1,5 +1,6 @@
 // ElevenLabs is a per-church API key (no OAuth). The key is sealed with CONNECTOR_KEY and kept
 // server side; the browser only ever sees the last four characters, the chosen voice, and credits.
+import { demoVoiceBase } from "../src/builder-plan";
 import { DEMO_CHURCH_ID } from "@two-hats/shared/seed";
 import { serviceClient } from "@two-hats/shared/supabase";
 import type { Props } from "@two-hats/shared/identity";
@@ -45,12 +46,13 @@ function isDemoBoard(env: ConnectorEnv, churchId: string) {
   return churchId === DEMO_CHURCH_ID || (!!fromEnv && churchId === fromEnv);
 }
 
-/** The API base this church may call. Null means the live API is blocked for the demo board. */
-export function elevenLabsBase(env: ConnectorEnv, churchId: string): string | null {
-  const explicit = env.ELEVENLABS_API_URL?.trim();
-  const live = !explicit || /api\.elevenlabs\.io/i.test(explicit);
-  if (isDemoBoard(env, churchId) && live) return null;
-  return explicit || "https://api.elevenlabs.io";
+/**
+ * The API base this church may call. For the demo board, setup (saving a key, the test clip) stays
+ * on a stand-in: null when the only URL would be the live API. Voicing is the exception, so a demo
+ * visitor can hear a private draft. Connector writes are still refused before they reach here.
+ */
+export function elevenLabsBase(env: ConnectorEnv, churchId: string, use: "setup" | "voice" = "setup"): string | null {
+  return demoVoiceBase(isDemoBoard(env, churchId), env.ELEVENLABS_API_URL, use);
 }
 
 function cleanKey(raw: string): string {
@@ -231,9 +233,9 @@ export async function forgetElevenLabs(env: ConnectorEnv, churchId: string) {
   await forgetMeta(env, churchId);
 }
 
-/** The key and voice Ship it should use. Null means voicing isn't connected. */
+/** The key and voice Ship it, and Build your own, should use. Null means voicing isn't connected. */
 export async function elevenLabsCreds(env: ConnectorEnv, churchId: string): Promise<{ apiKey: string; voiceId: string; base: string } | null> {
-  const base = elevenLabsBase(env, churchId);
+  const base = elevenLabsBase(env, churchId, "voice");
   if (missingFor(env, "elevenlabs").length) {
     // Fall through to the Worker secret when the table isn't available in tests? No: missing means no CONNECTOR_KEY/supabase.
   }
@@ -248,7 +250,8 @@ export async function elevenLabsCreds(env: ConnectorEnv, churchId: string): Prom
       return null;
     }
   }
-  // Fallback Worker secret: allowed for a real church, and for the demo board only against a stand-in.
+  // Fallback Worker secret. A real church uses it when no key is saved. The demo board uses it for
+  // voicing only (a private draft). Saving a key on the demo stays blocked.
   if (env.ELEVENLABS_API_KEY && base) {
     return { apiKey: env.ELEVENLABS_API_KEY, voiceId: BRIAN_VOICE_ID, base };
   }

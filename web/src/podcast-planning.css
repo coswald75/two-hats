@@ -128,3 +128,36 @@
 .byo-drafts ol { list-style: none; margin: 4px 0 0; padding: 0; }
 .byo-drafts li { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid var(--th-rule); }
 @media (max-width: 760px) { .byo { padding: 16px; } }
+.byo.in-builder { margin: 0; }
+
+/* Episode builder: one page for the pastor's words, premade pieces, and a private draft. */
+.eb { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.eb-head h2, .eb-card h3 { margin: 0; font-family: var(--th-serif); font-weight: 600; }
+.eb-head h2 { font-size: 22px; line-height: 28px; }
+.eb-card h3 { font-size: 18px; line-height: 24px; }
+.eb-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 20px 24px; background: var(--th-surface); border: 1px solid var(--th-rule); border-radius: var(--th-radius-card); }
+.eb-help, .eb-piece-meta, .eb-blurb { margin: 0; color: var(--th-text-3); font-size: 13px; line-height: 18px; }
+.eb-blurb { color: var(--th-text-2); }
+.eb-card textarea, .eb-once input, .eb-search input { width: 100%; font: inherit; font-size: 14px; line-height: 21px; padding: 10px 12px; border: 1px solid var(--th-rule); border-radius: var(--th-radius-btn); background: var(--th-paper); color: var(--th-text); }
+.eb-card textarea { resize: vertical; }
+.eb-card textarea:focus-visible, .eb-once input:focus-visible, .eb-search input:focus-visible { outline: 2px solid var(--th-teal); background: #fff; }
+.eb-who, .eb-checks, .eb-tabs, .eb-search, .eb-piece-top, .eb-piece-actions, .eb-results li { display: flex; flex-wrap: wrap; gap: 8px 14px; min-width: 0; }
+.eb-checks label, .eb-include, .eb-once { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; line-height: 20px; color: var(--th-text); }
+.eb-once { flex: 1 1 220px; }
+.eb-once input { flex: 1; min-width: 0; }
+.eb-tabs { gap: 8px; }
+.eb-tab { min-height: 40px; padding: 6px 12px; border: 0; border-radius: 999px; background: var(--th-surface); box-shadow: inset 0 0 0 1px var(--th-rule); color: var(--th-text-2); font: 600 13px/18px Inter, system-ui, sans-serif; cursor: pointer; }
+.eb-tab.on { background: var(--th-teal); color: var(--th-on-teal); box-shadow: none; }
+.eb-tab:focus-visible { outline: 3px solid var(--th-rust); outline-offset: 2px; }
+.eb-search { align-items: flex-end; }
+.eb-search label { flex: 1 1 220px; display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--th-teal); letter-spacing: 0.04em; text-transform: uppercase; }
+.eb-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.eb-results li { justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid var(--th-rule); }
+.eb-results li > div { flex: 1 1 180px; min-width: 0; }
+.eb-piece-title { margin: 0; font-size: 15px; line-height: 21px; font-weight: 600; }
+.eb-include { margin: 0; font-weight: 600; }
+.eb-rundown { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.eb-piece { list-style: decimal; }
+.eb-change summary { min-height: 32px; color: var(--th-teal); font-size: 13px; font-weight: 600; cursor: pointer; }
+.eb-saved { margin: 6px 0 8px; padding-left: 18px; color: var(--th-text-2); font-size: 13px; line-height: 18px; }
+@media (max-width: 760px) { .eb-card { padding: 16px; } }

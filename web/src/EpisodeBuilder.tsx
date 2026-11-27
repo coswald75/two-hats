@@ -1,0 +1,489 @@
+// One page for a custom episode: the pastor's own words, a Build your own script segment, premade
+// library pieces, public sermon audio, and teaching texts. Who it's for, and which weeks, are on the
+// episode and on each piece. Voicing reuses Build your own and stays a private draft.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import {
+  ApiError,
+  browseApi,
+  byoApi,
+  type BrowseCatalog,
+  type BrowseSermon,
+  type BrowseText,
+  type ByoDemoCaps,
+  type ByoDraft,
+  type PodcastWeek,
+  type VoiceNoteBody,
+} from "./api";
+import { BuildYourOwn } from "./BuildYourOwn";
+import {
+  PLAN_KEY,
+  blankPlan,
+  matchLibrary,
+  parsePlan,
+  publicAudioUrl,
+  spokenScript,
+  targetsLabel,
+  weekChoices,
+  weekLabel,
+  type EpisodePlan,
+  type LibraryEntry,
+  type PlanPiece,
+} from "./builder-plan";
+
+const titleCase = (slot: string) => slot.replace(/\b\w/g, (c) => c.toUpperCase());
+const mins = (seconds: number) => `${Math.max(1, Math.round(seconds / 60))} min`;
+
+function readPlan(anchor: string): EpisodePlan {
+  try {
+    const raw = localStorage.getItem(PLAN_KEY);
+    return parsePlan(raw ? JSON.parse(raw) : null, anchor);
+  } catch {
+    return blankPlan(anchor);
+  }
+}
+
+function PieceLine({ piece, men, weekOptions, onChange, onRemove, onPlay, playing }: {
+  piece: PlanPiece;
+  men: { id: string; name: string }[];
+  weekOptions: string[];
+  onChange: (next: PlanPiece) => void;
+  onRemove: () => void;
+  onPlay: () => void;
+  playing: boolean;
+}) {
+  const who = piece.audience === "men" ? men.filter((m) => piece.men.includes(m.id)).map((m) => m.name).join(", ") || "Pick a man" : "The whole team";
+  return (
+    <li class="eb-piece">
+      <div class="eb-piece-top">
+        <div>
+          <p class="eb-piece-title">{piece.title}</p>
+          <p class="eb-piece-meta">{piece.detail}</p>
+          <p class="eb-piece-meta">For {who}. {targetsLabel(piece.weeks, piece.once)}.</p>
+        </div>
+        <div class="eb-piece-actions">
+          {piece.audio && <button type="button" class="quiet" onClick={onPlay}>{playing ? "Playing" : "Play"}</button>}
+          <button type="button" class="text-link" onClick={onRemove}>Remove</button>
+        </div>
+      </div>
+      <details class="eb-change">
+        <summary>Change who and when</summary>
+        <WhoWhen
+          group={piece.key}
+          audience={piece.audience}
+          menIds={piece.men}
+          weeks={piece.weeks}
+          once={piece.once}
+          men={men}
+          weekOptions={[...new Set([...weekOptions, ...piece.weeks])]}
+          onAudience={(audience) => onChange({ ...piece, audience })}
+          onMen={(id, on) => onChange({ ...piece, men: on ? [...piece.men, id] : piece.men.filter((x) => x !== id) })}
+          onWeek={(week, on) => onChange({ ...piece, weeks: on ? [...piece.weeks, week] : piece.weeks.filter((x) => x !== week) })}
+          onOnce={(once) => onChange({ ...piece, once })}
+        />
+      </details>
+    </li>
+  );
+}
+
+function WhoWhen({ group, audience, menIds, weeks, once, men, weekOptions, onAudience, onMen, onWeek, onOnce }: {
+  group: string;
+  audience: "team" | "men";
+  menIds: string[];
+  weeks: string[];
+  once: string;
+  men: { id: string; name: string }[];
+  weekOptions: string[];
+  onAudience: (audience: "team" | "men") => void;
+  onMen: (id: string, on: boolean) => void;
+  onWeek: (week: string, on: boolean) => void;
+  onOnce: (once: string) => void;
+}) {
+  return (
+    <div class="eb-who">
+      <div class="eb-checks" role="radiogroup" aria-label="Who it's for">
+        <label><input type="radio" name={`${group}-who`} checked={audience === "team"} onChange={() => onAudience("team")} /> Whole team</label>
+        <label><input type="radio" name={`${group}-who`} checked={audience === "men"} onChange={() => onAudience("men")} /> Choose men</label>
+      </div>
+      {audience === "men" && (
+        <div class="eb-checks">
+          {men.length === 0 && <p class="eb-piece-meta">No men on the call line yet.</p>}
+          {men.map((man) => (
+            <label key={man.id}><input type="checkbox" checked={menIds.includes(man.id)} onChange={(e) => onMen(man.id, e.currentTarget.checked)} /> {man.name}</label>
+          ))}
+        </div>
+      )}
+      <div class="eb-checks">
+        {weekOptions.map((week) => (
+          <label key={week}><input type="checkbox" checked={weeks.includes(week)} onChange={(e) => onWeek(week, e.currentTarget.checked)} /> Week of {weekLabel(week)}</label>
+        ))}
+      </div>
+      <label class="eb-once">One-off name <input value={once} maxLength={80} placeholder="A custom episode" onInput={(e) => onOnce(e.currentTarget.value)} /></label>
+    </div>
+  );
+}
+
+export function EpisodeBuilder({ week }: { week: PodcastWeek }) {
+  const [plan, setPlan] = useState<EpisodePlan>(() => readPlan(week.week_start));
+  const [catalog, setCatalog] = useState<BrowseCatalog | null>(null);
+  const [library, setLibrary] = useState<LibraryEntry[]>([]);
+  const [libQ, setLibQ] = useState("");
+  const [sermonQ, setSermonQ] = useState("");
+  const [textQ, setTextQ] = useState("");
+  const [source, setSource] = useState<"library" | "sermons" | "texts" | "series">("library");
+  const [asking, setAsking] = useState(false);
+  const [voicing, setVoicing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<ByoDraft | null>(null);
+  const [demo, setDemo] = useState<ByoDemoCaps | null>(null);
+  const [playing, setPlaying] = useState<string | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const queue = useRef<{ key: string; src: string }[]>([]);
+  const queueAt = useRef(0);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PLAN_KEY, JSON.stringify(plan));
+    } catch {
+      // A full or blocked store still leaves the episode on the page for this visit.
+    }
+  }, [plan]);
+
+  const loadCatalog = (q?: string) => {
+    browseApi.catalog(q).then(setCatalog, () => setCatalog(null));
+  };
+  useEffect(() => {
+    loadCatalog();
+    fetch("/library/library.json").then((r) => (r.ok ? r.json() : [])).then((rows) => setLibrary(Array.isArray(rows) ? rows as LibraryEntry[] : []), () => setLibrary([]));
+    byoApi.view().then((view) => setDemo(view.demo ?? null), () => setDemo(null));
+  }, []);
+
+  const men = catalog?.men ?? [];
+  const weeks = weekChoices(week.week_start);
+  const patch = (next: Partial<EpisodePlan>) => setPlan((current) => ({ ...current, ...next }));
+  const libraryShown = useMemo(() => matchLibrary(library, libQ, 8), [library, libQ]);
+
+  const addPiece = (piece: PlanPiece) => {
+    setPlan((current) => {
+      if (current.pieces.some((item) => item.key === piece.key)) return { ...current, pieces: current.pieces.filter((item) => item.key !== piece.key) };
+      return { ...current, pieces: [...current.pieces, { ...piece, audience: current.audience, men: current.men, weeks: current.weeks, once: current.once }].slice(0, 24) };
+    });
+  };
+  const added = (key: string) => plan.pieces.some((piece) => piece.key === key);
+
+  const series = week.days.flatMap((day) => (day.aristoi?.segments ?? []).map((segment) => {
+    const fromLibrary = library.find((entry) => entry.id === segment.segment_id);
+    return {
+      key: `series:${day.date}:${segment.segment_id}`,
+      source: "series" as const,
+      title: `${titleCase(day.day === "mon" ? "Monday" : day.day === "wed" ? "Wednesday" : "Friday")}: ${titleCase(segment.slot)}`,
+      detail: segment.length ? `${segment.length} in this week's series` : "This week's series",
+      audio: publicAudioUrl(fromLibrary?.audio ?? null),
+      blurb: fromLibrary?.description ?? "",
+      audience: plan.audience,
+      men: plan.men,
+      weeks: plan.weeks,
+      once: plan.once,
+    };
+  }));
+
+  const note = (): VoiceNoteBody => ({
+    for: { kind: plan.audience, person_ids: plan.audience === "men" ? plan.men : [] },
+    targets: { weeks: plan.weeks, once: plan.once },
+    pieces: plan.pieces.map((piece) => ({
+      title: piece.title,
+      kind: piece.audience,
+      person_ids: piece.audience === "men" ? piece.men : [],
+      weeks: piece.weeks,
+      once: piece.once,
+    })),
+  });
+
+  const words = spokenScript([
+    plan.intro,
+    plan.includeScript ? plan.script : "",
+    plan.another,
+    plan.outro,
+  ]);
+  const overDemo = !!demo && words.length > demo.voice_chars;
+
+  const playSrc = (key: string, src: string | null) => {
+    const el = audio.current;
+    const safe = publicAudioUrl(src);
+    if (!el || !safe) return;
+    queue.current = [];
+    if (playing === key) {
+      el.pause();
+      setPlaying(null);
+      return;
+    }
+    el.src = safe;
+    el.play().then(() => setPlaying(key), () => setPlaying(null));
+  };
+
+  const playThrough = () => {
+    const items: { key: string; src: string }[] = [];
+    if (fresh) items.push({ key: fresh.id, src: byoApi.audioUrl(fresh.id) });
+    for (const piece of plan.pieces) {
+      const src = publicAudioUrl(piece.audio);
+      if (src) items.push({ key: piece.key, src });
+    }
+    queue.current = items;
+    queueAt.current = 0;
+    const first = items[0];
+    const el = audio.current;
+    if (!first || !el) return;
+    el.src = first.src;
+    el.play().then(() => setPlaying(first.key), () => setPlaying(null));
+  };
+
+  const askAnother = async () => {
+    setAsking(true);
+    setError(null);
+    try {
+      const prompt = plan.another.trim() || "Two or three spoken sentences to add near the end of the men's episode. One practical step. No prayer and no blessing in your own voice.";
+      const wrote = await byoApi.script(prompt);
+      patch({ another: wrote.script.slice(0, 4_000) });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't write that line. Try again.");
+    } finally {
+      setAsking(false);
+    }
+  };
+
+  const voiceEpisode = async () => {
+    if (!words.trim()) return;
+    setVoicing(true);
+    setError(null);
+    try {
+      const { draft } = await byoApi.voice(words, note());
+      setFresh(draft);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't voice the episode. Try again.");
+    } finally {
+      setVoicing(false);
+    }
+  };
+
+  return (
+    <div class="eb">
+      <header class="eb-head">
+        <p class="tf-kicker">Episode</p>
+        <h2>Build an episode</h2>
+        <p class="tf-lead">Write your own intro and outro, drop in premade pieces, and add one more thing at the end. Mix them in one episode. Brian voices your words as a private draft you can play here. Ship it, above, still publishes Monday, Wednesday, and Friday to the men's private feed.</p>
+      </header>
+
+      <section class="eb-card" aria-label="Who and when">
+        <h3>Who it's for, and when</h3>
+        <p class="eb-help">This is the default for the episode and for each new piece. A piece can go to this week, a later week, several weeks, or a one-off.</p>
+        <WhoWhen
+          group="episode"
+          audience={plan.audience}
+          menIds={plan.men}
+          weeks={plan.weeks}
+          once={plan.once}
+          men={men}
+          weekOptions={weeks}
+          onAudience={(audience) => patch({ audience })}
+          onMen={(id, on) => patch({ men: on ? [...plan.men, id] : plan.men.filter((x) => x !== id) })}
+          onWeek={(weekStart, on) => patch({ weeks: on ? [...plan.weeks, weekStart] : plan.weeks.filter((x) => x !== weekStart) })}
+          onOnce={(once) => patch({ once })}
+        />
+        <p class="eb-piece-meta">For {plan.audience === "men" ? men.filter((m) => plan.men.includes(m.id)).map((m) => m.name).join(", ") || "the men you pick" : "the whole team"}. {targetsLabel(plan.weeks, plan.once)}.</p>
+      </section>
+
+      <section class="eb-card" aria-label="Your words">
+        <h3>Roll your own</h3>
+        <label class="pp-label" for="eb-intro">Your intro</label>
+        <textarea id="eb-intro" rows={3} maxLength={4000} value={plan.intro} placeholder="Good morning, men. This one's on keeping the Sabbath when the shift runs long." onInput={(e) => patch({ intro: e.currentTarget.value })} />
+        <label class="pp-label" for="eb-outro">Your outro</label>
+        <textarea id="eb-outro" rows={3} maxLength={4000} value={plan.outro} placeholder="See you Sunday. Take one step this week." onInput={(e) => patch({ outro: e.currentTarget.value })} />
+      </section>
+
+      <section class="eb-card" aria-label="Premade pieces">
+        <h3>Premade pieces</h3>
+        <p class="eb-help">Turn a piece on to put it in this episode. The content library, preached sermons, and the teaching texts sit together here.</p>
+        <div class="eb-tabs" role="tablist" aria-label="Premade sources">
+          {(["library", "sermons", "texts", "series"] as const).map((tab) => (
+            <button key={tab} type="button" role="tab" aria-selected={source === tab} class={source === tab ? "eb-tab on" : "eb-tab"} onClick={() => setSource(tab)}>
+              {tab === "library" ? "Content library" : tab === "sermons" ? "Sermon audio" : tab === "texts" ? "Texts" : "This week's series"}
+            </button>
+          ))}
+        </div>
+        {source === "library" && (
+          <>
+            <label class="eb-search">Search the library <input type="search" value={libQ} placeholder="Title, series, topic" onInput={(e) => setLibQ(e.currentTarget.value)} /></label>
+            <ul class="eb-results">
+              {libraryShown.map((entry) => (
+                <li key={entry.id}>
+                  <div>
+                    <p class="eb-piece-title">{entry.title}</p>
+                    <p class="eb-piece-meta">{entry.row}{entry.series ? ` · ${entry.series}` : ""}{entry.duration ? ` · ${mins(entry.duration)}` : ""}{entry.status === "Script only" ? " · Script only" : ""}</p>
+                  </div>
+                  <button type="button" class={added(`library:${entry.id}`) ? "pp-ship-btn" : "quiet"} aria-pressed={added(`library:${entry.id}`)} onClick={() => addPiece({
+                    key: `library:${entry.id}`,
+                    source: "library",
+                    title: entry.title,
+                    detail: entry.row,
+                    audio: publicAudioUrl(entry.audio),
+                    blurb: entry.description,
+                    audience: "team",
+                    men: [],
+                    weeks: [],
+                    once: "",
+                  })}>{added(`library:${entry.id}`) ? "Added" : "Add"}</button>
+                </li>
+              ))}
+            </ul>
+            {library.length > 0 && libraryShown.length === 0 && <p class="eb-piece-meta">Nothing matches that.</p>}
+          </>
+        )}
+        {source === "sermons" && (
+          <>
+            <form class="eb-search" onSubmit={(e) => { e.preventDefault(); loadCatalog(sermonQ); }}>
+              <label>Search sermon audio <input type="search" value={sermonQ} placeholder="Title or series" onInput={(e) => setSermonQ(e.currentTarget.value)} /></label>
+              <button class="quiet" type="submit">Search</button>
+            </form>
+            {!catalog?.sermons_ready && <p class="eb-piece-meta">Sermon audio isn't available from this board right now. The content library still is.</p>}
+            <ul class="eb-results">
+              {(catalog?.sermons ?? []).map((sermon: BrowseSermon) => (
+                <li key={sermon.id}>
+                  <div>
+                    <p class="eb-piece-title">{sermon.title}</p>
+                    <p class="eb-piece-meta">{[sermon.preacher, sermon.series, sermon.date, sermon.seconds ? mins(sermon.seconds) : ""].filter(Boolean).join(" · ")}</p>
+                  </div>
+                  <button type="button" class={added(`sermon:${sermon.id}`) ? "pp-ship-btn" : "quiet"} aria-pressed={added(`sermon:${sermon.id}`)} onClick={() => addPiece({
+                    key: `sermon:${sermon.id}`,
+                    source: "sermon",
+                    title: sermon.title,
+                    detail: sermon.preacher,
+                    audio: publicAudioUrl(sermon.audio),
+                    blurb: sermon.blurb,
+                    audience: "team",
+                    men: [],
+                    weeks: [],
+                    once: "",
+                  })}>{added(`sermon:${sermon.id}`) ? "Added" : "Add"}</button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {source === "texts" && (
+          <>
+            <form class="eb-search" onSubmit={(e) => { e.preventDefault(); loadCatalog(textQ); }}>
+              <label>Search texts <input type="search" value={textQ} placeholder="A doctrine, a book, a preacher" onInput={(e) => setTextQ(e.currentTarget.value)} /></label>
+              <button class="quiet" type="submit">Search</button>
+            </form>
+            <p class="eb-help">Sermon notes and the teaching library. A text has no audio of its own. It stays in the episode as something to assign, or you can fold a short line into your own words.</p>
+            {!catalog?.texts_ready && textQ.trim() && <p class="eb-piece-meta">The teaching texts aren't available from this board right now.</p>}
+            {!textQ.trim() && <p class="eb-piece-meta">Search for a word to see texts.</p>}
+            <ul class="eb-results">
+              {(textQ.trim() ? catalog?.texts ?? [] : []).map((text: BrowseText) => (
+                <li key={`${text.kind}:${text.id}`}>
+                  <div>
+                    <p class="eb-piece-title">{text.title}</p>
+                    <p class="eb-piece-meta">{text.kind === "library" ? "Teaching library" : "Sermon notes"}{text.author ? ` · ${text.author}` : ""}</p>
+                    <p class="eb-blurb">{text.blurb}</p>
+                  </div>
+                  <button type="button" class={added(`text:${text.kind}:${text.id}`) ? "pp-ship-btn" : "quiet"} aria-pressed={added(`text:${text.kind}:${text.id}`)} onClick={() => addPiece({
+                    key: `text:${text.kind}:${text.id}`,
+                    source: "text",
+                    title: text.title,
+                    detail: text.author,
+                    audio: null,
+                    blurb: text.blurb,
+                    audience: "team",
+                    men: [],
+                    weeks: [],
+                    once: "",
+                  })}>{added(`text:${text.kind}:${text.id}`) ? "Added" : "Add"}</button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {source === "series" && (
+          <ul class="eb-results">
+            {series.length === 0 && <li><p class="eb-piece-meta">No premade episode for this week. Page to a week that has one, or use the library.</p></li>}
+            {series.map((piece) => (
+              <li key={piece.key}>
+                <div>
+                  <p class="eb-piece-title">{piece.title}</p>
+                  <p class="eb-piece-meta">{piece.detail}</p>
+                </div>
+                <button type="button" class={added(piece.key) ? "pp-ship-btn" : "quiet"} aria-pressed={added(piece.key)} onClick={() => addPiece(piece)}>{added(piece.key) ? "Added" : "Add"}</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <label class="eb-include"><input type="checkbox" checked={plan.includeScript} onChange={(e) => patch({ includeScript: e.currentTarget.checked })} /> Include the Build your own script in this episode</label>
+      <BuildYourOwn embedded scriptText={plan.script} onScript={(script) => patch({ script })} voiceNote={note()} />
+
+      <section class="eb-card" aria-labelledby="eb-another">
+        <h3 id="eb-another">Oh, and another thing</h3>
+        <p class="eb-help">A short extra near the end. Type it, or ask Two Hats to write it from what you put in the box. That uses the same script limit as Build your own.</p>
+        <textarea id="eb-another-text" rows={3} maxLength={4000} aria-labelledby="eb-another" value={plan.another} placeholder="And one more thing: call one man this week." onInput={(e) => patch({ another: e.currentTarget.value })} />
+        <button class="quiet" type="button" disabled={asking} onClick={askAnother}>{asking ? "Writing…" : "Write this line"}</button>
+      </section>
+
+      <section class="eb-card" aria-label="This episode">
+        <h3>This episode</h3>
+        <p class="eb-help">Show order: your intro, the pieces you added, the script segment if it's included, the extra line, then your outro. Voice my words reads your intro, script, extra line, and outro in that order. Play through plays that draft, then each recording.</p>
+        <ol class="eb-rundown">
+          {plan.intro.trim() && <li>Your intro. For {plan.audience === "team" ? "the whole team" : "the men you picked"}.</li>}
+          {plan.pieces.map((piece, index) => (
+            <PieceLine
+              key={piece.key}
+              piece={piece}
+              men={men}
+              weekOptions={weeks}
+              playing={playing === piece.key}
+              onPlay={() => playSrc(piece.key, piece.audio)}
+              onRemove={() => patch({ pieces: plan.pieces.filter((item) => item.key !== piece.key) })}
+              onChange={(next) => patch({ pieces: plan.pieces.map((item, i) => (i === index ? next : item)) })}
+            />
+          ))}
+          {plan.includeScript && plan.script.trim() && <li>Script segment, included.</li>}
+          {plan.another.trim() && <li>Oh, and another thing.</li>}
+          {plan.outro.trim() && <li>Your outro.</li>}
+          {!plan.intro.trim() && plan.pieces.length === 0 && !plan.script.trim() && !plan.another.trim() && !plan.outro.trim() && <li class="eb-piece-meta">Nothing in the episode yet.</li>}
+        </ol>
+        <div class="byo-row">
+          <button class={overDemo ? "pp-ship-btn locked" : "pp-ship-btn"} type="button" disabled={voicing || !words.trim() || overDemo} onClick={voiceEpisode}>{voicing ? "Voicing with Brian…" : "Voice my words"}</button>
+          <button class="quiet" type="button" disabled={!fresh && plan.pieces.every((piece) => !piece.audio)} onClick={playThrough}>Play through</button>
+          <span class={overDemo ? "byo-meta pp-warn-small" : "byo-meta"}>{words.length.toLocaleString("en-US")} characters in your words{demo ? ` · demo limit ${demo.voice_chars.toLocaleString("en-US")}` : ""}</span>
+        </div>
+        {overDemo && <p class="pp-why">That's over the demo's character limit. Shorten the intro, the script, the extra line, or the outro.</p>}
+        {error && <p class="error" role="alert">{error}</p>}
+        {fresh && (
+          <div class="byo-fresh" role="status">
+            <p><strong>{fresh.title}</strong>{fresh.targets_label ? ` · ${fresh.targets_label}` : ""} · private draft</p>
+            {fresh.pieces && fresh.pieces.length > 0 && (
+              <ul class="eb-saved">
+                {fresh.pieces.map((piece) => <li key={piece.title}>{piece.title}. For {piece.audience}. {piece.targets}.</li>)}
+              </ul>
+            )}
+            <audio controls preload="metadata" src={byoApi.audioUrl(fresh.id)} />
+          </div>
+        )}
+      </section>
+      <audio
+        ref={audio}
+        preload="none"
+        hidden
+        onEnded={() => {
+          const next = queue.current[queueAt.current + 1];
+          if (!next || !audio.current) {
+            setPlaying(null);
+            return;
+          }
+          queueAt.current += 1;
+          audio.current.src = next.src;
+          audio.current.play().then(() => setPlaying(next.key), () => setPlaying(null));
+        }}
+      />
+    </div>
+  );
+}
