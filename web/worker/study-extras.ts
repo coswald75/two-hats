@@ -41,7 +41,6 @@ export interface ExamFeedback {
 
 /** He asks for feedback on his own written answer. Private: it goes back to him only. */
 export async function examFeedback(env: StudyEnv, viewer: Viewer, ask: { week: number; answer: string }): Promise<{ feedback: ExamFeedback; left: number }> {
-  if (viewer.kind === "leader" && !viewer.man) throw new TeamRefusal(403, "Feedback is for a man's own answer.");
   const self = actorId(viewer);
   const week = weekFor(ask.week);
   if (!week?.prompt) throw new TeamRefusal(400, "That week has no exam question.");
