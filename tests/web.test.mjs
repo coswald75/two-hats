@@ -1401,6 +1401,8 @@ describe("with Supabase secrets", () => {
   let base;
   // A stand-in for ElevenLabs: nothing here spends credits. Each reply is an ID3 tag plus a marker byte run.
   const ELEVEN_KEY = randomBytes(12).toString("hex");
+  // The real leader's own saved ElevenLabs key, which the open demo voices with (Nov 27).
+  const PROVIDENCE_ELEVEN_KEY = `sk_${randomBytes(16).toString("hex")}`;
   const voiced = [];
   let eleven;
   let scripter;
@@ -1490,7 +1492,7 @@ describe("with Supabase secrets", () => {
       req.on("data", (d) => (raw += d));
       req.on("end", () => {
         const url = new URL(req.url, "http://localhost");
-        const ok = req.headers["xi-api-key"] === ELEVEN_KEY;
+        const ok = req.headers["xi-api-key"] === ELEVEN_KEY || req.headers["xi-api-key"] === PROVIDENCE_ELEVEN_KEY;
         if (!ok) {
           res.writeHead(401, { "content-type": "application/json" });
           return res.end(JSON.stringify({ detail: { status: "invalid_api_key" } }));
@@ -1507,7 +1509,7 @@ describe("with Supabase secrets", () => {
             { voice_id: "pNInz6obpgDQGcFmaJgB", name: "Adam" },
           ] }));
         }
-        voiced.push({ url: req.url, key: true, body: JSON.parse(raw || "null") });
+        voiced.push({ url: req.url, key: true, which: req.headers["xi-api-key"] === PROVIDENCE_ELEVEN_KEY ? "providence" : "secret", body: JSON.parse(raw || "null") });
         res.writeHead(200, { "content-type": "audio/mpeg" });
         res.end(Buffer.concat([id3, voiceBytes(voiced.length)]));
       });
@@ -2537,6 +2539,9 @@ describe("with Supabase secrets", () => {
           await page.locator(".account").getByRole("link", { name: "My home page" }).waitFor();
           const out = page.locator(".account").getByRole("button", { name: "Sign out" });
           await out.waitFor();
+          // Measure once the lockup image and fonts have settled, so nothing moves mid-measure.
+          await page.waitForLoadState("networkidle");
+          await page.evaluate(async () => { await document.fonts.ready; await Promise.all([...document.images].map((img) => img.complete ? null : img.decode().catch(() => null))); });
           const links = page.locator(".account .text-link");
           const boxes = [];
           for (let i = 0; i < (await links.count()); i++) boxes.push(await links.nth(i).boundingBox());
@@ -2705,6 +2710,42 @@ describe("with Supabase secrets", () => {
       const view = await (await who.get("/api/team/podcast/byo")).json();
       assert.equal(view.demo.voicings_per_visitor, 1);
       assert.deepEqual(view.drafts, [], "a visitor sees only his own drafts");
+    });
+
+    test("open demo: voicing uses the real leader's saved ElevenLabs connector, keeps its caps, and never shows the key", async () => {
+      // The real leader saves his own key on Connectors (sealed with CONNECTOR_KEY).
+      const { who: sam } = await signInAs(SAM_USER);
+      assert.equal((await sam.post("/api/connectors/elevenlabs/connect", { api_key: PROVIDENCE_ELEVEN_KEY })).status, 200);
+      try {
+        const { who } = await openDemo();
+        const ip = { "cf-connecting-ip": "203.0.113.97" };
+        const view = await (await who.fetch("/api/team/podcast/byo", { headers: ip })).json();
+        assert.equal(view.voicing_ready, true);
+        assert.equal(view.demo.voice_chars, 1500);
+        assert.equal(view.demo.voicings_per_visitor, 1);
+        assert.ok(!JSON.stringify(view).includes(PROVIDENCE_ELEVEN_KEY), "no key in the page data");
+        // Over the 1,500-character cap is refused before any voicing.
+        const before = voiced.length;
+        const long = await who.post("/api/team/podcast/byo/voice", { script: "Rest is a gift. ".repeat(120) }, ip);
+        assert.equal(long.status, 400);
+        assert.equal(voiced.length, before, "nothing was sent to the voice service");
+        const made = await who.post("/api/team/podcast/byo/voice", { script: "Rest is a gift from God. Take it this week." }, ip);
+        const text = await made.text();
+        assert.equal(made.status, 200, text);
+        assert.ok(voiced.length > before, "the voice service was called");
+        assert.ok(voiced.slice(before).every((v) => v.which === "providence"), "the demo voiced with the real leader's connector, not the Worker secret");
+        assert.ok(!text.includes(PROVIDENCE_ELEVEN_KEY) && !text.includes(ELEVEN_KEY), "no key in the response");
+        // One voicing per visitor.
+        const again = await who.post("/api/team/podcast/byo/voice", { script: "One more short word." }, ip);
+        assert.equal(again.status, 429);
+        assert.ok(!(await again.text()).includes(PROVIDENCE_ELEVEN_KEY));
+        // The demo still can't read or change the real leader's connector.
+        assert.equal((await who.post("/api/connectors/elevenlabs/connect", { api_key: "x".repeat(20) })).status, 403);
+        const list = await (await who.get("/api/connectors")).text();
+        assert.ok(!list.includes(`"key_last4":"${PROVIDENCE_ELEVEN_KEY.slice(-4)}"`), "the demo doesn't see the real key's last four");
+      } finally {
+        assert.equal((await sam.post("/api/connectors/elevenlabs/disconnect", {})).status, 200);
+      }
     });
 
     test("open demo: no demo cookie grants a real church, and /demo ends a real session first", async () => {

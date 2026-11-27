@@ -85,6 +85,14 @@ export async function openDemoLeaderProps(env: IdentityEnv): Promise<Props | nul
   return found && found.church_id === demoChurchId(env) ? { ...found, user_id: DEMO_OPEN_LEADER_ID } : null;
 }
 
+/** The real leader's church (LEADER_EMAIL), looked up the same way sign-in does. Null when unset or ambiguous. */
+export async function leaderChurchId(env: IdentityEnv): Promise<string | null> {
+  const email = env.LEADER_EMAIL?.trim();
+  if (!email || !supabaseConfigured(env)) return null;
+  const found = await leaderByEmail(env, email);
+  return found?.church_id ?? null;
+}
+
 export const demoPasscodeMatches = (env: IdentityEnv, passcode: string) => secretMatches(passcode, env.DEMO_LEADER_PASSCODE!);
 
 /** The demo leader, only if his address leads the demo church and nothing else. */

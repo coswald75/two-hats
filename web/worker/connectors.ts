@@ -7,6 +7,8 @@ import type { Props } from "@two-hats/shared/identity";
 
 export interface ConnectorEnv {
   OAUTH_KV: KVNamespace;
+  /** The real leader; the demo board voices with his church's saved ElevenLabs key. */
+  LEADER_EMAIL?: string;
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   /** base64 of 32 random bytes: encrypts the stored tokens. */
