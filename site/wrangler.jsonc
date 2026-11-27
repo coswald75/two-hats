@@ -8,6 +8,7 @@
   // Do not wrangler deploy this Worker without Chris's direct OK. Preview with:
   // wrangler versions upload
   "workers_dev": false,
+  "preview_urls": true,
   "routes": [
     { "pattern": "twohats.app", "custom_domain": true },
     { "pattern": "www.twohats.app", "custom_domain": true }
