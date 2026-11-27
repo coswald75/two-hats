@@ -194,6 +194,9 @@ export interface ByoDemoCaps {
   voicings_per_visitor: number;
   voicings_per_day: number;
   scripts_per_visitor: number;
+  /** This visitor's voicings left today, and the whole demo's. */
+  voicings_left_mine: number;
+  voicings_left_all: number;
 }
 export interface VoiceNoteBody {
   for?: { kind: "team" | "men"; person_ids?: string[] };

@@ -172,7 +172,8 @@ export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string, s
   const keep = scope?.keepSeconds ?? KEEP_SECONDS;
   const creds = await elevenLabsCreds(env, v.r.church_id);
   if (!creds) throw new TeamRefusal(503, scope ? "Voicing is resting right now in the demo; try again later or read the script." : "Voicing isn't connected yet: add an ElevenLabs key on Connectors.");
-  await spend(env, v.r.church_id, "voice");
+  // The open demo is counted per visitor and for the whole demo before it gets here (DEMO_CAPS).
+  if (!scope) await spend(env, v.r.church_id, "voice");
   const parts = pieces(text);
   const audio: Uint8Array[] = [];
   // In order, one at a time, so each piece hears the words around it and the voice stays even.
