@@ -249,6 +249,7 @@ export function DatabaseSection({ database, onChange, locked = false, demo = fal
         />
       )}
 
+      {note && <p class="notice" role="status">{note}</p>}
       {database.fileName && <p class="details">File: {database.fileName}</p>}
       {database.status === "connected" && database.directory.length > 0 && (
         <p class="notice" role="status">Read {database.directory.length} {database.directory.length === 1 ? "person" : "people"} from {database.label}. The team lookup will use this list.</p>
@@ -270,7 +271,6 @@ export function DatabaseSection({ database, onChange, locked = false, demo = fal
           <p class="ob-nav"><button type="button" class="primary" onClick={applyMapping}>Use these columns</button></p>
         </div>
       )}
-      {note && <p class="notice" role="status">{note}</p>}
       {error && <p class="error" role="alert">{error}</p>}
     </fieldset>
   );
