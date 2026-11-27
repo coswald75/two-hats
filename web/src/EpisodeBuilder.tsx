@@ -12,6 +12,7 @@ import {
   type BrowseText,
   type ByoDemoCaps,
   type ByoDraft,
+  type ByoView,
   type PodcastWeek,
   type VoiceNoteBody,
 } from "./api";
@@ -136,7 +137,15 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
   const [voicing, setVoicing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fresh, setFresh] = useState<ByoDraft | null>(null);
-  const [demo, setDemo] = useState<ByoDemoCaps | null>(null);
+  const [byo, setByo] = useState<ByoView | null>(null);
+  const demo: ByoDemoCaps | null = byo?.demo ?? null;
+  const refreshByo = async () => {
+    try {
+      setByo(await byoApi.view());
+    } catch {
+      // A failed refresh leaves the counts and drafts already on the page.
+    }
+  };
   const [playing, setPlaying] = useState<string | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
   const queue = useRef<{ key: string; src: string }[]>([]);
@@ -156,7 +165,7 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
   useEffect(() => {
     loadCatalog();
     fetch("/library/library.json").then((r) => (r.ok ? r.json() : [])).then((rows) => setLibrary(Array.isArray(rows) ? rows as LibraryEntry[] : []), () => setLibrary([]));
-    byoApi.view().then((view) => setDemo(view.demo ?? null), () => setDemo(null));
+    refreshByo();
   }, []);
 
   const men = catalog?.men ?? [];
@@ -284,8 +293,7 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
       setError(e instanceof ApiError ? e.message : "Couldn't voice the episode. Try again.");
     } finally {
       setVoicing(false);
-      // The demo's counter moves with each voicing (or a refusal); show what's left now.
-      if (demo) byoApi.view().then((view) => setDemo(view.demo ?? null), () => undefined);
+      await refreshByo();
     }
   };
 
@@ -437,7 +445,7 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
       </section>
 
       <label class="eb-include"><input type="checkbox" checked={plan.includeScript} onChange={(e) => patch({ includeScript: e.currentTarget.checked })} /> Include the Build your own script in this episode</label>
-      <BuildYourOwn embedded scriptText={plan.script} onScript={(script) => patch({ script })} voiceNote={note()} />
+      <BuildYourOwn embedded scriptText={plan.script} onScript={(script) => patch({ script })} voiceNote={note()} view={byo} onRefresh={refreshByo} />
 
       <section class="eb-card" aria-labelledby="eb-another">
         <h3 id="eb-another">Oh, and another thing</h3>
