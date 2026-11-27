@@ -189,7 +189,7 @@ export function BrotherCard({ data, reload, go, today }: { data: HomeData; reloa
           </div>
         )}
         {own && cheering && (
-          <form class="hb-form" onSubmit={async (e) => { e.preventDefault(); if (await run(() => home.post("cheer", cheer.trim(), b.person_id, false), `Sent. ${b.first_name} will see it on the wall.`)) setCheering(false); }}>
+          <form class="hb-form" onSubmit={async (e) => { e.preventDefault(); if (await run(() => home.post("cheer", cheer.trim(), b.person_id, false), `Sent. ${b.first_name} will see it on his page.`)) setCheering(false); }}>
             <label class="hb-field"><span>Your cheer (the brothers will see it)</span><textarea rows={2} maxLength={1000} value={cheer} onInput={(e) => setCheer(e.currentTarget.value)} /></label>
             <div class="hb-row">
               <button class="hb-btn" disabled={busy || !cheer.trim()}>Send cheer</button>
@@ -218,11 +218,10 @@ export function BrotherCard({ data, reload, go, today }: { data: HomeData; reloa
             </button>
           )}
           {!cheering && <button class={latest?.kind === "prayer" ? "hb-btn ghost" : "hb-btn"} onClick={() => { setCheer(`Cheering you on this week, ${b.first_name}.`); setCheering(true); }}>Cheer {b.first_name}</button>}
-          {go && <button class="hb-link small" onClick={() => go("brothers")}>The wall</button>}
         </div>
       )}
       {own && cheering && (
-        <form class="hb-form" onSubmit={async (e) => { e.preventDefault(); if (await run(() => home.post("cheer", cheer.trim(), b.person_id, false), `Sent. ${b.first_name} will see it on the wall.`)) setCheering(false); }}>
+        <form class="hb-form" onSubmit={async (e) => { e.preventDefault(); if (await run(() => home.post("cheer", cheer.trim(), b.person_id, false), `Sent. ${b.first_name} will see it on his page.`)) setCheering(false); }}>
           <label class="hb-field"><span>Your cheer (the brothers will see it)</span><textarea rows={2} maxLength={1000} value={cheer} onInput={(e) => setCheer(e.currentTarget.value)} /></label>
           <div class="hb-row">
             <button class="hb-btn" disabled={busy || !cheer.trim()}>Send cheer</button>

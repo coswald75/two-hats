@@ -296,11 +296,11 @@ const BROTHERHOOD = [
   "Pray for {b} by name on your drive, then send him one line saying you did.",
   "Send {b} one sentence about something God is doing in him that you've noticed.",
   "Ask {b} how his week at work is really going, and listen to the whole answer.",
-  "Post one win from your week on the wall, so the brothers can rejoice with you.",
+  "Text {b} one win from your week, so he can rejoice with you.",
   "Call {b} for five minutes on the way home. Ask, \"How can I pray for you?\"",
-  "Cheer a brother on the wall for something specific you saw him do.",
+  "Tell {b} something specific you saw him do well this week.",
   "Trade this week's exam question with {b}: you ask, he answers, then switch.",
-  "Share a prayer request on the wall. Let your brothers carry it with you.",
+  "Share a prayer request with {b}. Let him carry it with you.",
 ];
 
 const SHEPHERDING = [

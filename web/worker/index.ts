@@ -323,7 +323,7 @@ const byoScriptSchema = z.object({ prompt: z.string().max(BYO_PROMPT_MAX + 200) 
 const byoVoiceSchema = z.object({ script: z.string().max(BYO_CHARS_MAX + 2_000) });
 const careSchema = z.object({ who: z.string().max(100), note: z.string().max(1_000).optional() });
 const careIdSchema = z.object({ id: z.string().uuid() });
-const chatSchema = z.object({ messages: z.array(z.object({ role: z.string().max(20), content: z.string().max(5_000) })).max(40) });
+const chatSchema = z.object({ messages: z.array(z.object({ role: z.string().max(20), content: z.string().max(10_000) })).max(80) });
 
 async function teamRoute(request: Request, env: Env, url: URL) {
   const { pathname } = url;

@@ -5,7 +5,13 @@ import { home, type HomeData } from "./model";
 
 const STARTERS = ["What time is Sunday service?", "What's coming up at church this week?", "What's the church office phone number?"];
 
-function Chat({ firstName, own }: { firstName: string; own: boolean }) {
+/** What the Web Bot is plugged into. Providence's own pages say so; the made-up demo church makes no Providence claim. */
+export function webBotBlurb(churchName: string): string {
+  if (/providence/i.test(churchName)) return "This bot is plugged into many of Providence's admin sources and also a pretty expansive theological database collected by Chris. Chat away!";
+  return `This bot is plugged into ${churchName || "the church"}'s admin sources (made up for the demo) and also a pretty expansive theological database collected by Chris. Chat away!`;
+}
+
+function Chat({ firstName, own, churchName }: { firstName: string; own: boolean; churchName: string }) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,7 +29,7 @@ function Chat({ firstName, own }: { firstName: string; own: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      const { reply } = await api.teamChat(next);
+      const { reply } = await api.teamChat(next.slice(-40));
       setTurns([...next, { role: "assistant", content: reply }]);
     } catch (failure) {
       setError(failure instanceof ApiError ? failure.message : "Something went wrong. Please try again.");
@@ -37,7 +43,7 @@ function Chat({ firstName, own }: { firstName: string; own: boolean }) {
   return (
     <section class="hb-card" aria-labelledby="chat-title">
       <h2 id="chat-title" class="hb-h2">Ask the Web Bot</h2>
-      <p class="hb-muted">Service times, events, phone numbers and addresses at church. {own ? "" : `This is ${firstName}'s page; the bot answers as you.`}</p>
+      <p class="hb-muted">{webBotBlurb(churchName)}{own ? "" : ` This is ${firstName}'s page; the bot answers as you.`}</p>
       <div class="chat-log" aria-live="polite">
         {turns.length === 0 && (
           <div class="chat-starters">
@@ -57,7 +63,7 @@ function Chat({ firstName, own }: { firstName: string; own: boolean }) {
       <form class="hb-form" onSubmit={(e) => { e.preventDefault(); ask(draft); }}>
         <label class="hb-field">
           <span>Your question</span>
-          <textarea rows={2} value={draft} maxLength={1500} onInput={(e) => setDraft(e.currentTarget.value)}
+          <textarea rows={2} value={draft} maxLength={6000} onInput={(e) => setDraft(e.currentTarget.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(draft); } }} />
         </label>
         <button class="hb-btn" disabled={busy || !draft.trim()}>{busy ? "Asking…" : "Ask"}</button>
@@ -100,7 +106,6 @@ function Feed() {
 /** Request a Prep King brief. Sent only when he presses the button; his name and email come from his sign-in. */
 function PrepKing({ requester }: { requester: { name: string; email: string } | null }) {
   const [passage, setPassage] = useState("");
-  const [sunday, setSunday] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -112,7 +117,7 @@ function PrepKing({ requester }: { requester: { name: string; email: string } | 
     setBusy(true);
     setError(null);
     try {
-      await api.prepKing({ passage, sunday: sunday || undefined, notes: notes || undefined });
+      await api.prepKing({ passage, notes: notes || undefined });
       setSent(true);
     } catch (failure) {
       setError(failure instanceof ApiError ? failure.message : "Couldn't send that. Please try again.");
@@ -123,17 +128,16 @@ function PrepKing({ requester }: { requester: { name: string; email: string } | 
 
   return (
     <section class="hb-card" id="prep-king" aria-labelledby="prepking-title">
-      <h2 id="prepking-title" class="hb-h2">Preaching soon? Get a Prep King brief</h2>
-      <p class="hb-muted">Name your text and get a written sermon-prep brief, built for you and sent by email.</p>
+      <h2 id="prepking-title" class="hb-h2">Teaching Soon? Get a Prep King brief</h2>
+      <p class="hb-muted">Name your text and get a written sermon-prep brief, built for you and sent by email. Warning: this prompt is quite powerful and will produce over 20 pages of material!</p>
       {sent ? (
         <>
           <p class="hb-status" role="status">Sent to Prep King. Your brief will come by email.</p>
-          <button type="button" class="hb-btn ghost" onClick={() => { setSent(false); setPassage(""); setSunday(""); setNotes(""); }}>Request another</button>
+          <button type="button" class="hb-btn ghost" onClick={() => { setSent(false); setPassage(""); setNotes(""); }}>Request another</button>
         </>
       ) : (
         <form class="hb-form" onSubmit={submit}>
           <label class="hb-field"><span>Passage</span><input type="text" value={passage} required maxLength={200} placeholder="e.g. Romans 8:28-39" onInput={(e) => setPassage(e.currentTarget.value)} /></label>
-          <label class="hb-field"><span>Sunday date (optional)</span><input type="date" value={sunday} min="2025-01-01" max="2028-12-31" onInput={(e) => setSunday(e.currentTarget.value)} /></label>
           <label class="hb-field"><span>Notes (optional)</span><textarea rows={3} value={notes} maxLength={2000} placeholder="Series, audience, anything Prep King should know" onInput={(e) => setNotes(e.currentTarget.value)} /></label>
           {requester && <p class="hb-muted small">Sending as {requester.name || "you"}{requester.email ? ` (${requester.email})` : ""}. The brief comes to that email.</p>}
           {error && <p class="hb-error" role="alert">{error}</p>}
@@ -165,7 +169,7 @@ export function Tools({ data, path }: { data: HomeData; path: string }) {
         </a>
       )}
       {data.me.own && <Feed />}
-      <Chat firstName={data.me.first_name} own={data.me.own} />
+      <Chat firstName={data.me.first_name} own={data.me.own} churchName={data.church.name} />
       <PrepKing requester={requester} />
       <section class="hb-card" aria-labelledby="install">
         <h2 id="install" class="hb-h2">Put Two Hats on your home screen</h2>

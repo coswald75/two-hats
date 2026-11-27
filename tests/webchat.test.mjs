@@ -1,7 +1,8 @@
 // The Web Bot's answer path on the call worker, and the home page address rules. Every name is fake.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { cleanTurns, handleWebChat } from "../call/src/agent/webchat.ts";
+import { cleanTurns, handleWebChat, MAX_TURNS, WEB_MAX_TOKENS } from "../call/src/agent/webchat.ts";
+import { handbookAllowed, handbookKey, handbookTool, searchHandbook } from "../call/src/agent/handbook.ts";
 import { assignHandles, churchPathSlug, handleBase, parseHomePath } from "../packages/shared/src/team.ts";
 
 const CHURCH = "11111111-2222-4333-8444-555555555555";
@@ -82,5 +83,69 @@ describe("/webchat", () => {
     assert.doesNotMatch(reply, /\u2014/);
     assert.doesNotMatch(reply, /I'll be praying/i);
     assert.match(reply, /10:30/);
+  });
+});
+
+describe("Web Bot, loosened for long studies (Nov 27)", () => {
+  test("keeps up to 40 turns and long turns", () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `turn ${i} ${"x".repeat(6000)}` }));
+    many.push({ role: "user", content: "last" });
+    const turns = cleanTurns(many);
+    assert.ok(turns.length >= 39 && turns.length <= 40);
+    assert.ok(turns.some((t) => t.content.length > 6000));
+    assert.equal(MAX_TURNS, 40);
+  });
+
+  test("asks the model for a long answer, and the web line lifts the two-sentence rule", async () => {
+    let sent;
+    const fetchImpl = async (input, init) => {
+      if (String(input).startsWith("https://api.anthropic.com/")) {
+        sent = JSON.parse(init.body);
+        return Response.json({ content: [{ type: "text", text: "A long study." }], stop_reason: "end_turn" });
+      }
+      return Response.json([]);
+    };
+    await handleWebChat(post(ask), { ANNOUNCE_TOKEN: TOKEN, ANTHROPIC_API_KEY: "k" }, { data: fakeData(known), fetchImpl });
+    assert.equal(sent.max_tokens, WEB_MAX_TOKENS);
+    assert.ok(WEB_MAX_TOKENS >= 4000);
+    assert.match(sent.system, /does not apply here/);
+    assert.ok(!sent.tools.some((t) => t.name === "leader_handbook"), "no handbook for another church");
+  });
+});
+
+describe("leader handbook (Providence Web Bot only)", () => {
+  const PROV = "62f1aae3-b639-4a6e-9ada-358dbdff774e";
+  const kv = (text) => ({ get: async (key) => (key === handbookKey(PROV) ? text : null) });
+  const doc = "# Handbook\nIntro\n## 9. Greeter Team\n- Leads: Pat Sample\n- Arrive 30 minutes early.\n## 7. Communion Ministry\n- Prepare the table.\n";
+
+  test("only a known Providence man with the store bound, never the demo", () => {
+    const env = { CHURCH_DOCS: kv(doc) };
+    assert.equal(handbookAllowed(env, { ...known, churchId: PROV }), true);
+    assert.equal(handbookAllowed(env, { ...known, churchId: PROV, demo: true }), false);
+    assert.equal(handbookAllowed(env, { ...known, churchId: CHURCH }), false);
+    assert.equal(handbookAllowed(env, { ...known, churchId: PROV, known: false }), false);
+    assert.equal(handbookAllowed({}, { ...known, churchId: PROV }), false);
+  });
+
+  test("search returns the matching section, and an empty query lists sections", async () => {
+    assert.match(searchHandbook(doc, "greeter arrive"), /Arrive 30 minutes early/);
+    assert.doesNotMatch(searchHandbook(doc, "greeter arrive"), /Prepare the table/);
+    assert.match(searchHandbook(doc, ""), /Greeter Team; 7\. Communion Ministry/);
+    assert.match(await handbookTool({ CHURCH_DOCS: kv(doc) }, { ...known, churchId: PROV }, "communion"), /Prepare the table/);
+    assert.match(await handbookTool({ CHURCH_DOCS: kv(doc) }, { ...known, churchId: PROV, demo: true }, "communion"), /not available/);
+  });
+
+  test("the Providence web chat offers the handbook tool", async () => {
+    let sent;
+    const fetchImpl = async (input, init) => {
+      if (String(input).startsWith("https://api.anthropic.com/")) {
+        sent = JSON.parse(init.body);
+        return Response.json({ content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" });
+      }
+      return Response.json([]);
+    };
+    const prov = { ...known, churchId: PROV };
+    await handleWebChat(post({ ...ask, church_id: PROV }), { ANNOUNCE_TOKEN: TOKEN, ANTHROPIC_API_KEY: "k", CHURCH_DOCS: kv(doc) }, { data: fakeData(prov), fetchImpl });
+    assert.ok(sent.tools.some((t) => t.name === "leader_handbook"));
   });
 });

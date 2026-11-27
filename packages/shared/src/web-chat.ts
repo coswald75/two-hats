@@ -18,7 +18,7 @@ export async function askWebBot(env: CallAnnouncementEnv, input: { church_id: st
     method: "POST",
     headers: { authorization: `Bearer ${env.ANNOUNCE_TOKEN!.trim()}`, "content-type": "application/json" },
     body: JSON.stringify(input),
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(180_000),
   };
   let response: Response;
   try {

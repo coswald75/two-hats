@@ -16,6 +16,9 @@
   // workers.dev only. A custom domain would be a DNS change, which needs Chris's OK.
   "workers_dev": true,
   "services": [{ "binding": "WEB_WORKER", "service": "two-hats-web" }],
+  // Church documents for the Providence Web Bot (the leader handbook, phones and private emails stripped).
+  // Loaded with `wrangler kv key put`, never committed here.
+  "kv_namespaces": [{ "binding": "CHURCH_DOCS", "id": "d6891732c0c648308c33dec26a06a595" }],
   // Texted replies are on (A2P campaign verified Nov 23 2026). Set this to "false" and deploy to stop them.
   // Voice: ElevenLabs "Brian" on v4 Turbo. Rollback: AGENT_TTS_PROVIDER "Amazon", AGENT_VOICE "Joanna-Neural",
   // AGENT_GREETING_MODE "gather", then npx wrangler deploy.

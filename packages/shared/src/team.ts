@@ -57,5 +57,5 @@ export interface ChatTurn {
   content: string;
 }
 
-export const CHAT_TURN_MAX = 1_500;
-export const CHAT_TURNS_MAX = 12;
+export const CHAT_TURN_MAX = 8_000;
+export const CHAT_TURNS_MAX = 40;

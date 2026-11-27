@@ -2955,16 +2955,19 @@ describe("with Supabase secrets", () => {
         await page.screenshot({ path: `${OUT}home-reader.png` });
         await page.getByRole("button", { name: "← Back" }).click();
         await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Brothers" }).click();
-        await page.getByRole("heading", { name: "The wall" }).waitFor();
         await page.getByRole("heading", { name: "Who did you care for?" }).waitFor();
         await page.getByRole("heading", { name: "Two by two" }).waitFor();
-        await page.getByLabel("Which brother?").selectOption({ label: "Ben Okafor" });
-        await page.getByLabel(/What did you see God doing/).fill("Ben led the prayer meeting with real warmth.");
-        await page.getByRole("button", { name: "Post" }).click();
-        await page.getByText("Ben led the prayer meeting with real warmth.").waitFor();
+        // The wall is off the Brothers tab (Chris, Nov 27 review).
+        assert.equal(await page.getByRole("heading", { name: "The wall" }).count(), 0);
+        assert.equal(await page.getByText("Be the first. Cheer a brother by name.").count(), 0);
+        assert.equal(await page.getByLabel("Which brother?").count(), 0);
         await page.screenshot({ path: `${OUT}home-brothers.png`, fullPage: true });
         await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Tools" }).click();
         await page.getByRole("heading", { name: "Ask the Web Bot" }).waitFor();
+        await page.getByText(/admin sources .*theological database collected by Chris\. Chat away!/).waitFor();
+        await page.getByRole("heading", { name: /Teaching Soon\? Get a Prep King brief/ }).waitFor();
+        await page.getByText(/Warning: this prompt is quite powerful and will produce over 20 pages of material!/).waitFor();
+        assert.equal(await page.getByText(/Sunday date/).count(), 0, "no Sunday date field");
         await page.getByRole("link", { name: /Call the church line/ }).waitFor();
         await page.screenshot({ path: `${OUT}home-tools.png`, fullPage: true });
         assert.equal(await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Lead" }).count(), 0, "no Lead tab for a man");
