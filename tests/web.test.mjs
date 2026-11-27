@@ -2455,6 +2455,36 @@ describe("with Supabase secrets", () => {
       }
     });
 
+    test("open demo: slow loads say what is loading instead of a blank grey block (Nov 27 QA)", async () => {
+      const browser = await chromium.launch();
+      try {
+        const ctx = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+        const page = await ctx.newPage();
+        await page.goto("/demo");
+        await page.getByRole("heading", { name: "This Week", level: 1 }).waitFor();
+        // Hold the slow reads until the loading line has been seen.
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        await page.route(/\/api\/(team\/lead|board)(\?|$)/, async (route) => { await held; await route.continue(); });
+        await page.goto("/drafts");
+        await page.getByRole("status").filter({ hasText: "Loading drafts…" }).waitFor();
+        release();
+        await page.getByRole("heading", { name: "Drafts", level: 1 }).waitFor();
+        await page.getByRole("status").filter({ hasText: "Loading drafts…" }).waitFor({ state: "detached" });
+        let releaseLead;
+        const heldLead = new Promise((resolve) => { releaseLead = resolve; });
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+        await page.route(/\/api\/team\/lead(\?|$)/, async (route) => { await heldLead; await route.continue(); });
+        await page.goto("/demo/whammond#lead");
+        await page.getByRole("status").filter({ hasText: /^Loading your team/ }).waitFor();
+        releaseLead();
+        await page.getByRole("status").filter({ hasText: /^Loading your team/ }).waitFor({ state: "detached" });
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      } finally {
+        await browser.close();
+      }
+    });
+
     test("open demo: /demo with no cookie lands on Dan's This Week board, and every man's page opens as his pastor", async () => {
       const { response, who, set } = await openDemo();
       assert.equal(response.status, 302);

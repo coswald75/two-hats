@@ -49,6 +49,8 @@
 .hb-soon-banner p { margin: 0; max-width: 40rem; }
 .hb-status { margin-top: 0.6rem; color: var(--th-teal-dark); font-weight: 500; }
 .hb-skeleton { height: 9rem; border-radius: 14px; background: linear-gradient(90deg, #f2ede1, #f8f4ea, #f2ede1); background-size: 200% 100%; animation: hb-shimmer 1.2s infinite; width: min(40rem, 100%); }
+.hb-loading { display: grid; gap: 8px; }
+.hb-loading > p { margin: 0; }
 @keyframes hb-shimmer { to { background-position: -200% 0; } }
 
 .hb-note { padding: 0; overflow: hidden; border-left: 4px solid var(--th-rust); }

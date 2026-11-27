@@ -72,12 +72,13 @@ function weekTitle(board: Pick<BoardData, "week_of">) {
   return `${fmt(start, { month: "long", day: "numeric" })} to ${fmt(end, sameMonth ? { day: "numeric" } : { month: "long", day: "numeric" })}`;
 }
 
-function Skeleton() {
+function Skeleton({ label }: { label: string }) {
   return (
-    <div class="loading" aria-busy="true" aria-label="Loading the board">
-      <div class="skeleton heading" />
-      <div class="skeleton line" />
-      <div class="skeleton line short" />
+    <div class="loading" aria-busy="true">
+      <div class="skeleton heading" aria-hidden="true" />
+      <div class="skeleton line" aria-hidden="true" />
+      <div class="skeleton line short" aria-hidden="true" />
+      <p class="loading-text" role="status" aria-live="polite">{label}</p>
     </div>
   );
 }
@@ -287,7 +288,7 @@ function Board({ session, onSignedOut, homePath }: { session: Session; onSignedO
             <button class="quiet" onClick={() => { setLoadError(null); load(); }}>Try again</button>
           </div>
         )}
-        {!onboarding && !board && !loadError && <Skeleton />}
+        {!onboarding && !board && !loadError && <Skeleton label={page.tab === "drafts" ? "Loading drafts…" : page.tab === "team" ? "Loading the team…" : "Loading the board…"} />}
         {!onboarding && board && actions && (
           <>
             {!activity && page.tab === "week" && !kickoff && <WeekPage board={board} go={go} photos={photos} />}
