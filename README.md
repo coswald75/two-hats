@@ -15,7 +15,7 @@ It opens Demo Community Church, a made-up church, as its senior pastor, Dan Merc
 What the demo will and won't do:
 
 - Nothing is saved and nothing is sent. Approving a draft, sending a note, Ship it, Prep King, settings and connectors are simulated or turned off, so every visitor sees the same church and no message reaches a real person.
-- The AI tools work, with small daily caps per visitor: Web Bot questions, exam feedback, and Build your own scripts and one short voiced draft. Your voiced drafts are visible only to you and expire in a day.
+- The AI tools work, with small daily caps per visitor: Web Bot questions, exam feedback, and Build your own scripts. Each visitor can voice up to 3 short drafts a day. Your voiced drafts are visible only to you and expire in a day.
 - Every real church stays behind its own sign-in. The demo session can only ever reach the demo church.
 
 Do not use a live church login, real member data, or real prayer requests in a demo, screenshot, or video.

@@ -93,6 +93,14 @@ All application code in this repository was committed on or after October 30, 20
 
 Demo and sample data used for judging should come from the open `/demo` path (the fictional Demo Community Church, with no sign-in), not from a live church login.
 
+## November 27, 2026 (in the window)
+
+Work committed on November 27 is in the official build window and is entered for judging. That day's pull requests (#70–#108) added the open public demo at /demo, a new twohats.app landing, board design updates, study exam feedback, and demo-line report changes, plus later QA, podcast voicing, and landing copy work. Pull requests #84 and #93 were opened that day and closed unmerged.
+
+### Self Sabotage Stopper (update)
+
+The October 30 plan listed Self Sabotage Stopper questions as pre-existing. Those questions and the original tool were not imported into this repository. What was added on November 27 is a weekly self-sabotage check button on the Study path and a private "I took it" tick on Activity (cf185ece, PR #71, Nov 27 8:26 AM CT). The demo church does not link the real self-sabotage tool; it shows a note instead, and the "I took it" tick still works (a50babad, PR #72, Nov 27 8:28 AM CT).
+
 ## How to verify
 
 ```sh
