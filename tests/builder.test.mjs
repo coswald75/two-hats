@@ -17,6 +17,10 @@ import {
   sermonHits,
   sermonPath,
   fitDemoSpoken,
+  episodeScript,
+  narratorExcerpt,
+  segmentIdOf,
+  spokenFromScript,
   spokenScript,
   withNewDraft,
 } from "../web/src/builder-plan.ts";
@@ -176,5 +180,42 @@ describe("the call announcement's week", () => {
     assert.equal(weekLabel("not a date"), "not a date");
     const ical = readFileSync(new URL("../web/worker/ical.ts", import.meta.url), "utf8");
     assert.match(ical, /for the week of \$\{weekLabel\(weekStart\)\}/);
+  });
+});
+
+describe("episode script preview", () => {
+  test("show order is intro, pieces, script, extra line, outro, and recordings are not voiced", () => {
+    const lines = episodeScript({
+      intro: "Good morning, men.",
+      outro: "See you Sunday.",
+      script: "Keep the Sabbath.",
+      includeScript: true,
+      another: "Call one brother.",
+      pieces: [
+        { key: "series:2026-11-30:a-steward-who-longs-for-the-king", source: "series", title: "A Steward Who Longs for the King", audio: null },
+        { key: "text:library:watson", source: "text", title: "The First Commandment", detail: "Thomas Watson", blurb: "Have no other gods. Fear Him, and love Him, and trust Him." },
+      ],
+    });
+    assert.deepEqual(lines.map((line) => line.kind), ["spoken", "recording", "excerpt", "spoken", "spoken", "spoken"]);
+    assert.deepEqual(lines.map((line) => line.label), ["Your intro", "A Steward Who Longs for the King", "The First Commandment (short reading)", "Build your own script", "Oh, and another thing", "Your outro"]);
+    assert.equal(lines[1].segment_id, "a-steward-who-longs-for-the-king");
+    assert.match(lines[2].text, /Thomas Watson/);
+    assert.match(lines[2].text, /Have no other gods/);
+    const spoken = spokenFromScript(lines);
+    assert.equal(spoken.includes("A recording:"), false);
+    assert.match(spoken, /Good morning, men/);
+    assert.match(spoken, /Keep the Sabbath/);
+    assert.match(spoken, /Call one brother/);
+    assert.match(spoken, /See you Sunday/);
+  });
+
+  test("a series key yields a segment id, and a long blurb is cut at a sentence", () => {
+    assert.equal(segmentIdOf("series", "series:2026-11-30:00-palace-refresher"), "00-palace-refresher");
+    assert.equal(segmentIdOf("library", "library:x", "not valid"), null);
+    const long = `${"Word. ".repeat(80)}And the last sentence goes on ${"word ".repeat(200)}.`;
+    const excerpt = narratorExcerpt("A Title", "An Author", long);
+    assert.match(excerpt, /A short reading from A Title, by An Author/);
+    assert.ok(excerpt.length < long.length + 80);
+    assert.ok(excerpt.endsWith(".") || excerpt.split(" ").length < 200);
   });
 });

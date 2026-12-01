@@ -144,7 +144,7 @@ export function BuildYourOwn({ embedded = false, scriptText, onScript, voiceNote
               </li>
             ))}
           </ol>
-          <p class="tf-sub">{view.demo ? "Demo drafts are cleared after 24 hours." : "Drafts are kept for 30 days."} Publishing a draft to the men's feed isn't part of this yet.</p>
+          <p class="tf-sub">{view.demo ? "Demo drafts are cleared after 24 hours." : "Drafts are kept for 30 days until you send an episode to the team from the card above."}</p>
         </details>
       )}
     </section>

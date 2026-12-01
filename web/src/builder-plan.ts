@@ -196,6 +196,82 @@ export function fitDemoSpoken(
   return { script, another };
 }
 
+export const EXCERPT_MAX = 480;
+const SEGMENT_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
+
+/** A short reading Brian will voice for a text-only piece. Cut at a sentence when one is in reach. */
+export function narratorExcerpt(title: string, author: string, blurb: string): string {
+  const name = title.replace(/\s+/g, " ").trim().slice(0, 160) || "this piece";
+  const who = author.replace(/\s+/g, " ").trim().slice(0, 80);
+  const lead = who ? `A short reading from ${name}, by ${who}.` : `A short reading from ${name}.`;
+  const body = fitVoiceChars((blurb ?? "").replace(/\s+/g, " ").trim(), EXCERPT_MAX);
+  return body ? `${lead} ${body}` : lead;
+}
+
+export function segmentIdOf(source: string | undefined, key: string | undefined, raw?: string | null): string | null {
+  if (typeof raw === "string" && SEGMENT_ID.test(raw)) return raw;
+  if (source === "series" && typeof key === "string") {
+    const id = key.split(":").slice(2).join(":");
+    if (SEGMENT_ID.test(id)) return id;
+  }
+  return null;
+}
+
+export interface ScriptLine {
+  key: string;
+  kind: "spoken" | "recording" | "excerpt";
+  label: string;
+  text: string;
+  audio?: string | null;
+  segment_id?: string;
+}
+
+/** The episode in show order: intro, each piece, the script, the extra line, then the outro. */
+export function episodeScript(input: {
+  intro?: string;
+  outro?: string;
+  script?: string;
+  includeScript?: boolean;
+  another?: string;
+  pieces?: Array<{
+    key?: string;
+    title: string;
+    detail?: string;
+    blurb?: string;
+    audio?: string | null;
+    source?: string;
+    segment_id?: string | null;
+  }>;
+}): ScriptLine[] {
+  const lines: ScriptLine[] = [];
+  const intro = (input.intro ?? "").replace(/\r\n/g, "\n").trim();
+  if (intro) lines.push({ key: "intro", kind: "spoken", label: "Your intro", text: intro });
+  (input.pieces ?? []).forEach((piece, index) => {
+    const title = (piece.title ?? "").replace(/\s+/g, " ").trim() || "A piece";
+    const key = piece.key || `piece-${index}`;
+    const segment_id = segmentIdOf(piece.source, piece.key, piece.segment_id) ?? undefined;
+    const audio = publicAudioUrl(piece.audio);
+    if (audio || segment_id) {
+      lines.push({ key, kind: "recording", label: title, text: `A recording: ${title}.`, audio, segment_id });
+      return;
+    }
+    lines.push({ key, kind: "excerpt", label: `${title} (short reading)`, text: narratorExcerpt(title, piece.detail ?? "", piece.blurb ?? "") });
+  });
+  if (input.includeScript !== false && (input.script ?? "").trim()) {
+    lines.push({ key: "script", kind: "spoken", label: "Build your own script", text: input.script!.replace(/\r\n/g, "\n").trim() });
+  }
+  const another = (input.another ?? "").replace(/\r\n/g, "\n").trim();
+  if (another) lines.push({ key: "another", kind: "spoken", label: "Oh, and another thing", text: another });
+  const outro = (input.outro ?? "").replace(/\r\n/g, "\n").trim();
+  if (outro) lines.push({ key: "outro", kind: "spoken", label: "Your outro", text: outro });
+  return lines;
+}
+
+export function spokenFromScript(lines: ScriptLine[]): string {
+  return spokenScript(lines.filter((line) => line.kind !== "recording").map((line) => line.text));
+}
+
+
 export function blankPlan(anchor?: string): EpisodePlan {
   return {
     intro: "",

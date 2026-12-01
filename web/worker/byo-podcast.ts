@@ -1,14 +1,13 @@
 // "Build your own" on the leader's Podcast Planning page. The pastor types free-form instructions;
 // the call worker (which holds the model key) has Sonnet write a spoken script; he edits it here; then
-// Brian voices it through the same ElevenLabs connection as Ship it. The audio is saved privately in
-// AUDIO_KV (1 MiB chunks) for him to play back. It is NOT added to the team's feed or podcast_ships:
-// nothing here publishes. Drafts expire after 30 days. His prompt and script are never logged or stored
-// beyond the voiced audio itself.
-import { describeVoiceNote, type VoiceNoteInput } from "../src/builder-plan";
+// Brian voices his words and the server joins them with selected recordings into one private draft.
+// "Send to the team" is a separate, explicit step that puts that file on the private feed. Drafts
+// expire after 30 days until they are sent. His prompt and script are never logged.
+import { cleanOnce, episodeScript, publicAudioUrl, spokenFromScript, describeVoiceNote, type VoiceNoteInput } from "../src/builder-plan";
 import type { AudioItem } from "./audio";
 import { chicagoDay } from "./home";
 import { elevenLabsCreds } from "./elevenlabs";
-import { stripId3, type PodcastEnv } from "./podcast";
+import { joinMp3, loadSegment, stripId3, type PodcastEnv } from "./podcast";
 import { memberChurches, TeamRefusal, type Viewer } from "./team";
 import { DEMO_VOICE_CHARS_MAX } from "./demo-open";
 import { isOpenDemo } from "@two-hats/shared/identity";
@@ -51,6 +50,8 @@ interface ByoMeta {
   for_label?: string | null;
   targets_label?: string | null;
   pieces?: StoredPiece[];
+  feed_title?: string | null;
+  sent_at?: string | null;
 }
 
 const metaKey = (churchId: string, id: string) => `byo:${churchId}:${id}`;
@@ -91,7 +92,7 @@ export async function byoView(env: ByoEnv, viewer: Viewer, scope?: ByoScope) {
     voicing_ready: !!(await elevenLabsCreds(env, church)),
     limits: { prompt_chars: BYO_PROMPT_MAX, script_words: BYO_WORDS_MAX, scripts_per_day: BYO_SCRIPTS_PER_DAY, voicings_per_day: BYO_VOICINGS_PER_DAY },
     ...(await usage(env, church)),
-    drafts: metas.slice(0, 10).map(({ id, title, seconds, words, made_at, for_label, targets_label, pieces }) => ({
+    drafts: metas.slice(0, 10).map(({ id, title, seconds, words, made_at, for_label, targets_label, pieces, feed_title, sent_at }) => ({
       id,
       title,
       seconds,
@@ -100,6 +101,8 @@ export async function byoView(env: ByoEnv, viewer: Viewer, scope?: ByoScope) {
       ...(for_label ? { for_label } : {}),
       ...(targets_label ? { targets_label } : {}),
       ...(pieces?.length ? { pieces } : {}),
+      ...(feed_title ? { feed_title } : {}),
+      ...(sent_at ? { sent_at } : {}),
     })),
   };
 }
@@ -141,6 +144,28 @@ export async function byoScript(env: ByoEnv, viewer: Viewer, rawPrompt: string) 
   return { script, words: wordCount(script), model: data.model ?? null };
 }
 
+const MAX_PIECE = 40 * 1024 * 1024;
+const MAX_TOTAL = 80 * 1024 * 1024;
+
+export interface VoiceRundownPiece {
+  title?: string;
+  source?: string;
+  audio?: string | null;
+  segment_id?: string | null;
+  blurb?: string;
+  detail?: string;
+  key?: string;
+}
+
+export interface VoiceRundown {
+  intro?: string;
+  script?: string;
+  another?: string;
+  outro?: string;
+  include_script?: boolean;
+  pieces?: VoiceRundownPiece[];
+}
+
 async function voicePiece(creds: { apiKey: string; voiceId: string; base: string }, text: string, previous: string, next: string): Promise<Uint8Array> {
   const response = await fetch(`${creds.base}/v1/text-to-speech/${encodeURIComponent(creds.voiceId)}?output_format=mp3_44100_128`, {
     method: "POST",
@@ -156,15 +181,52 @@ async function voicePiece(creds: { apiKey: string; voiceId: string; base: string
   return stripId3(new Uint8Array(await response.arrayBuffer()));
 }
 
+async function loadRemote(url: string): Promise<Uint8Array> {
+  const safe = publicAudioUrl(url);
+  if (!safe) throw new TeamRefusal(400, "That recording isn't from a source we can include.");
+  const response = await fetch(safe);
+  if (!response.ok) throw new TeamRefusal(502, "Couldn't fetch a recording. Nothing was saved.");
+  const length = Number(response.headers.get("content-length") ?? "0");
+  if (length > MAX_PIECE) throw new TeamRefusal(400, "One of the recordings is too long to join into this episode.");
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length > MAX_PIECE) throw new TeamRefusal(400, "One of the recordings is too long to join into this episode.");
+  return stripId3(bytes);
+}
+
 const stampTitle = (at: Date) => `Build your own, ${at.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" })}`;
 
-/** Voices his edited script with Brian and saves it as a private draft. Never touches the feed. */
-export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string, scope?: ByoScope, note?: VoiceNoteInput) {
+async function voiceSpoken(creds: { apiKey: string; voiceId: string; base: string }, texts: string[]): Promise<Uint8Array[]> {
+  const out: Uint8Array[] = [];
+  for (let i = 0; i < texts.length; i++) {
+    const parts = pieces(texts[i]!);
+    const audio: Uint8Array[] = [];
+    for (let p = 0; p < parts.length; p++) {
+      const prev = (p > 0 ? parts[p - 1] : texts[i - 1]) ?? "";
+      const next = (p + 1 < parts.length ? parts[p + 1] : texts[i + 1]) ?? "";
+      audio.push(await voicePiece(creds, parts[p]!, prev, next));
+    }
+    out.push(joinMp3(audio));
+  }
+  return out;
+}
+
+/** Voices his words (and any text-only excerpts), joins selected recordings in show order, and saves a private draft. */
+export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string, scope?: ByoScope, note?: VoiceNoteInput, rundown?: VoiceRundown) {
   const v = requireByoLeader(env, viewer);
   const roster = v.r.men.map((man) => ({ id: man.person_id, name: `${man.first_name} ${man.last_name}`.trim() }));
   const noted = describeVoiceNote(note, roster);
   if (noted && !noted.ok) throw new TeamRefusal(400, noted.error);
-  const text = voiceText(rawScript);
+  const lines = rundown
+    ? episodeScript({
+        intro: rundown.intro,
+        script: rundown.script,
+        includeScript: rundown.include_script !== false,
+        another: rundown.another,
+        outro: rundown.outro,
+        pieces: (rundown.pieces ?? []).map((piece) => ({ ...piece, title: piece.title || "A piece" })),
+      })
+    : [];
+  const text = lines.length ? spokenFromScript(lines) : voiceText(rawScript);
   if (!text) throw new TeamRefusal(400, "There's no script to voice yet.");
   const words = wordCount(text);
   if (words > BYO_WORDS_MAX || text.length > BYO_CHARS_MAX) throw new TeamRefusal(400, `Keep the script under ${BYO_WORDS_MAX.toLocaleString("en-US")} words (it's ${words.toLocaleString("en-US")}).`);
@@ -174,40 +236,80 @@ export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string, s
   if (!creds) throw new TeamRefusal(503, scope ? "Voicing is resting right now in the demo; try again later or read the script." : "Voicing isn't connected yet: add an ElevenLabs key on Connectors.");
   // The open demo is counted per visitor and for the whole demo before it gets here (DEMO_CAPS).
   if (!scope) await spend(env, v.r.church_id, "voice");
-  const parts = pieces(text);
-  const audio: Uint8Array[] = [];
-  // In order, one at a time, so each piece hears the words around it and the voice stays even.
-  for (let i = 0; i < parts.length; i++) audio.push(await voicePiece(creds, parts[i]!, parts[i - 1] ?? "", parts[i + 1] ?? ""));
-  const size = audio.reduce((n, p) => n + p.length, 0);
-  const whole = new Uint8Array(size);
-  let at = 0;
-  for (const p of audio) {
-    whole.set(p, at);
-    at += p.length;
+
+  const parts: Uint8Array[] = [];
+  if (lines.length) {
+    const spokenQueue: { index: number; text: string }[] = [];
+    for (const line of lines) {
+      if (line.kind === "recording") parts.push(new Uint8Array()); // placeholder
+      else {
+        spokenQueue.push({ index: parts.length, text: line.text });
+        parts.push(new Uint8Array());
+      }
+    }
+    const voiced = await voiceSpoken(creds, spokenQueue.map((s) => s.text));
+    let at = 0;
+    for (const slot of spokenQueue) parts[slot.index] = voiced[at++]!;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      if (line.kind !== "recording") continue;
+      parts[i] = line.segment_id ? await loadSegment(env, line.segment_id) : await loadRemote(line.audio ?? "");
+    }
+  } else {
+    const chunks = pieces(text);
+    for (let i = 0; i < chunks.length; i++) parts.push(await voicePiece(creds, chunks[i]!, chunks[i - 1] ?? "", chunks[i + 1] ?? ""));
   }
+  const whole = joinMp3(parts);
+  if (whole.length > MAX_TOTAL) throw new TeamRefusal(400, "That episode is too long to join into one file. Take out a long recording and try again.");
+
   const id = `byo-${[...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
   const ver = crypto.randomUUID().slice(0, 8);
-  const chunks = Math.ceil(size / CHUNK);
+  const chunks = Math.ceil(whole.length / CHUNK);
   for (let i = 0; i < chunks; i++) await env.AUDIO_KV!.put(`a:${id}:${ver}:${i}`, whole.subarray(i * CHUNK, (i + 1) * CHUNK), { expirationTtl: keep });
   const now = new Date();
   const stamped = stampTitle(now);
-  const title = noted?.ok ? `For ${noted.forLabel}: ${stamped}`.slice(0, 180) : stamped;
+  const once = cleanOnce(note?.targets?.once);
+  const title = once || (noted?.ok ? `For ${noted.forLabel}: ${stamped}`.slice(0, 180) : stamped);
   const meta: ByoMeta = {
     id,
     v: ver,
     title,
-    seconds: Math.max(1, Math.round(size / BYTES_PER_SECOND)),
-    size,
+    seconds: Math.max(1, Math.round(whole.length / BYTES_PER_SECOND)),
+    size: whole.length,
     chunks,
     words,
     made_at: now.toISOString(),
     ...(noted?.ok ? { for_label: noted.forLabel, targets_label: noted.targetsLabel, pieces: noted.pieces } : {}),
+    ...(once ? { feed_title: once } : { feed_title: title }),
   };
   await env.AUDIO_KV!.put(metaKey(draftsOf(v.r.church_id, scope), id), JSON.stringify(meta), { expirationTtl: keep });
-  return { draft: { id, title: meta.title, seconds: meta.seconds, words, made_at: meta.made_at, for_label: meta.for_label ?? null, targets_label: meta.targets_label ?? null, pieces: meta.pieces ?? [] } };
+  return { draft: { id, title: meta.title, seconds: meta.seconds, words, made_at: meta.made_at, for_label: meta.for_label ?? null, targets_label: meta.targets_label ?? null, pieces: meta.pieces ?? [], feed_title: meta.feed_title ?? null, sent_at: null } };
 }
 
-/** One of his church's voiced drafts, for the leader-only player. */
+export const pubKey = (churchId: string, id: string) => `pub:${churchId}:${id}`;
+export const pubPrefix = (churchId: string) => `pub:${churchId}:`;
+
+/** Puts a finished private draft on the team's private feed. Open demo visits stay off the feed. */
+export async function byoSend(env: ByoEnv, viewer: Viewer, id: string, scope?: ByoScope) {
+  const v = requireByoLeader(env, viewer);
+  if (scope) throw new TeamRefusal(403, "In the demo, episodes stay on this page and are not added to the feed.");
+  if (!ID.test(id)) throw new TeamRefusal(404, "That draft wasn't found.");
+  const church = v.r.church_id;
+  const meta = await env.AUDIO_KV!.get<ByoMeta>(metaKey(church, id), "json");
+  if (!meta) throw new TeamRefusal(404, "That draft wasn't found.");
+  // Keep the file on the feed; clear the 30-day draft expiry.
+  for (let i = 0; i < meta.chunks; i++) {
+    const buf = await env.AUDIO_KV!.get(`a:${id}:${meta.v}:${i}`, "arrayBuffer");
+    if (!buf) throw new TeamRefusal(409, "The audio for that draft is missing. Voice it again, then send.");
+    await env.AUDIO_KV!.put(`a:${id}:${meta.v}:${i}`, buf);
+  }
+  const sentAt = meta.sent_at ?? new Date().toISOString();
+  const published: ByoMeta = { ...meta, sent_at: sentAt };
+  await env.AUDIO_KV!.put(pubKey(church, id), JSON.stringify(published));
+  await env.AUDIO_KV!.put(metaKey(church, id), JSON.stringify(published));
+  return { sent: { id, title: meta.feed_title || meta.title, seconds: meta.seconds, at: sentAt } };
+}
+
 export async function byoAudio(env: ByoEnv, viewer: Viewer, id: string, scope?: ByoScope): Promise<AudioItem | null> {
   const v = requireByoLeader(env, viewer);
   if (!ID.test(id)) return null;

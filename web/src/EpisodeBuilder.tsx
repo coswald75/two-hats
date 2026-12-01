@@ -23,9 +23,10 @@ import {
   fitDemoSpoken,
   withNewDraft,
   matchLibrary,
+  episodeScript,
   parsePlan,
   publicAudioUrl,
-  spokenScript,
+  spokenFromScript,
   targetsLabel,
   weekChoices,
   weekLabel,
@@ -138,6 +139,9 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
   const [voicing, setVoicing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fresh, setFresh] = useState<ByoDraft | null>(null);
+  const [confirmVoice, setConfirmVoice] = useState(false);
+  const [confirmSend, setConfirmSend] = useState(false);
+  const [sending, setSending] = useState(false);
   const [byo, setByo] = useState<ByoView | null>(null);
   const demo: ByoDemoCaps | null = byo?.demo ?? null;
   const justVoiced = useRef<ByoDraft | null>(null);
@@ -235,12 +239,15 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
     })),
   });
 
-  const words = spokenScript([
-    week.greeting,
-    plan.includeScript ? plan.script : "",
-    plan.another,
-    week.farewell,
-  ]);
+  const scriptLines = episodeScript({
+    intro: week.greeting,
+    outro: week.farewell,
+    script: plan.script,
+    includeScript: plan.includeScript,
+    another: plan.another,
+    pieces: plan.pieces,
+  });
+  const words = spokenFromScript(scriptLines);
   const overDemo = !!demo && words.length > demo.voice_chars;
 
   const playSrc = (key: string, src: string | null) => {
@@ -288,18 +295,48 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
   };
 
   const voiceEpisode = async () => {
-    if (!words.trim()) return;
+    if (!words.trim() && scriptLines.every((line) => line.kind !== "recording")) return;
     setVoicing(true);
     setError(null);
     try {
-      const { draft } = await byoApi.voice(words, note());
+      const { draft } = await byoApi.voice(words, note(), {
+        intro: week.greeting,
+        outro: week.farewell,
+        script: plan.script,
+        include_script: plan.includeScript,
+        another: plan.another,
+        pieces: plan.pieces.map((piece) => ({
+          key: piece.key,
+          title: piece.title,
+          source: piece.source,
+          audio: piece.audio,
+          blurb: piece.blurb,
+          detail: piece.detail,
+        })),
+      });
       justVoiced.current = draft;
       setFresh(draft);
+      setConfirmVoice(false);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Couldn't voice the episode. Try again.");
     } finally {
       setVoicing(false);
       await refreshByo();
+    }
+  };
+  const sendEpisode = async () => {
+    if (!fresh) return;
+    setSending(true);
+    setError(null);
+    try {
+      const { sent } = await byoApi.send(fresh.id);
+      setFresh({ ...fresh, sent_at: sent.at, feed_title: sent.title, title: sent.title });
+      setConfirmSend(false);
+      await refreshByo();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't send it to the team. Try again.");
+    } finally {
+      setSending(false);
     }
   };
 
@@ -462,7 +499,7 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
 
       <section class="eb-card" aria-label="This episode">
         <h3>This episode</h3>
-        <p class="eb-help">Show order: your intro, the pieces you added, the script segment if it's included, the extra line, then your outro. Voice my words reads your intro, script, extra line, and outro in that order. Play through plays that draft, then each recording.</p>
+        <p class="eb-help">Show order: your intro, the pieces you added, the script segment if it's included, the extra line, then your outro. Read the full script below, then confirm to have Brian voice your words and join them with the recordings into one episode. Send to the team puts that file on the men's private feed.</p>
         <ol class="eb-rundown">
           {week.greeting.trim() && <li>Your intro. For {plan.audience === "team" ? "the whole team" : "the men you picked"}.</li>}
           {plan.pieces.map((piece, index) => (
@@ -482,24 +519,61 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
           {week.farewell.trim() && <li>Your outro.</li>}
           {!week.greeting.trim() && plan.pieces.length === 0 && !plan.script.trim() && !plan.another.trim() && !week.farewell.trim() && <li class="eb-piece-meta">Nothing in the episode yet.</li>}
         </ol>
-        {demo && <p class="eb-help">Brian can read your words aloud, up to {demo.voice_chars.toLocaleString("en-US")} characters each time, {demo.voicings_per_visitor} {demo.voicings_per_visitor === 1 ? "time" : "times"} a day. The recording stays here. It is not added to the men's feed unless you ship a day below. {demoVoicingsLeft(demo)}</p>}
+        {scriptLines.length > 0 && (
+          <div class="eb-script" aria-label="Full episode script">
+            <h4>Full script</h4>
+            <p class="eb-help">This is everything in the episode, in the order it will play. Recordings are named; text-only pieces show the short reading Brian will voice.</p>
+            {scriptLines.map((line) => (
+              <section key={line.key} class={line.kind === "recording" ? "eb-line rec" : "eb-line"}>
+                <p class="pp-label">{line.label}</p>
+                <p>{line.text}</p>
+              </section>
+            ))}
+          </div>
+        )}
+        {demo && <p class="eb-help">Brian can read your words aloud, up to {demo.voice_chars.toLocaleString("en-US")} characters each time, {demo.voicings_per_visitor} {demo.voicings_per_visitor === 1 ? "time" : "times"} a day. In the demo the finished file stays here and is not added to the feed. {demoVoicingsLeft(demo)}</p>}
         <div class="byo-row">
-          <button class={overDemo ? "pp-ship-btn locked" : "pp-ship-btn"} type="button" disabled={voicing || !words.trim() || overDemo || (!!demo && Math.min(demo.voicings_left_mine, demo.voicings_left_all) === 0)} onClick={voiceEpisode}>{voicing ? "Voicing with Brian…" : "Voice my words"}</button>
-          <span class="byo-meta">Brian is the AI narrator voice that reads your words aloud.</span>
+          {!confirmVoice && (
+            <button class={overDemo ? "pp-ship-btn locked" : "pp-ship-btn"} type="button" disabled={voicing || (!words.trim() && scriptLines.every((line) => line.kind !== "recording")) || overDemo || (!!demo && Math.min(demo.voicings_left_mine, demo.voicings_left_all) === 0)} onClick={() => { setConfirmVoice(true); setError(null); }}>{voicing ? "Voicing with Brian…" : "Voice this episode"}</button>
+          )}
+          <span class="byo-meta">Brian is the AI narrator voice that reads your words and any short readings aloud, then they're joined with the recordings.</span>
           <button class="quiet" type="button" disabled={!fresh && plan.pieces.every((piece) => !piece.audio)} onClick={playThrough}>Play through</button>
-          <span class={overDemo ? "byo-meta pp-warn-small" : "byo-meta"}>{demo ? `${words.length.toLocaleString("en-US")} / ${demo.voice_chars.toLocaleString("en-US")} characters` : `${words.length.toLocaleString("en-US")} characters in your words`}</span>
+          <span class={overDemo ? "byo-meta pp-warn-small" : "byo-meta"}>{demo ? `${words.length.toLocaleString("en-US")} / ${demo.voice_chars.toLocaleString("en-US")} characters` : `${words.length.toLocaleString("en-US")} characters Brian will read`}</span>
         </div>
-        {overDemo && demo && <p class="pp-why">That's over this visit's limit of {demo.voice_chars.toLocaleString("en-US")} characters. Shorten the intro, the script, the extra line, or the outro.</p>}
+        {confirmVoice && (
+          <div class="pp-confirm" role="group" aria-label="Voice this episode?">
+            <p>Voice your words and join them with the recordings into one episode? Read the full script above first. This uses one of today's voicings.</p>
+            <div class="pp-confirm-row">
+              <button class="pp-ship-btn" type="button" disabled={voicing} onClick={voiceEpisode}>{voicing ? "Voicing with Brian… (a few minutes for a long episode)" : "Voice it now"}</button>
+              <button class="text-link" type="button" disabled={voicing} onClick={() => setConfirmVoice(false)}>Cancel</button>
+            </div>
+          </div>
+        )}
+        {overDemo && demo && <p class="pp-why">That's over this visit's limit of {demo.voice_chars.toLocaleString("en-US")} characters. Shorten the intro, the script, a short reading, the extra line, or the outro.</p>}
         {error && <p class="error" role="alert">{error}</p>}
         {fresh && (
           <div class="byo-fresh" role="status">
-            <p><strong>{fresh.title}</strong>{fresh.targets_label ? ` · ${fresh.targets_label}` : ""} · private draft</p>
+            <p><strong>{fresh.feed_title || fresh.title}</strong>{fresh.targets_label ? ` · ${fresh.targets_label}` : ""} · {fresh.sent_at ? "on the team feed" : "private draft"}</p>
             {fresh.pieces && fresh.pieces.length > 0 && (
               <ul class="eb-saved">
                 {fresh.pieces.map((piece) => <li key={piece.title}>{piece.title}. For {piece.audience}. {piece.targets}.</li>)}
               </ul>
             )}
             <audio controls preload="metadata" src={byoApi.audioUrl(fresh.id)} />
+            {!demo && !fresh.sent_at && !confirmSend && (
+              <button class="pp-ship-btn" type="button" disabled={sending} onClick={() => setConfirmSend(true)}>Send to the team</button>
+            )}
+            {!demo && confirmSend && !fresh.sent_at && (
+              <div class="pp-confirm" role="group" aria-label="Send this episode to the team?">
+                <p>Add "{fresh.feed_title || fresh.title}" to the men's private feed? Everyone who already subscribed will get it. This goes to the whole team.</p>
+                <div class="pp-confirm-row">
+                  <button class="pp-ship-btn" type="button" disabled={sending} onClick={sendEpisode}>{sending ? "Sending…" : "Send it now"}</button>
+                  <button class="text-link" type="button" disabled={sending} onClick={() => setConfirmSend(false)}>Cancel</button>
+                </div>
+              </div>
+            )}
+            {!demo && fresh.sent_at && <p class="pp-shipped">Sent to the team feed.</p>}
+            {demo && <p class="eb-help">In the demo, this episode stays on this page.</p>}
           </div>
         )}
       </section>

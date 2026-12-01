@@ -52,7 +52,7 @@ import { ConnectorError, connectorList, disconnect, finishConnect, isProvider, s
 import { decorateElevenLabs, forgetElevenLabs, saveElevenLabsKey, setElevenLabsVoice, testElevenLabsVoice } from "./elevenlabs";
 import { currentWeekStart, decorateIcal, forgetIcal, internalCalendar, refreshIcal, sampleCalendarResponse, saveIcalUrl, setIcalMain } from "./ical";
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
-import { BYO_CHARS_MAX, BYO_PROMPT_MAX, byoAudio, byoScript, byoView, byoVoice, type ByoEnv } from "./byo-podcast";
+import { BYO_CHARS_MAX, BYO_PROMPT_MAX, byoAudio, byoScript, byoSend, byoView, byoVoice, type ByoEnv } from "./byo-podcast";
 import { browseCatalog } from "./sermon-browse";
 import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
 import { examFeedback, type StudyEnv } from "./study-extras";
@@ -332,7 +332,7 @@ const byoScriptSchema = z.object({ prompt: z.string().max(BYO_PROMPT_MAX + 200) 
 const voiceForSchema = z.object({ kind: z.enum(["team", "men"]), person_ids: z.array(z.string().uuid()).max(40).optional() }).optional();
 const voiceTargetsSchema = z.object({ weeks: z.array(z.string().max(10)).max(8).optional(), once: z.string().max(80).optional() }).optional();
 const byoVoiceSchema = z.object({
-  script: z.string().max(BYO_CHARS_MAX + 2_000),
+  script: z.string().max(BYO_CHARS_MAX + 2_000).optional().default(""),
   for: voiceForSchema,
   targets: voiceTargetsSchema,
   pieces: z.array(z.object({
@@ -342,7 +342,24 @@ const byoVoiceSchema = z.object({
     weeks: z.array(z.string().max(10)).max(8).optional(),
     once: z.string().max(80).optional(),
   })).max(24).optional(),
+  rundown: z.object({
+    intro: z.string().max(4_000).optional(),
+    script: z.string().max(BYO_CHARS_MAX + 2_000).optional(),
+    another: z.string().max(4_000).optional(),
+    outro: z.string().max(4_000).optional(),
+    include_script: z.boolean().optional(),
+    pieces: z.array(z.object({
+      key: z.string().max(120).optional(),
+      title: z.string().max(160),
+      source: z.enum(["library", "sermon", "text", "series"]).optional(),
+      audio: z.string().max(400).nullable().optional(),
+      segment_id: z.string().max(80).nullable().optional(),
+      blurb: z.string().max(2_000).optional(),
+      detail: z.string().max(200).optional(),
+    })).max(24).optional(),
+  }).optional(),
 });
+const byoSendSchema = z.object({ id: z.string().regex(/^byo-[0-9a-f]{12}$/) });
 const careSchema = z.object({ who: z.string().max(100), note: z.string().max(1_000).optional() });
 const careIdSchema = z.object({ id: z.string().uuid() });
 const chatSchema = z.object({ messages: z.array(z.object({ role: z.string().max(20), content: z.string().max(10_000) })).max(80) });
@@ -425,7 +442,7 @@ async function teamRouteInner(request: Request, env: Env, url: URL, refund: { ru
       const { week_start, day } = await bodyOf(request, podcastShipSchema);
       return json(await shipDay(env, viewer, week_start, day));
     }
-    // Build your own: leader only, private drafts. Nothing here goes to the feed.
+    // Build your own: leader only. Voicing saves a private draft; send is a separate step onto the feed.
     if (pathname === "/api/team/podcast/byo" && get) {
       const view = await byoView(env, viewer, scope);
       if (!scope) return json(view);
@@ -440,8 +457,9 @@ async function teamRouteInner(request: Request, env: Env, url: URL, refund: { ru
     if (pathname === "/api/team/podcast/byo/script" && isPost) return json(await byoScript(env, viewer, (await bodyOf(request, byoScriptSchema)).prompt));
     if (pathname === "/api/team/podcast/byo/voice" && isPost) {
       const body = await bodyOf(request, byoVoiceSchema);
-      return json(await byoVoice(env, viewer, body.script, scope, body.for || body.targets || body.pieces ? { for: body.for, targets: body.targets, pieces: body.pieces } : undefined));
+      return json(await byoVoice(env, viewer, body.script, scope, body.for || body.targets || body.pieces ? { for: body.for, targets: body.targets, pieces: body.pieces } : undefined, body.rundown));
     }
+    if (pathname === "/api/team/podcast/byo/send" && isPost) return json(await byoSend(env, viewer, (await bodyOf(request, byoSendSchema)).id, scope));
     const byo = pathname.match(/^\/api\/team\/podcast\/byo\/audio\/(byo-[0-9a-f]{12})$/);
     if (byo && (get || request.method === "HEAD")) return streamAudio(env, request, byo[1]!, viewer.r.church_id, await byoAudio(env, viewer, byo[1]!, scope));
     if (pathname === "/api/team/feed" && (get || isPost)) {
