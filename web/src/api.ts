@@ -188,6 +188,8 @@ export interface ByoDraft {
   for_label?: string | null;
   targets_label?: string | null;
   pieces?: ByoPieceNote[];
+  feed_title?: string | null;
+  sent_at?: string | null;
 }
 export interface ByoDemoCaps {
   voice_chars: number;
@@ -203,6 +205,14 @@ export interface VoiceNoteBody {
   targets?: { weeks?: string[]; once?: string };
   pieces?: { title: string; kind?: "team" | "men"; person_ids?: string[]; weeks?: string[]; once?: string }[];
 }
+export interface VoiceRundownBody {
+  intro?: string;
+  script?: string;
+  another?: string;
+  outro?: string;
+  include_script?: boolean;
+  pieces?: { key?: string; title: string; source?: "library" | "sermon" | "text" | "series"; audio?: string | null; segment_id?: string | null; blurb?: string; detail?: string }[];
+}
 export interface ByoView {
   voicing_ready: boolean;
   limits: { prompt_chars: number; script_words: number; scripts_per_day: number; voicings_per_day: number };
@@ -214,7 +224,8 @@ export interface ByoView {
 export const byoApi = {
   view: () => call<ByoView>("/api/team/podcast/byo"),
   script: (prompt: string) => call<{ script: string; words: number; model: string | null }>("/api/team/podcast/byo/script", { prompt }),
-  voice: (script: string, note?: VoiceNoteBody) => call<{ draft: ByoDraft }>("/api/team/podcast/byo/voice", { script, ...note }),
+  voice: (script: string, note?: VoiceNoteBody, rundown?: VoiceRundownBody) => call<{ draft: ByoDraft }>("/api/team/podcast/byo/voice", { script, ...note, ...(rundown ? { rundown } : {}) }),
+  send: (id: string) => call<{ sent: { id: string; title: string; seconds: number; at: string } }>("/api/team/podcast/byo/send", { id }),
   audioUrl: (id: string) => `/api/team/podcast/byo/audio/${encodeURIComponent(id)}`,
 };
 

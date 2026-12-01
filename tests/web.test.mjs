@@ -1835,6 +1835,63 @@ describe("with Supabase secrets", () => {
       assert.equal((await rows("select 1 from twohats.podcast_ships where audio_id like 'byo-%'", [])).length, 0, "never in podcast_ships");
     });
 
+    test("Voice this episode stitches a recording and a short reading, then Send to the team puts it on the feed", async () => {
+      const sam = await leaderOf();
+      const dave = client(base);
+      assert.equal((await dave.post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
+      assert.equal((await dave.post("/api/team/podcast/byo/send", { id: "byo-0123456789ab" })).status, 403);
+      const { who: lee } = await signInAs(OTHER_USER);
+      assert.equal((await lee.post("/api/team/podcast/byo/send", { id: "byo-0123456789ab" })).status, 503);
+      const seg = ARISTOI.find((e) => e.date === WEEK1).segments.find((x) => x.recorded && x.slot !== "intro" && x.slot !== "outro");
+      assert.ok(seg, "need a seeded series segment");
+      voiced.length = 0;
+      const made = await sam.post("/api/team/podcast/byo/voice", {
+        rundown: {
+          intro: "Good morning, men.",
+          outro: "See you Sunday.",
+          script: "Keep the Sabbath when work runs long.",
+          include_script: true,
+          pieces: [
+            { key: `series:${WEEK1}:${seg.segment_id}`, title: "A Steward Who Longs for the King", source: "series", segment_id: seg.segment_id },
+            { key: "text:library:watson", title: "The First Commandment", source: "text", detail: "Thomas Watson", blurb: "Have no other gods. Fear Him, and love Him, and trust Him." },
+          ],
+        },
+        for: { kind: "team" },
+        targets: { weeks: [WEEK1], once: "Custom Salad" },
+      });
+      assert.equal(made.status, 200);
+      const { draft } = await made.json();
+      assert.equal(draft.feed_title, "Custom Salad");
+      assert.equal(voiced.length, 4, "intro, short reading, script, outro");
+      assert.deepEqual(voiced.map((v) => v.body.text), [
+        "Good morning, men.",
+        "A short reading from The First Commandment, by Thomas Watson. Have no other gods. Fear Him, and love Him, and trust Him.",
+        "Keep the Sabbath when work runs long.",
+        "See you Sunday.",
+      ]);
+      const bytes = Buffer.from(await (await sam.get(`/api/team/podcast/byo/audio/${draft.id}`)).arrayBuffer());
+      const voice = 16_000 * 2;
+      assert.equal(bytes.length, voice * 4 + SEG_SIZE);
+      assert.equal(bytes[voice], SEGS.get(seg.segment_id)[0], "the recording sits after the intro");
+      assert.equal((await dave.get(`/api/team/audio/${draft.id}`)).status, 404, "unpublished stays off the team audio route");
+      const sent = await sam.post("/api/team/podcast/byo/send", { id: draft.id });
+      assert.equal(sent.status, 200);
+      const { sent: info } = await sent.json();
+      assert.equal(info.title, "Custom Salad");
+      let feed = await (await sam.get("/api/team/feed")).json();
+      if (!feed.url) feed = await (await sam.post("/api/team/feed", {})).json();
+      assert.equal(feed.items[0].id, draft.id);
+      assert.equal(feed.items[0].title, "Custom Salad");
+      const played = await dave.get(`/api/team/audio/${draft.id}`);
+      assert.equal(played.status, 200);
+      assert.equal((await played.arrayBuffer()).byteLength, bytes.length);
+      const xml = await (await fetch(`${base}${new URL(feed.url).pathname}`)).text();
+      assert.ok(xml.includes("Custom Salad"));
+      assert.equal((await fetch(`${base}${new URL(feed.url).pathname.replace("podcast.xml", `${draft.id}.mp3`)}`, { method: "HEAD" })).status, 200);
+      assert.equal((await lee.get(`/api/team/audio/${draft.id}`)).status, 404);
+      assert.equal((await rows("select 1 from twohats.podcast_ships where audio_id like 'byo-%'", [])).length, 0, "custom episodes stay out of the Mon/Wed/Fri ship table");
+    });
+
     test("the page: week tabs and three day cards, saves on leaving a box, Ship it confirms with the warning, and stacks on a phone", async () => {
       const { who: sam } = await signInAs(SAM_USER);
       const [name, value] = sam.cookie().split("=");
@@ -1872,7 +1929,7 @@ describe("with Supabase secrets", () => {
         await page.getByText("Your own words.", { exact: true }).waitFor();
         await page.locator(".pp-hint", { hasText: "Publishes this day's episode to the men's private feed." }).first().waitFor();
         await page.getByText(/A short add-on near the end\./).waitFor();
-        await page.getByText("Brian is the AI narrator voice that reads your words aloud.").waitFor();
+        await page.getByText("Brian is the AI narrator voice that reads your words and any short readings aloud, then they're joined with the recordings.").waitFor();
         assert.equal(await page.getByText("The demo doesn't make real links.").count(), 0, "a real church still gets its own feed, not the sample");
         await page.getByRole("checkbox", { name: "Include the Build your own script in this episode" }).waitFor();
         await week.getByText(/Your part:.*of 30:00/).first().waitFor();
@@ -1893,7 +1950,7 @@ describe("with Supabase secrets", () => {
         const pp = await phone.newPage();
         await pp.goto("/podcasts");
         await pp.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
-        await pp.locator(".pp-week").getByText("Your intro", { exact: true }).waitFor();
+        await pp.getByRole("region", { name: "Your words" }).getByText("Your intro").waitFor();
         assert.equal(await pp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "cards stack on a phone, no sideways scroll");
         await pp.screenshot({ path: `${OUT}phone-podcast-planning.png`, fullPage: true });
       } finally {
@@ -2441,7 +2498,7 @@ describe("with Supabase secrets", () => {
         await page.getByText("Your own words.", { exact: true }).waitFor();
         await page.locator(".pp-hint", { hasText: "Publishes this day's episode to the men's private feed." }).first().waitFor();
         await page.getByText(/A short add-on near the end\./).waitFor();
-        await page.getByText("Brian is the AI narrator voice that reads your words aloud.").waitFor();
+        await page.getByText("Brian is the AI narrator voice that reads your words and any short readings aloud, then they're joined with the recordings.").waitFor();
         assert.equal(await page.getByText("a minute or two").count(), 0);
         assert.equal(await page.getByText(/add an ElevenLabs key on Connectors/).count(), 0);
         const capLabel = caps.demo.voice_chars.toLocaleString("en-US");
@@ -2453,7 +2510,8 @@ describe("with Supabase secrets", () => {
         assert.match(byo, /about 30 seconds/);
         assert.match(byo, /Voicing is resting right now in the demo; try again later or read the script/);
         // Demo drafts expire after a day (keepSeconds 24h); real churches keep 30 days.
-        assert.match(byo, /view\.demo \? "Demo drafts are cleared after 24 hours\." : "Drafts are kept for 30 days\."/);
+        assert.match(byo, /Demo drafts are cleared after 24 hours/);
+        assert.match(byo, /Drafts are kept for 30 days until you send an episode to the team from the card above/);
         assert.doesNotMatch(byo, /\u2014/);
         // The counter and the note use the visitor's own turns, and say so when the whole demo runs out.
         assert.match(byo, /Everyone trying the demo has used today's/);
@@ -2653,7 +2711,7 @@ describe("with Supabase secrets", () => {
         await page.getByText("Your own words.", { exact: true }).waitFor();
         await page.locator(".pp-hint", { hasText: "Publishes this day's episode to the men's private feed." }).first().waitFor();
         await page.getByText(/A short add-on near the end\./).waitFor();
-        await page.getByText("Brian is the AI narrator voice that reads your words aloud.").waitFor();
+        await page.getByText("Brian is the AI narrator voice that reads your words and any short readings aloud, then they're joined with the recordings.").waitFor();
         assert.equal(await page.getByText("a minute or two").count(), 0);
         const caps = await (await who.get("/api/team/podcast/byo")).json();
         const capLabel = caps.demo.voice_chars.toLocaleString("en-US");
@@ -2741,7 +2799,8 @@ describe("with Supabase secrets", () => {
         const before = "3 voiced drafts left for you today, of 3.";
         await page.getByText(before).first().waitFor();
         assert.equal(await page.getByText(before).count(), 3, "the episode, the Build your own note, and the script line start together");
-        await page.getByRole("button", { name: "Voice my words" }).click();
+        await page.getByRole("button", { name: "Voice this episode" }).click();
+        await page.getByRole("group", { name: "Voice this episode?" }).getByRole("button", { name: "Voice it now" }).click();
         await page.locator(".byo-fresh").first().waitFor();
         const after = "2 voiced drafts left for you today, of 3.";
         await page.getByText(after).first().waitFor();
@@ -2790,7 +2849,8 @@ describe("with Supabase secrets", () => {
         await page.goto("/podcasts");
         await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
         await page.getByText("Your recent drafts (2)").waitFor();
-        await page.getByRole("button", { name: "Voice my words" }).click();
+        await page.getByRole("button", { name: "Voice this episode" }).click();
+        await page.getByRole("group", { name: "Voice this episode?" }).getByRole("button", { name: "Voice it now" }).click();
         await page.locator(".eb .byo-fresh").getByText("3:14 PM").waitFor();
         await page.getByText("2 voiced drafts left for you today, of 3.").first().waitFor();
         await page.getByText("Your recent drafts (3)").click();
@@ -3462,7 +3522,7 @@ describe("with Supabase secrets", () => {
       const body = JSON.parse(raw);
       assert.equal(body.connected, true);
       assert.equal(body.feed_tail, "demo");
-      const week = await (await sam.get("/api/this-week/calendar?week_start=2026-11-23")).json();
+      const week = await (await sam.get(`/api/this-week/calendar?week_start=${WEEK}`)).json();
       assert.equal(week.sample, false);
       assert.deepEqual(week.sources.map((s) => s.provider), ["ical"]);
       const titles = week.days.flatMap((d) => d.events.map((e) => e.title));
@@ -3849,10 +3909,11 @@ describe("with Supabase secrets", () => {
       assert.match(rss.headers.get("content-type"), /rss/);
       assert.match(rss.headers.get("x-robots-tag"), /noindex/);
       const xml = await rss.text();
-      // Shipped episodes only: Episode 1 (approved), plus whatever the Podcast Planning tests shipped above.
+      // Approved Episode 1, whatever the Podcast Planning tests shipped, and any custom episode sent to the feed.
       const items = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
       const shippedCount = items.filter((i) => /\/ship-\d{4}-\d{2}-\d{2}-(mon|wed|fri)\.mp3/.test(i)).length;
-      assert.equal(items.length, shippedCount + 1);
+      const customCount = items.filter((i) => /\/byo-[0-9a-f]{12}\.mp3/.test(i)).length;
+      assert.equal(items.length, shippedCount + customCount + 1);
       assert.ok(items.some((i) => i.includes("<title>Episode 1: A Steward Who Longs for the King</title>") && i.includes(`${path.replace("/podcast.xml", "")}/ep01.mp3`) && i.includes(`length="${EP01.size}"`)));
       assert.ok(xml.includes("<itunes:block>Yes</itunes:block>"));
       assert.ok(xml.includes('rel="self"'));

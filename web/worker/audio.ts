@@ -5,6 +5,26 @@ import catalog from "./content/audio.json";
 import approved from "./content/feed-approved.json";
 import { serviceClient } from "@two-hats/shared/supabase";
 import { shippedAudio, shippedFeed } from "./podcast";
+
+const BYO_ID = /^byo-[0-9a-f]{12}$/;
+const pubKey = (churchId: string, id: string) => `pub:${churchId}:${id}`;
+
+interface PublishedMeta { id: string; v: string; title: string; feed_title?: string | null; seconds: number; size: number; chunks: number; sent_at?: string | null; made_at?: string }
+
+/** A custom episode the pastor sent to this church's private feed. */
+export async function publishedAudio(env: AudioEnv, churchId: string, id: string): Promise<(AudioItem & { shipped_at: string }) | null> {
+  if (!BYO_ID.test(id) || !env.AUDIO_KV) return null;
+  const meta = await env.AUDIO_KV.get<PublishedMeta>(pubKey(churchId, id), "json");
+  if (!meta) return null;
+  return { id: meta.id, kind: "byo", title: meta.feed_title || meta.title, seconds: meta.seconds, size: meta.size, chunks: meta.chunks, v: meta.v, shipped_at: meta.sent_at || meta.made_at || new Date(0).toISOString() };
+}
+
+export async function publishedFeed(env: AudioEnv, churchId: string): Promise<(AudioItem & { shipped_at: string })[]> {
+  if (!env.AUDIO_KV) return [];
+  const listed = await env.AUDIO_KV.list({ prefix: `pub:${churchId}:`, limit: 200 });
+  const rows = (await Promise.all(listed.keys.map((key) => env.AUDIO_KV!.get<PublishedMeta>(key.name, "json")))).filter((m): m is PublishedMeta => !!m);
+  return rows.map((meta) => ({ id: meta.id, kind: "byo" as const, title: meta.feed_title || meta.title, seconds: meta.seconds, size: meta.size, chunks: meta.chunks, v: meta.v, shipped_at: meta.sent_at || meta.made_at || new Date(0).toISOString() }));
+}
 import { memberChurches, TeamRefusal, type TeamEnv } from "./team";
 import { recordFeedHit } from "./usage";
 
@@ -43,7 +63,7 @@ function parseRange(header: string | null, size: number): { start: number; end: 
 export async function streamAudio(env: AudioEnv, request: Request, id: string, churchId?: string, found?: AudioItem | null): Promise<Response> {
   // The catalog, or (for a signed-in man or a live feed link) his own church's shipped episodes.
   // A caller that already looked the file up itself (a leader's Build your own draft) passes it in.
-  const item = found !== undefined ? found : AUDIO.find((a) => a.id === id) ?? (churchId && env.SUPABASE_URL ? await shippedAudio(env, churchId, id) : null);
+  const item = found !== undefined ? found : AUDIO.find((a) => a.id === id) ?? (churchId && env.SUPABASE_URL ? await shippedAudio(env, churchId, id) : null) ?? (churchId ? await publishedAudio(env, churchId, id) : null);
   if (!item || !env.AUDIO_KV) return new Response("Not found", { status: 404 });
   const rangeHeader = request.headers.get("range");
   const range = rangeHeader ? parseRange(rangeHeader, item.size) : null;
@@ -110,11 +130,12 @@ export interface FeedEpisode extends AudioItem {
 /** Newest first: shipped shows and approved premade episodes, by the date they went in. */
 export async function teamFeedItems(env: AudioEnv, churchId: string): Promise<FeedEpisode[]> {
   const shipped = env.SUPABASE_URL ? await shippedFeed(env, churchId) : [];
+  const custom = await publishedFeed(env, churchId);
   const premade = FEED_APPROVED.flatMap((a) => {
     const item = AUDIO.find((x) => x.id === a.id);
     return item ? [{ ...item, at: a.approved_at }] : [];
   });
-  return [...shipped.map(({ shipped_at, ...rest }) => ({ ...rest, at: shipped_at })), ...premade].sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+  return [...shipped.map(({ shipped_at, ...rest }) => ({ ...rest, at: shipped_at })), ...custom.map(({ shipped_at, ...rest }) => ({ ...rest, at: shipped_at })), ...premade].sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
 
 /** The church's team feed link, if a leader made one. */

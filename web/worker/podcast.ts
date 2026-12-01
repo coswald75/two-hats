@@ -188,6 +188,24 @@ export function stripId3(bytes: Uint8Array): Uint8Array {
   return bytes;
 }
 
+export function joinMp3(parts: Uint8Array[]): Uint8Array {
+  const size = parts.reduce((n, p) => n + p.length, 0);
+  const whole = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    whole.set(p, at);
+    at += p.length;
+  }
+  return whole;
+}
+
+export async function loadSegment(env: PodcastEnv, segmentId: string): Promise<Uint8Array> {
+  const uploaded = await manifest(env);
+  const up = uploaded[segmentId];
+  if (!up) throw new TeamRefusal(409, "A piece of this week's audio is missing on the site.");
+  return segment(env, segmentId, up);
+}
+
 async function voice(env: PodcastEnv, text: string, creds: { apiKey: string; voiceId: string; base: string }): Promise<Uint8Array> {
   const response = await fetch(`${creds.base}/v1/text-to-speech/${encodeURIComponent(creds.voiceId)}?output_format=mp3_44100_128`, {
     method: "POST",
@@ -245,13 +263,8 @@ export async function shipDay(env: PodcastEnv, viewer: Viewer, weekStart: string
   const load = (list: AristoiSegment[]) => Promise.all(list.map((s) => segment(env, s.segment_id, uploaded[s.segment_id]!)));
   const [introAudio, middleAudio, outroAudio] = [await load(intro), await load(middle), await load(outro)];
   const parts = [...introAudio, greeting, ...middleAudio, notesAudio, farewell, ...outroAudio];
-  const size = parts.reduce((n, p) => n + p.length, 0);
-  const whole = new Uint8Array(size);
-  let at = 0;
-  for (const p of parts) {
-    whole.set(p, at);
-    at += p.length;
-  }
+  const whole = joinMp3(parts);
+  const size = whole.length;
 
   const id = shipId(weekStart, day);
   const vNew = crypto.randomUUID().slice(0, 8);
