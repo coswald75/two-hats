@@ -3,7 +3,7 @@
 // drive (Monday, Wednesday, Friday) with the premade series, his time budget and Ship it.
 // Nothing here is public: a shipped episode goes only to the team's private feed.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ApiError, api, appleLink, connectorApi, feedApi, overcastLink, podcastApi, type TeamFeed, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
+import { ApiError, api, appleLink, connectorApi, feedApi, overcastLink, podcastApi, testFeedApi, type OwnerTestFeed, type TeamFeed, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
 import { EpisodeBuilder } from "./EpisodeBuilder";
 import "./podcast-planning.css";
 
@@ -310,6 +310,65 @@ export function TeamFeedCard() {
   );
 }
 
+/** The pastor's private test feed: a separate link, only for him, not the team feed. */
+export function OwnerTestFeedCard() {
+  const [feed, setFeed] = useState<OwnerTestFeed | null>(null);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    testFeedApi.get().then((f) => { setFeed(f); setLoadedAt(new Date()); }, () => setFeed(null));
+  }, []);
+  if (!feed?.available || !feed.url) return null;
+  const copy = async () => {
+    await navigator.clipboard?.writeText(feed.url!).catch(() => {});
+    setCopied(true);
+  };
+  return (
+    <div class="tf">
+      <section class="tf-card" aria-labelledby="otf-h">
+        <p class="tf-kicker">Private test</p>
+        <h2 id="otf-h">My test feed</h2>
+        <p class="tf-lead">A private feed just for you, so you can try episodes in Apple Podcasts or Overcast before anything goes to the team. This is not the team feed. Please keep the link to yourself.</p>
+        <div class="tf-link">
+          <code aria-label="My test feed link">{feed.url}</code>
+          <button class="tf-btn solid" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
+        </div>
+        <div class="tf-apps">
+          <a class="tf-btn ghost" href={appleLink(feed.url)}>Add to Apple Podcasts</a>
+          <a class="tf-btn ghost" href={overcastLink(feed.url)}>Add to Overcast</a>
+          <button class="tf-btn ghost" onClick={copy}>Other apps: paste the link</button>
+        </div>
+        <div class="tf-steps">
+          <h3>How to add it on your phone</h3>
+          <ol>
+            <li>On your phone, tap <strong>Add to Apple Podcasts</strong> or <strong>Add to Overcast</strong>. In any other app, choose "Add by URL" and paste the link.</li>
+            <li>Episodes you send to My test feed show up here. The team feed stays as it is.</li>
+          </ol>
+        </div>
+        <div class="tf-foot">
+          <span>Private: kept out of Apple's directory and search. This link is only for you.</span>
+        </div>
+      </section>
+      <section class="tf-card tf-inside" aria-labelledby="otf-in">
+        <h3 id="otf-in">In your test feed now</h3>
+        <p class="tf-sub">Newest first{loadedAt ? ` · updated ${clockTime(loadedAt)}` : ""} · {feed.items.length === 1 ? "1 episode" : `${feed.items.length} episodes`}</p>
+        {feed.items.length === 0 ? (
+          <p class="tf-sub">Nothing yet. The seeded demo episode appears here once the feed is live, and anything you send to My test feed after that.</p>
+        ) : (
+          <ol>
+            {feed.items.map((item) => (
+              <li key={item.id}>
+                <span class="tf-t">{item.title}</span>
+                <span class="tf-m">Added {addedOn(item.at)} · {minutes(item.seconds)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}
+
 /** Calls back with false when the team pages aren't set up here, so the board can show the sample planner instead. */
 export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }) {
   const [plan, setPlan] = useState<PodcastPlan | null>(null);
@@ -424,6 +483,7 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
                     ))}
                   </div>
                   <TeamFeedCard />
+                  <OwnerTestFeedCard />
                 </section>
               }
             />

@@ -7,6 +7,7 @@ import {
   ApiError,
   browseApi,
   byoApi,
+  testFeedApi,
   type BrowseCatalog,
   type BrowseSermon,
   type BrowseText,
@@ -141,7 +142,9 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
   const [fresh, setFresh] = useState<ByoDraft | null>(null);
   const [confirmVoice, setConfirmVoice] = useState(false);
   const [confirmSend, setConfirmSend] = useState(false);
+  const [confirmSendTest, setConfirmSendTest] = useState(false);
   const [sending, setSending] = useState(false);
+  const [testFeedOk, setTestFeedOk] = useState(false);
   const [byo, setByo] = useState<ByoView | null>(null);
   const demo: ByoDemoCaps | null = byo?.demo ?? null;
   const justVoiced = useRef<ByoDraft | null>(null);
@@ -175,6 +178,7 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
     loadCatalog();
     fetch("/library/library.json").then((r) => (r.ok ? r.json() : [])).then((rows) => setLibrary(Array.isArray(rows) ? rows as LibraryEntry[] : []), () => setLibrary([]));
     refreshByo();
+    testFeedApi.get().then((f) => setTestFeedOk(!!f.available), () => setTestFeedOk(false));
   }, []);
 
   const men = catalog?.men ?? [];
@@ -339,6 +343,25 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
       setSending(false);
     }
   };
+  const sendTestEpisode = async () => {
+    if (!fresh) return;
+    setSending(true);
+    setError(null);
+    try {
+      const { sent } = await byoApi.sendTest(fresh.id);
+      setFresh({ ...fresh, test_sent_at: sent.at, feed_title: sent.title, title: sent.title });
+      setConfirmSendTest(false);
+      await refreshByo();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't send it to your test feed. Try again.");
+    } finally {
+      setSending(false);
+    }
+  };
+  const whereSent = (draft: ByoDraft) => {
+    const places = [draft.sent_at ? "on the team feed" : "", draft.test_sent_at ? "on your test feed" : ""].filter(Boolean);
+    return places.join(" and ") || "private draft";
+  };
 
   return (
     <div class="eb">
@@ -499,7 +522,7 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
 
       <section class="eb-card" aria-label="This episode">
         <h3>This episode</h3>
-        <p class="eb-help">Show order: your intro, the pieces you added, the script segment if it's included, the extra line, then your outro. Read the full script below, then confirm to have Brian voice your words and join them with the recordings into one episode. Send to the team puts that file on the men's private feed.</p>
+        <p class="eb-help">Show order: your intro, the pieces you added, the script segment if it's included, the extra line, then your outro. Read the full script below, then confirm to have Brian voice your words and join them with the recordings into one episode. Send to the team puts that file on the men's private feed.{testFeedOk ? " Send to My test feed puts it on your private test feed, which only you have." : ""}</p>
         <ol class="eb-rundown">
           {week.greeting.trim() && <li>Your intro. For {plan.audience === "team" ? "the whole team" : "the men you picked"}.</li>}
           {plan.pieces.map((piece, index) => (
@@ -553,15 +576,22 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
         {error && <p class="error" role="alert">{error}</p>}
         {fresh && (
           <div class="byo-fresh" role="status">
-            <p><strong>{fresh.feed_title || fresh.title}</strong>{fresh.targets_label ? ` · ${fresh.targets_label}` : ""} · {fresh.sent_at ? "on the team feed" : "private draft"}</p>
+            <p><strong>{fresh.feed_title || fresh.title}</strong>{fresh.targets_label ? ` · ${fresh.targets_label}` : ""} · {whereSent(fresh)}</p>
             {fresh.pieces && fresh.pieces.length > 0 && (
               <ul class="eb-saved">
                 {fresh.pieces.map((piece) => <li key={piece.title}>{piece.title}. For {piece.audience}. {piece.targets}.</li>)}
               </ul>
             )}
             <audio controls preload="metadata" src={byoApi.audioUrl(fresh.id)} />
-            {!demo && !fresh.sent_at && !confirmSend && (
-              <button class="pp-ship-btn" type="button" disabled={sending} onClick={() => setConfirmSend(true)}>Send to the team</button>
+            {!demo && !confirmSend && !confirmSendTest && (
+              <div class="byo-row">
+                {!fresh.sent_at && (
+                  <button class="pp-ship-btn" type="button" disabled={sending} onClick={() => setConfirmSend(true)}>Send to the team</button>
+                )}
+                {testFeedOk && !fresh.test_sent_at && (
+                  <button class={fresh.sent_at ? "pp-ship-btn" : "quiet"} type="button" disabled={sending} onClick={() => setConfirmSendTest(true)}>Send to My test feed</button>
+                )}
+              </div>
             )}
             {!demo && confirmSend && !fresh.sent_at && (
               <div class="pp-confirm" role="group" aria-label="Send this episode to the team?">
@@ -572,7 +602,17 @@ export function EpisodeBuilder({ week, fields, publish }: { week: PodcastWeek; f
                 </div>
               </div>
             )}
+            {!demo && confirmSendTest && !fresh.test_sent_at && (
+              <div class="pp-confirm" role="group" aria-label="Send this episode to your test feed?">
+                <p>Add "{fresh.feed_title || fresh.title}" to your private test feed? This is only for you. It does not go to the team.</p>
+                <div class="pp-confirm-row">
+                  <button class="pp-ship-btn" type="button" disabled={sending} onClick={sendTestEpisode}>{sending ? "Sending…" : "Send it now"}</button>
+                  <button class="text-link" type="button" disabled={sending} onClick={() => setConfirmSendTest(false)}>Cancel</button>
+                </div>
+              </div>
+            )}
             {!demo && fresh.sent_at && <p class="pp-shipped">Sent to the team feed.</p>}
+            {!demo && fresh.test_sent_at && <p class="pp-shipped">Sent to your test feed.</p>}
             {demo && <p class="eb-help">In the demo, this episode stays on this page.</p>}
           </div>
         )}

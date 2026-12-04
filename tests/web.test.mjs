@@ -1409,6 +1409,8 @@ describe("with Supabase secrets", () => {
   const scriptAsks = [];
   const feedbackAsks = [];
   const SCRIPT_TOKEN = randomBytes(16).toString("hex");
+  // Test-only token for the pastor's private feed. Not a production secret.
+  const OWNER_TEST_TOKEN = "ab".repeat(32);
   const id3 = Buffer.concat([Buffer.from("ID3"), Buffer.from([4, 0, 0, 0, 0, 0, 5]), Buffer.from("xxxxx")]);
   const voiceBytes = (n) => Buffer.alloc(16_000 * 2, 0x10 + n);
 
@@ -1542,7 +1544,7 @@ describe("with Supabase secrets", () => {
       });
     });
     await new Promise((resolve) => scripter.listen(8822, resolve));
-    base = await startWorker(8803, { EXAM_FEEDBACK_TOKEN: SCRIPT_TOKEN, EXAM_FEEDBACK_URL: "http://localhost:8822/exam-feedback", PODCAST_SCRIPT_TOKEN: SCRIPT_TOKEN, PODCAST_SCRIPT_URL: "http://localhost:8822/podcast-script", LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_CLIENT_SECRET: PCO_SECRET, PCO_API_URL: "http://localhost:8818", DEMO_CHURCH_ID: "00000000-0000-4000-8000-0000000000d0", DEMO_LEADER_EMAIL, DEMO_LEADER_PASSCODE: DEMO_PASSCODE, DEMO_TEAM_PASSWORD, DEMO_OPEN: "on" }, "web", { seed: seedAudio });
+    base = await startWorker(8803, { EXAM_FEEDBACK_TOKEN: SCRIPT_TOKEN, EXAM_FEEDBACK_URL: "http://localhost:8822/exam-feedback", PODCAST_SCRIPT_TOKEN: SCRIPT_TOKEN, PODCAST_SCRIPT_URL: "http://localhost:8822/podcast-script", LEADER_EMAIL: LEADER, LEADER_PASSCODE: PASSCODE, MAN_EMAIL: "dave@example.com", MAN_PASSCODE: PASSCODE, SUPABASE_URL: fake.url, SUPABASE_SERVICE_ROLE_KEY: KEY, TEAM_PASSWORD: TEAM_PASSWORD, TEAM_CHURCH_IDS: DEMO_CHURCH, PREPKING_URL: "http://localhost:8806/api/report-request", ELEVENLABS_API_KEY: ELEVEN_KEY, ELEVENLABS_API_URL: "http://localhost:8817", CONNECTOR_KEY: randomBytes(32).toString("base64"), GOOGLE_CLIENT_ID: "google-test-client", GOOGLE_CLIENT_SECRET: randomBytes(12).toString("hex"), GOOGLE_TOKEN_URL: "http://localhost:8818/token", GOOGLE_API_URL: "http://localhost:8818", PCO_CLIENT_ID: "pco-test-client", PCO_CLIENT_SECRET: PCO_SECRET, PCO_API_URL: "http://localhost:8818", DEMO_CHURCH_ID: "00000000-0000-4000-8000-0000000000d0", DEMO_LEADER_EMAIL, DEMO_LEADER_PASSCODE: DEMO_PASSCODE, DEMO_TEAM_PASSWORD, DEMO_OPEN: "on", OWNER_TEST_FEED_TOKEN: OWNER_TEST_TOKEN }, "web", { seed: seedAudio });
   }, { timeout: 120_000 });
   after(() => {
     prepKing?.close();
@@ -1890,6 +1892,66 @@ describe("with Supabase secrets", () => {
       assert.equal((await fetch(`${base}${new URL(feed.url).pathname.replace("podcast.xml", `${draft.id}.mp3`)}`, { method: "HEAD" })).status, 200);
       assert.equal((await lee.get(`/api/team/audio/${draft.id}`)).status, 404);
       assert.equal((await rows("select 1 from twohats.podcast_ships where audio_id like 'byo-%'", [])).length, 0, "custom episodes stay out of the Mon/Wed/Fri ship table");
+    });
+
+    test("the pastor's private test feed is a separate token URL, seeded with Episode 1, and Send to My test feed leaves the team feed alone", async () => {
+      const sam = await leaderOf();
+      const dave = client(base);
+      assert.equal((await dave.post("/api/team/sign-in", { email: "dave@example.com", password: TEAM_PASSWORD })).status, 200);
+      const daveFeed = await (await dave.get("/api/team/test-feed")).json();
+      assert.deepEqual(daveFeed, { available: false, url: null, items: [] }, "a team member does not see the test feed");
+      assert.equal((await dave.post("/api/team/podcast/byo/send-test", { id: "byo-0123456789ab" })).status, 403);
+      const { who: lee } = await signInAs(OTHER_USER);
+      const leeFeed = await (await lee.get("/api/team/test-feed")).json();
+      assert.deepEqual(leeFeed, { available: false, url: null, items: [] }, "another church's leader does not see the test feed");
+
+      const mine = await (await sam.get("/api/team/test-feed")).json();
+      assert.equal(mine.available, true);
+      assert.equal(mine.url, `${base}/feed/mine/${OWNER_TEST_TOKEN}/podcast.xml`);
+      assert.equal(mine.items.some((item) => item.id === "ep01" && item.title.includes("A Steward Who Longs for the King")), true, "seeded with Episode 1");
+      const xml = await (await fetch(mine.url)).text();
+      assert.ok(xml.startsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
+      assert.ok(xml.includes("<rss version=\"2.0\""));
+      assert.ok(xml.includes("<title>Two Hats: My test feed</title>"));
+      assert.ok(xml.includes("<itunes:block>Yes</itunes:block>"));
+      assert.ok(xml.includes(`${base}/icon-512.png`));
+      assert.ok(xml.includes("Episode 1: A Steward Who Longs for the King"));
+      assert.ok(xml.includes(`<enclosure url="${base}/feed/mine/${OWNER_TEST_TOKEN}/ep01.mp3"`));
+      assert.ok(xml.includes("type=\"audio/mpeg\""));
+      assert.ok(xml.includes("<itunes:duration>10:42</itunes:duration>"));
+      const audioUrl = `${base}/feed/mine/${OWNER_TEST_TOKEN}/ep01.mp3`;
+      const head = await fetch(audioUrl, { method: "HEAD" });
+      assert.equal(head.status, 200);
+      assert.equal(head.headers.get("content-type"), "audio/mpeg");
+      const played = await fetch(audioUrl);
+      assert.equal(played.status, 200);
+      assert.equal(played.headers.get("content-type"), "audio/mpeg");
+      assert.equal((await played.arrayBuffer()).byteLength, EP01.size);
+      assert.equal((await fetch(`${base}/feed/mine/${"0".repeat(64)}/podcast.xml`)).status, 404, "wrong token");
+      assert.equal((await fetch(`${base}/feed/${OWNER_TEST_TOKEN}/podcast.xml`)).status, 404, "the test token is not a team feed link");
+
+      voiced.length = 0;
+      const made = await sam.post("/api/team/podcast/byo/voice", { script: "This is a private test listen.", targets: { once: "Private Taste Test" } });
+      assert.equal(made.status, 200);
+      const { draft } = await made.json();
+      const sent = await sam.post("/api/team/podcast/byo/send-test", { id: draft.id });
+      assert.equal(sent.status, 200);
+      const after = await (await sam.get("/api/team/test-feed")).json();
+      assert.equal(after.items[0].id, draft.id);
+      assert.equal(after.items[0].title, "Private Taste Test");
+      const testXml = await (await fetch(mine.url)).text();
+      assert.ok(testXml.includes("Private Taste Test"));
+      const testAudio = await fetch(`${base}/feed/mine/${OWNER_TEST_TOKEN}/${draft.id}.mp3`, { method: "HEAD" });
+      assert.equal(testAudio.status, 200);
+      assert.equal(testAudio.headers.get("content-type"), "audio/mpeg");
+
+      let team = await (await sam.get("/api/team/feed")).json();
+      if (!team.url) team = await (await sam.post("/api/team/feed", {})).json();
+      assert.equal(team.items.some((item) => item.id === draft.id), false, "a test-feed send does not go to the team");
+      const teamXml = await (await fetch(team.url)).text();
+      assert.equal(teamXml.includes("Private Taste Test"), false);
+      assert.ok(teamXml.includes("Episode 1: A Steward Who Longs for the King"), "the team feed still has its approved episode");
+      assert.equal((await fetch(`${new URL(team.url).origin}${new URL(team.url).pathname.replace("podcast.xml", `${draft.id}.mp3`)}`)).status, 404);
     });
 
     test("the page: week tabs and three day cards, saves on leaving a box, Ship it confirms with the warning, and stacks on a phone", async () => {

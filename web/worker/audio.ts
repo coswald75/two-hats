@@ -3,6 +3,7 @@
 // feed link in a podcast app (Apple Podcasts, Overcast, CarPlay). Nothing here is public.
 import catalog from "./content/audio.json";
 import approved from "./content/feed-approved.json";
+import { isLeaderEmail, isOpenDemo, leaderChurchId, secretMatches } from "@two-hats/shared/identity";
 import { serviceClient } from "@two-hats/shared/supabase";
 import { shippedAudio, shippedFeed } from "./podcast";
 
@@ -25,11 +26,13 @@ export async function publishedFeed(env: AudioEnv, churchId: string): Promise<(A
   const rows = (await Promise.all(listed.keys.map((key) => env.AUDIO_KV!.get<PublishedMeta>(key.name, "json")))).filter((m): m is PublishedMeta => !!m);
   return rows.map((meta) => ({ id: meta.id, kind: "byo" as const, title: meta.feed_title || meta.title, seconds: meta.seconds, size: meta.size, chunks: meta.chunks, v: meta.v, shipped_at: meta.sent_at || meta.made_at || new Date(0).toISOString() }));
 }
-import { memberChurches, TeamRefusal, type TeamEnv } from "./team";
+import { memberChurches, TeamRefusal, type TeamEnv, type Viewer } from "./team";
 import { recordFeedHit } from "./usage";
 
 export interface AudioEnv extends TeamEnv {
   AUDIO_KV?: KVNamespace;
+  /** 64-hex token for the pastor's private test feed. A Worker secret; never logged or committed. */
+  OWNER_TEST_FEED_TOKEN?: string;
 }
 
 export interface AudioItem {
@@ -202,6 +205,117 @@ ${items
   .map((a) => `<item>
 <title>${xml(a.title)}</title>
 <guid isPermaLink="false">two-hats-${a.id}-${a.v}</guid>
+<pubDate>${new Date(a.at).toUTCString()}</pubDate>
+<enclosure url="${xml(`${self}/${a.id}.mp3`)}" length="${a.size}" type="audio/mpeg"/>
+<itunes:duration>${duration(a.seconds)}</itunes:duration>
+</item>`)
+  .join("\n")}
+</channel>
+</rss>`;
+  const headers = { "content-type": "application/rss+xml; charset=utf-8", ...PRIVATE };
+  return new Response(request.method === "HEAD" ? null : body, { headers });
+}
+
+// ---------- The pastor's private test feed ----------
+// A separate, unguessable link for his own listening. Not the team feed. The token is a Worker
+// secret (OWNER_TEST_FEED_TOKEN). Episodes he sends to "My test feed" sit here, plus one seeded
+// demo episode so the feed has something to play from the start.
+
+const TEST_TOKEN = /^[0-9a-f]{64}$/;
+const testPubKey = (churchId: string, id: string) => `testpub:${churchId}:${id}`;
+const testPubPrefix = (churchId: string) => `testpub:${churchId}:`;
+const TEST_SEED_ID = "ep01";
+export const testFeedUrl = (origin: string, token: string) => `${origin}/feed/mine/${token}/podcast.xml`;
+
+export function ownerTestToken(env: AudioEnv): string | null {
+  const token = env.OWNER_TEST_FEED_TOKEN?.trim() ?? "";
+  return TEST_TOKEN.test(token) ? token : null;
+}
+
+export const ownerTestFeedConfigured = (env: AudioEnv) => !!ownerTestToken(env);
+
+/** The real leader, signed in to his own church, with the test-feed secret set. */
+export async function ownerTestFeedAllowed(env: AudioEnv, viewer: Viewer): Promise<boolean> {
+  if (!ownerTestFeedConfigured(env) || viewer.kind !== "leader" || isOpenDemo(viewer.props)) return false;
+  if (!isLeaderEmail(env, viewer.props.email)) return false;
+  const church = await leaderChurchId(env);
+  return !!church && church === viewer.r.church_id;
+}
+
+
+/** Custom episodes the pastor sent to his private test feed, not the team feed. */
+export async function testPublishedAudio(env: AudioEnv, churchId: string, id: string): Promise<(AudioItem & { shipped_at: string }) | null> {
+  if (!BYO_ID.test(id) || !env.AUDIO_KV) return null;
+  const meta = await env.AUDIO_KV.get<PublishedMeta>(testPubKey(churchId, id), "json");
+  if (!meta) return null;
+  return { id: meta.id, kind: "byo", title: meta.feed_title || meta.title, seconds: meta.seconds, size: meta.size, chunks: meta.chunks, v: meta.v, shipped_at: meta.sent_at || meta.made_at || new Date(0).toISOString() };
+}
+
+export async function testPublishedFeed(env: AudioEnv, churchId: string): Promise<(AudioItem & { shipped_at: string })[]> {
+  if (!env.AUDIO_KV) return [];
+  const listed = await env.AUDIO_KV.list({ prefix: testPubPrefix(churchId), limit: 200 });
+  const rows = (await Promise.all(listed.keys.map((key) => env.AUDIO_KV!.get<PublishedMeta>(key.name, "json")))).filter((m): m is PublishedMeta => !!m);
+  return rows.map((meta) => ({ id: meta.id, kind: "byo" as const, title: meta.feed_title || meta.title, seconds: meta.seconds, size: meta.size, chunks: meta.chunks, v: meta.v, shipped_at: meta.sent_at || meta.made_at || new Date(0).toISOString() }));
+}
+
+function testSeedEpisode(): FeedEpisode | null {
+  const item = AUDIO.find((x) => x.id === TEST_SEED_ID);
+  if (!item) return null;
+  const approved = FEED_APPROVED.find((a) => a.id === TEST_SEED_ID);
+  return { ...item, at: approved?.approved_at ?? "2026-11-25T14:39:00.000Z" };
+}
+
+/** Newest first: episodes sent to the test feed, plus the seeded demo episode. */
+export async function ownerTestFeedItems(env: AudioEnv, churchId: string): Promise<FeedEpisode[]> {
+  const custom = await testPublishedFeed(env, churchId);
+  const seed = testSeedEpisode();
+  return [...custom.map(({ shipped_at, ...rest }) => ({ ...rest, at: shipped_at })), ...(seed ? [seed] : [])].sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+}
+
+export async function ownerTestFeedFor(env: AudioEnv, origin: string): Promise<string | null> {
+  const token = ownerTestToken(env);
+  return token ? testFeedUrl(origin, token) : null;
+}
+
+export async function ownerTestFeedRoute(env: AudioEnv, request: Request, url: URL): Promise<Response> {
+  const m = url.pathname.match(/^\/feed\/mine\/([0-9a-f]+)\/(podcast\.xml|([a-z0-9-]+)\.mp3)$/);
+  if (!m || !["GET", "HEAD"].includes(request.method)) return new Response("Not found", { status: 404 });
+  const expected = ownerTestToken(env);
+  if (!expected || !TEST_TOKEN.test(m[1]!) || !(await secretMatches(m[1]!, expected))) {
+    return new Response("This feed link isn't active.", { status: 404, headers: { "x-robots-tag": "noindex" } });
+  }
+  const churchId = await leaderChurchId(env);
+  if (!churchId || !memberChurches(env).includes(churchId)) {
+    return new Response("This feed link isn't active.", { status: 404, headers: { "x-robots-tag": "noindex" } });
+  }
+  const items = await ownerTestFeedItems(env, churchId);
+  if (m[3]) {
+    const item = items.find((a) => a.id === m[3]);
+    if (!item) return new Response("Not found", { status: 404, headers: { "x-robots-tag": "noindex" } });
+    const found = item.id === TEST_SEED_ID ? item : ((await testPublishedAudio(env, churchId, item.id)) ?? item);
+    const audio = await streamAudio(env, request, m[3], churchId, found);
+    audio.headers.set("x-robots-tag", "noindex");
+    return audio;
+  }
+  const self = `${url.origin}/feed/mine/${m[1]}`;
+  const body = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+<title>Two Hats: My test feed</title>
+<link>${xml(url.origin)}</link>
+<atom:link href="${xml(`${self}/podcast.xml`)}" rel="self" type="application/rss+xml"/>
+<description>Private test listening for the pastor. This is not the team feed. Please keep this link to yourself.</description>
+<language>en-us</language>
+<itunes:block>Yes</itunes:block>
+<itunes:explicit>false</itunes:explicit>
+<itunes:author>Two Hats</itunes:author>
+<itunes:type>episodic</itunes:type>
+<itunes:category text="Religion &amp; Spirituality"><itunes:category text="Christianity"/></itunes:category>
+<itunes:image href="${xml(url.origin)}/icon-512.png"/>
+${items
+  .map((a) => `<item>
+<title>${xml(a.title)}</title>
+<guid isPermaLink="false">two-hats-test-${a.id}-${a.v}</guid>
 <pubDate>${new Date(a.at).toUTCString()}</pubDate>
 <enclosure url="${xml(`${self}/${a.id}.mp3`)}" length="${a.size}" type="audio/mpeg"/>
 <itunes:duration>${duration(a.seconds)}</itunes:duration>
