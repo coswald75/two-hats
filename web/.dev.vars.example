@@ -23,3 +23,7 @@ PLANNER_NOW=
 # Optional. Planning Center OAuth client id (a public id, not a secret). Leave it blank and the
 # intake says Planning Center is coming soon and keeps using sample data. No API key is required.
 PCO_CLIENT_ID=
+
+# Optional. 64-character hex token for the pastor's private test podcast feed. Leave blank in dev.
+# In production: wrangler secret put OWNER_TEST_FEED_TOKEN (do not commit the value).
+OWNER_TEST_FEED_TOKEN=

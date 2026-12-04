@@ -4,7 +4,7 @@
 // "Send to the team" is a separate, explicit step that puts that file on the private feed. Drafts
 // expire after 30 days until they are sent. His prompt and script are never logged.
 import { cleanOnce, episodeScript, publicAudioUrl, spokenFromScript, describeVoiceNote, type VoiceNoteInput } from "../src/builder-plan";
-import type { AudioItem } from "./audio";
+import { ownerTestFeedAllowed, type AudioItem } from "./audio";
 import { chicagoDay } from "./home";
 import { elevenLabsCreds } from "./elevenlabs";
 import { joinMp3, loadSegment, stripId3, type PodcastEnv } from "./podcast";
@@ -52,6 +52,7 @@ interface ByoMeta {
   pieces?: StoredPiece[];
   feed_title?: string | null;
   sent_at?: string | null;
+  test_sent_at?: string | null;
 }
 
 const metaKey = (churchId: string, id: string) => `byo:${churchId}:${id}`;
@@ -92,7 +93,7 @@ export async function byoView(env: ByoEnv, viewer: Viewer, scope?: ByoScope) {
     voicing_ready: !!(await elevenLabsCreds(env, church)),
     limits: { prompt_chars: BYO_PROMPT_MAX, script_words: BYO_WORDS_MAX, scripts_per_day: BYO_SCRIPTS_PER_DAY, voicings_per_day: BYO_VOICINGS_PER_DAY },
     ...(await usage(env, church)),
-    drafts: metas.slice(0, 10).map(({ id, title, seconds, words, made_at, for_label, targets_label, pieces, feed_title, sent_at }) => ({
+    drafts: metas.slice(0, 10).map(({ id, title, seconds, words, made_at, for_label, targets_label, pieces, feed_title, sent_at, test_sent_at }) => ({
       id,
       title,
       seconds,
@@ -103,6 +104,7 @@ export async function byoView(env: ByoEnv, viewer: Viewer, scope?: ByoScope) {
       ...(pieces?.length ? { pieces } : {}),
       ...(feed_title ? { feed_title } : {}),
       ...(sent_at ? { sent_at } : {}),
+      ...(test_sent_at ? { test_sent_at } : {}),
     })),
   };
 }
@@ -283,11 +285,12 @@ export async function byoVoice(env: ByoEnv, viewer: Viewer, rawScript: string, s
     ...(once ? { feed_title: once } : { feed_title: title }),
   };
   await env.AUDIO_KV!.put(metaKey(draftsOf(v.r.church_id, scope), id), JSON.stringify(meta), { expirationTtl: keep });
-  return { draft: { id, title: meta.title, seconds: meta.seconds, words, made_at: meta.made_at, for_label: meta.for_label ?? null, targets_label: meta.targets_label ?? null, pieces: meta.pieces ?? [], feed_title: meta.feed_title ?? null, sent_at: null } };
+  return { draft: { id, title: meta.title, seconds: meta.seconds, words, made_at: meta.made_at, for_label: meta.for_label ?? null, targets_label: meta.targets_label ?? null, pieces: meta.pieces ?? [], feed_title: meta.feed_title ?? null, sent_at: null, test_sent_at: null } };
 }
 
 export const pubKey = (churchId: string, id: string) => `pub:${churchId}:${id}`;
 export const pubPrefix = (churchId: string) => `pub:${churchId}:`;
+export const testPubKey = (churchId: string, id: string) => `testpub:${churchId}:${id}`;
 
 /** Puts a finished private draft on the team's private feed. Open demo visits stay off the feed. */
 export async function byoSend(env: ByoEnv, viewer: Viewer, id: string, scope?: ByoScope) {
@@ -308,6 +311,27 @@ export async function byoSend(env: ByoEnv, viewer: Viewer, id: string, scope?: B
   await env.AUDIO_KV!.put(pubKey(church, id), JSON.stringify(published));
   await env.AUDIO_KV!.put(metaKey(church, id), JSON.stringify(published));
   return { sent: { id, title: meta.feed_title || meta.title, seconds: meta.seconds, at: sentAt } };
+}
+
+/** Puts a finished private draft on the pastor's private test feed. Leaves the team feed alone. Owner only. */
+export async function byoSendTest(env: ByoEnv, viewer: Viewer, id: string, scope?: ByoScope) {
+  const v = requireByoLeader(env, viewer);
+  if (scope) throw new TeamRefusal(403, "In the demo, episodes stay on this page and are not added to the feed.");
+  if (!(await ownerTestFeedAllowed(env, v))) throw new TeamRefusal(403, "Only you can send to your test feed.");
+  if (!ID.test(id)) throw new TeamRefusal(404, "That draft wasn't found.");
+  const church = v.r.church_id;
+  const meta = await env.AUDIO_KV!.get<ByoMeta>(metaKey(church, id), "json");
+  if (!meta) throw new TeamRefusal(404, "That draft wasn't found.");
+  for (let i = 0; i < meta.chunks; i++) {
+    const buf = await env.AUDIO_KV!.get(`a:${id}:${meta.v}:${i}`, "arrayBuffer");
+    if (!buf) throw new TeamRefusal(409, "The audio for that draft is missing. Voice it again, then send.");
+    await env.AUDIO_KV!.put(`a:${id}:${meta.v}:${i}`, buf);
+  }
+  const testSentAt = meta.test_sent_at ?? new Date().toISOString();
+  const published: ByoMeta = { ...meta, test_sent_at: testSentAt };
+  await env.AUDIO_KV!.put(testPubKey(church, id), JSON.stringify(published));
+  await env.AUDIO_KV!.put(metaKey(church, id), JSON.stringify(published));
+  return { sent: { id, title: meta.feed_title || meta.title, seconds: meta.seconds, at: testSentAt } };
 }
 
 export async function byoAudio(env: ByoEnv, viewer: Viewer, id: string, scope?: ByoScope): Promise<AudioItem | null> {

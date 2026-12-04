@@ -52,9 +52,9 @@ import { ConnectorError, connectorList, disconnect, finishConnect, isProvider, s
 import { decorateElevenLabs, forgetElevenLabs, saveElevenLabsKey, setElevenLabsVoice, testElevenLabsVoice } from "./elevenlabs";
 import { currentWeekStart, decorateIcal, forgetIcal, internalCalendar, refreshIcal, sampleCalendarResponse, saveIcalUrl, setIcalMain } from "./ical";
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
-import { BYO_CHARS_MAX, BYO_PROMPT_MAX, byoAudio, byoScript, byoSend, byoView, byoVoice, type ByoEnv } from "./byo-podcast";
+import { BYO_CHARS_MAX, BYO_PROMPT_MAX, byoAudio, byoScript, byoSend, byoSendTest, byoView, byoVoice, type ByoEnv } from "./byo-podcast";
 import { browseCatalog } from "./sermon-browse";
-import { AUDIO, feedRoute, newTeamFeed, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
+import { AUDIO, feedRoute, newTeamFeed, ownerTestFeedAllowed, ownerTestFeedFor, ownerTestFeedItems, ownerTestFeedRoute, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
 import { examFeedback, type StudyEnv } from "./study-extras";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { activityView, recordPlayed } from "./activity";
@@ -460,6 +460,7 @@ async function teamRouteInner(request: Request, env: Env, url: URL, refund: { ru
       return json(await byoVoice(env, viewer, body.script, scope, body.for || body.targets || body.pieces ? { for: body.for, targets: body.targets, pieces: body.pieces } : undefined, body.rundown));
     }
     if (pathname === "/api/team/podcast/byo/send" && isPost) return json(await byoSend(env, viewer, (await bodyOf(request, byoSendSchema)).id, scope));
+    if (pathname === "/api/team/podcast/byo/send-test" && isPost) return json(await byoSendTest(env, viewer, (await bodyOf(request, byoSendSchema)).id, scope));
     const byo = pathname.match(/^\/api\/team\/podcast\/byo\/audio\/(byo-[0-9a-f]{12})$/);
     if (byo && (get || request.method === "HEAD")) return streamAudio(env, request, byo[1]!, viewer.r.church_id, await byoAudio(env, viewer, byo[1]!, scope));
     if (pathname === "/api/team/feed" && (get || isPost)) {
@@ -470,6 +471,12 @@ async function teamRouteInner(request: Request, env: Env, url: URL, refund: { ru
       const link = isPost ? await newTeamFeed(env, url.origin, church) : await teamFeedFor(env, url.origin, church);
       const items = (await teamFeedItems(env, church)).map(({ id, title, seconds, at }) => ({ id, title, seconds, at }));
       return json({ url: link, items, can_manage: viewer.kind === "leader" });
+    }
+    if (pathname === "/api/team/test-feed" && get) {
+      // The pastor's private test feed: owner only, and only when its token is set.
+      if (!(await ownerTestFeedAllowed(env, viewer))) return json({ available: false, url: null, items: [] });
+      const items = (await ownerTestFeedItems(env, viewer.r.church_id)).map(({ id, title, seconds, at }) => ({ id, title, seconds, at }));
+      return json({ available: true, url: await ownerTestFeedFor(env, url.origin), items });
     }
     if (pathname === "/api/team/lead/profile" && isPost) return json(await editProfile(env, viewer, await bodyOf(request, profileSchema)));
     return json({ error: "Not found." }, 404);
@@ -943,10 +950,12 @@ export default {
         return new Response(null, { status: 302, headers: { location: "/connectors?error=token" } });
       }
     }
-    // A man's private podcast feed: the token in the path is the only key, and it's checked on every request.
+    // Private podcast feeds: the token in the path is the only key, and it's checked on every request.
+    // /feed/mine/ is the pastor's test feed; every other /feed/ path is the team's feed, unchanged.
     if (new URL(request.url).pathname.startsWith("/feed/")) {
       try {
-        return await feedRoute(env, request, new URL(request.url));
+        const url = new URL(request.url);
+        return await (url.pathname.startsWith("/feed/mine/") ? ownerTestFeedRoute(env, request, url) : feedRoute(env, request, url));
       } catch (error) {
         console.error("feed failed", error instanceof Error ? error.message.slice(0, 80) : "unknown");
         return new Response("Try again in a minute.", { status: 503 });

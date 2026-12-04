@@ -142,6 +142,14 @@ export const feedApi = {
   get: () => call<TeamFeed>("/api/team/feed"),
   make: () => call<TeamFeed>("/api/team/feed", {}),
 };
+export interface OwnerTestFeed {
+  available: boolean;
+  url: string | null;
+  items: { id: string; title: string; seconds: number; at: string }[];
+}
+export const testFeedApi = {
+  get: () => call<OwnerTestFeed>("/api/team/test-feed"),
+};
 /** One-tap adds: Apple Podcasts follows a podcasts:// link; Overcast takes the feed in its add URL. */
 export const appleLink = (url: string) => url.replace(/^https:\/\//, "podcasts://");
 export const overcastLink = (url: string) => `overcast://x-callback-url/add?url=${encodeURIComponent(url)}`;
@@ -190,6 +198,7 @@ export interface ByoDraft {
   pieces?: ByoPieceNote[];
   feed_title?: string | null;
   sent_at?: string | null;
+  test_sent_at?: string | null;
 }
 export interface ByoDemoCaps {
   voice_chars: number;
@@ -226,6 +235,7 @@ export const byoApi = {
   script: (prompt: string) => call<{ script: string; words: number; model: string | null }>("/api/team/podcast/byo/script", { prompt }),
   voice: (script: string, note?: VoiceNoteBody, rundown?: VoiceRundownBody) => call<{ draft: ByoDraft }>("/api/team/podcast/byo/voice", { script, ...note, ...(rundown ? { rundown } : {}) }),
   send: (id: string) => call<{ sent: { id: string; title: string; seconds: number; at: string } }>("/api/team/podcast/byo/send", { id }),
+  sendTest: (id: string) => call<{ sent: { id: string; title: string; seconds: number; at: string } }>("/api/team/podcast/byo/send-test", { id }),
   audioUrl: (id: string) => `/api/team/podcast/byo/audio/${encodeURIComponent(id)}`,
 };
 
