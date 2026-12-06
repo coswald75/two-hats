@@ -314,14 +314,19 @@ export function TeamFeedCard() {
 export function OwnerTestFeedCard() {
   const [feed, setFeed] = useState<OwnerTestFeed | null>(null);
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"feed" | "share" | null>(null);
   useEffect(() => {
     testFeedApi.get().then((f) => { setFeed(f); setLoadedAt(new Date()); }, () => setFeed(null));
   }, []);
   if (!feed?.available || !feed.url) return null;
+  const shareUrl = feed.url.replace(/\/podcast\.xml$/, "/apple");
   const copy = async () => {
     await navigator.clipboard?.writeText(feed.url!).catch(() => {});
-    setCopied(true);
+    setCopied("feed");
+  };
+  const share = async () => {
+    await navigator.clipboard?.writeText(shareUrl).catch(() => {});
+    setCopied("share");
   };
   return (
     <div class="tf">
@@ -331,12 +336,13 @@ export function OwnerTestFeedCard() {
         <p class="tf-lead">A private feed just for you, so you can try episodes in Apple Podcasts or Overcast before anything goes to the team. This is not the team feed. Please keep the link to yourself.</p>
         <div class="tf-link">
           <code aria-label="My test feed link">{feed.url}</code>
-          <button class="tf-btn solid" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
+          <button class="tf-btn solid" onClick={copy}>{copied === "feed" ? "Copied" : "Copy link"}</button>
         </div>
         <div class="tf-apps">
           <a class="tf-btn ghost" href={appleLink(feed.url)}>Add to Apple Podcasts</a>
           <a class="tf-btn ghost" href={overcastLink(feed.url)}>Add to Overcast</a>
           <button class="tf-btn ghost" onClick={copy}>Other apps: paste the link</button>
+          <button class="tf-btn ghost" onClick={share}>{copied === "share" ? "Copied" : "Share with someone"}</button>
         </div>
         <div class="tf-steps">
           <h3>How to add it on your phone</h3>
