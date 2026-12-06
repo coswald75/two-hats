@@ -1930,6 +1930,20 @@ describe("with Supabase secrets", () => {
       assert.equal((await fetch(`${base}/feed/mine/${"0".repeat(64)}/podcast.xml`)).status, 404, "wrong token");
       assert.equal((await fetch(`${base}/feed/${OWNER_TEST_TOKEN}/podcast.xml`)).status, 404, "the test token is not a team feed link");
 
+      const applePage = await fetch(`${base}/feed/mine/${OWNER_TEST_TOKEN}/apple`);
+      assert.equal(applePage.status, 200);
+      assert.equal((applePage.headers.get("content-type") || "").split(";")[0].trim(), "text/html");
+      assert.ok((applePage.headers.get("x-robots-tag") || "").includes("noindex"));
+      const appleHtml = await applePage.text();
+      const appleHref = `podcasts://${new URL(base).host}/feed/mine/${OWNER_TEST_TOKEN}/podcast.xml`;
+      assert.ok(appleHtml.includes("<title>Two Hats: My test feed</title>"));
+      assert.ok(appleHtml.includes(appleHref));
+      assert.ok(appleHtml.includes("window.location"));
+      assert.ok(appleHtml.includes("Add to Apple Podcasts"));
+      assert.ok(appleHtml.includes("Not on iPhone? Copy this feed address into your podcast app"));
+      assert.ok(appleHtml.includes(mine.url));
+      assert.equal((await fetch(`${base}/feed/mine/${"0".repeat(64)}/apple`)).status, 404, "wrong token on the Apple page");
+
       voiced.length = 0;
       const made = await sam.post("/api/team/podcast/byo/voice", { script: "This is a private test listen.", targets: { once: "Private Taste Test" } });
       assert.equal(made.status, 200);

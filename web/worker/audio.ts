@@ -277,8 +277,35 @@ export async function ownerTestFeedFor(env: AudioEnv, origin: string): Promise<s
   return token ? testFeedUrl(origin, token) : null;
 }
 
+
+function ownerTestApplePage(title: string, appleHref: string, feedHref: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>${xml(title)}</title>
+<style>
+body{margin:0;padding:2.5rem 1.25rem;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;background:#1a1714;color:#f4efe6;text-align:center}
+h1{margin:0 0 1.75rem;font-size:1.35rem;font-weight:650;line-height:1.3}
+a.btn{display:inline-block;padding:1rem 1.35rem;border-radius:999px;background:#f4efe6;color:#1a1714;font-weight:650;font-size:1.1rem;text-decoration:none}
+p.fallback{margin:2rem auto 0;max-width:28rem;font-size:.95rem;line-height:1.45;color:#d8d0c4}
+code{display:block;margin-top:.6rem;padding:.7rem .8rem;border-radius:.5rem;background:#2a2622;color:#f4efe6;font-size:.8rem;word-break:break-all;text-align:left}
+</style>
+</head>
+<body>
+<h1>${xml(title)}</h1>
+<script>window.location = ${JSON.stringify(appleHref)};</script>
+<p><a class="btn" href="${xml(appleHref)}">Add to Apple Podcasts</a></p>
+<p class="fallback">Not on iPhone? Copy this feed address into your podcast app
+<code>${xml(feedHref)}</code></p>
+</body>
+</html>`;
+}
+
 export async function ownerTestFeedRoute(env: AudioEnv, request: Request, url: URL): Promise<Response> {
-  const m = url.pathname.match(/^\/feed\/mine\/([0-9a-f]+)\/(podcast\.xml|([a-z0-9-]+)\.mp3)$/);
+  const m = url.pathname.match(/^\/feed\/mine\/([0-9a-f]+)\/(podcast\.xml|apple|([a-z0-9-]+)\.mp3)$/);
   if (!m || !["GET", "HEAD"].includes(request.method)) return new Response("Not found", { status: 404 });
   const expected = ownerTestToken(env);
   if (!expected || !TEST_TOKEN.test(m[1]!) || !(await secretMatches(m[1]!, expected))) {
@@ -287,6 +314,13 @@ export async function ownerTestFeedRoute(env: AudioEnv, request: Request, url: U
   const churchId = await leaderChurchId(env);
   if (!churchId || !memberChurches(env).includes(churchId)) {
     return new Response("This feed link isn't active.", { status: 404, headers: { "x-robots-tag": "noindex" } });
+  }
+  if (m[2] === "apple") {
+    const title = "Two Hats: My test feed";
+    const feedHref = `${url.origin}/feed/mine/${m[1]}/podcast.xml`;
+    const appleHref = `podcasts://${url.host}/feed/mine/${m[1]}/podcast.xml`;
+    const headers = { "content-type": "text/html; charset=utf-8", ...PRIVATE };
+    return new Response(request.method === "HEAD" ? null : ownerTestApplePage(title, appleHref, feedHref), { headers });
   }
   const items = await ownerTestFeedItems(env, churchId);
   if (m[3]) {
