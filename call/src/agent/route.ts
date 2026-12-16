@@ -37,8 +37,10 @@ const ANNOUNCEMENT_CACHE_MS = 60_000;
 const announcementCache = new Map<string, { text: string; at: number }>();
 
 /**
- * Exactly what the caller hears first. The schedule is offered, not read: he asks for it and the
- * agent reads the call announcement (church_schedule). Unknown callers can't get reports.
+ * Exactly what the caller hears first. A known caller (name_and_offer, the default) is greeted by
+ * first name and asked what he is calling about. The keypad menu is still spoken right after that
+ * sentence. The schedule is not read here: he asks for it and the agent reads the call announcement
+ * (church_schedule). Unknown callers and demo callers use their own lines. Unknown callers can't get reports.
  */
 export function greetingCopy(firstName: string | null, known = Boolean(firstName), line?: Pick<CallerLine, "greeting" | "pressOne">): string {
   if (!known) return "Welcome to Two Hats. Want to hear what's coming up at Providence? Just ask.";
@@ -46,7 +48,8 @@ export function greetingCopy(firstName: string | null, known = Boolean(firstName
   const menu = line?.pressOne === false ? ` ${MENU_MESSAGE_ONLY}` : ` ${MENU_COPY}`;
   if (line?.greeting === "name_only") return `${hello} What can I help with?${menu}`;
   if (line?.greeting === "plain") return `Welcome to Two Hats. What can I help with?${menu}`;
-  return `${hello} Want to hear what's coming up, look up a number or address, practice your exam question, or get a report emailed?${menu}`;
+  const named = firstName ? `Hey ${firstName}, what are you calling about today?` : "Hey there, what are you calling about today?";
+  return `${named}${menu}`;
 }
 
 /** A known man whose calls are switched off is treated like any other caller. */
