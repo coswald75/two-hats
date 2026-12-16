@@ -6,8 +6,8 @@ export const AA_NUMBER = "(913) 513-2698";
 
 export const GREETINGS: Record<GreetingStyle, { label: string; sample: string }> = {
   name_and_offer: {
-    label: "First name, then offer what's coming up (the default)",
-    sample: "Hey Mike. Want to hear what's coming up, look up a number or address, or get a report emailed?",
+    label: "First name, then ask what they're calling about (the default)",
+    sample: "Hey Mike, what are you calling about today?",
   },
   name_only: { label: "First name and a short hello", sample: "Hey Mike. What can I help with?" },
   plain: { label: "Plain welcome, no name", sample: "Welcome to Two Hats. What can I help with?" },

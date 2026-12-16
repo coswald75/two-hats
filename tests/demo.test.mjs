@@ -102,7 +102,7 @@ describe("demo line routing", () => {
     assert.match(demo.text, /Demo Community Church, a made-up sample church/);
     const chris = await greetingFor(ON, "+19135550199", { data });
     assert.equal(chris.demo, false);
-    assert.match(chris.text, /^Hey Chris\./);
+    assert.match(chris.text, /^Hey Chris, what are you calling about today\?/);
   });
 });
 
