@@ -555,7 +555,7 @@ export async function leadView(env: HomeEnv, viewer: Viewer) {
     return {
       id: v.id,
       person_id: v.person_id ?? "",
-      name: man ? fullName(man) : otherNames.get(v.person_id ?? "") ?? "A brother",
+      name: man ? fullName(man) : otherNames.get(v.person_id ?? "") ?? (v.kind === "pass_along" ? "Unknown caller" : "A brother"),
       kind: v.kind || "other",
       body: messageBody(v),
       at: v.created_at,

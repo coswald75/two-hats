@@ -30,6 +30,7 @@ function messageKind(kind: string) {
   if (kind === "prayer_need") return "Prayer need, just for you";
   if (kind === "debrief") return "Meeting debrief";
   if (kind === "request") return "Request";
+  if (kind === "pass_along") return "Passed along";
   return "Longer message";
 }
 
@@ -232,7 +233,7 @@ export function Lead({ content }: { content: Content | null }) {
       <Composer men={data.men} sent={load} />
       <section aria-labelledby="inbox-title">
         <h2 id="inbox-title" class="hb-h2">Messages from the phone line</h2>
-        <p class="hb-muted small">When a man presses 2, his message lands here. Prayer needs stay on this tab only.</p>
+        <p class="hb-muted small">When a man presses 2, his message lands here. If the line cannot answer and he says yes, that question lands here too. Prayer needs stay on this tab only. Nothing on this list is emailed.</p>
         {(data.messages ?? []).length === 0 && <p class="hb-empty">No longer messages yet. The men can press 2 on the call line to leave one.</p>}
         {(data.messages ?? []).map((msg) => (
           <article class="hb-card hb-sent" key={msg.id}>

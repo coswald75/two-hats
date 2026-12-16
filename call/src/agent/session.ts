@@ -9,6 +9,7 @@ import { streamAgentTurn } from "./llm.ts";
 import { logEvent } from "./log.ts";
 import { DEMO_CALL_SECONDS, DEMO_SILENCE_SECONDS, demoFacts, demoLineChurchId } from "./demo.ts";
 import { demoCallEnded } from "./demo-gate.ts";
+import { savePassAlongRequest } from "./pass-along.ts";
 import { DEMO_VOICE_TOOL_SCHEMAS, runTool } from "./tools.ts";
 
 const STORAGE = "session";
@@ -109,6 +110,7 @@ export class CallSession implements DurableObject {
         streamAgentTurn(this.env, system, messages, { onText, signal, speed, tools: demo ? DEMO_VOICE_TOOL_SCHEMAS : undefined }),
       runTool: (name, input, caller, pinOk, extras) =>
         runTool(name, input, { env: this.env, caller, pinOk, data, defer: (work) => this.ctx.waitUntil(work), facts: extras?.facts, already: extras?.already }),
+      savePassAlong: (caller, question) => savePassAlongRequest(this.env, caller, question).then(() => undefined),
       // The demo church's facts are the made-up sample, never ProvBot's service times or a live calendar.
       prefetch: (churchId) => (churchId && churchId === demoLineChurchId(this.env) ? Promise.resolve(demoFacts(new Date())) : createChurchInfo(this.env).prefetch(churchId)),
     });
