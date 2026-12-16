@@ -5,6 +5,7 @@
 import type { Env } from "../env.ts";
 import { normalizePhone } from "../directory.ts";
 import { PROVIDENCE_CHURCH_ID, slugsForInfoTopic, speakDay, chicagoDate, type CallFacts, type UpcomingDate } from "./church.ts";
+import { PASS_ALONG_RULE } from "./pass-along.ts";
 import { NO_PRAYER_RULE } from "./speak.ts";
 import type { CallerRecord, PersonBrief, PrayerNeed } from "./types.ts";
 
@@ -326,6 +327,7 @@ export function demoVoicePrompt(caller: CallerRecord, facts?: CallFacts | null):
     "A meeting guide for a hospital visit or a counseling conversation, a DRIVER plan, meeting prep on someone in the directory, a Bible study outline, or anything longer becomes an emailed report: call email_report (kind meeting_prep with the person's full name, or kind driver_plan for a meeting guide or DRIVER plan), then say in one line that it is on its way and will arrive labeled as a Two Hats demo.",
     EMAIL_RULE,
     "Press 2 at the start of the call leaves a longer message that shows up on the demo church's Lead tab.",
+    PASS_ALONG_RULE,
     "",
     ...DEMO_RULES,
   ]

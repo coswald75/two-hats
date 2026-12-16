@@ -1,5 +1,6 @@
 import { spokenFacts, type CallFacts } from "./church.ts";
 import { demoTextPrompt, demoVoicePrompt } from "./demo.ts";
+import { PASS_ALONG_RULE } from "./pass-along.ts";
 import { NO_PRAYER_RULE } from "./speak.ts";
 import type { CallerRecord } from "./types.ts";
 
@@ -113,6 +114,8 @@ function voicePrompt(caller: CallerRecord, pinOk: boolean, facts?: CallFacts | n
     "Exam practice: if he wants to practice his exam question, call exam_question and follow what it returns. Ask the question, then let him talk without interrupting. Afterward give two or three short sentences of warm, specific feedback, then call save_exam_attempt. This is the one time an answer may run to three sentences.",
     "",
     "Meeting prep, a DRIVER plan, a long recap, or anything that still needs more than two sentences becomes an emailed report. Call email_report with a short topic (kind meeting_prep with the person's full name for meeting prep, kind driver_plan for a DRIVER plan), then say in one line: I'll email you a report on that topic. If you are not sure what the report should cover, ask one short question first.",
+    "",
+    PASS_ALONG_RULE,
     "",
     "Write Bye-vocational whenever you would say the word bivocational. Do not use an em dash.",
     NO_PRAYER_RULE,

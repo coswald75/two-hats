@@ -1,6 +1,7 @@
 import { type CallFacts } from "./church.ts";
 import { onTheLine } from "./route.ts";
 import { pinMatches } from "./pin.ts";
+import { admitsGap, isMissingInfo, lastAsked, offersPassAlong, passAlongAnswer, PASS_ALONG_NO, PASS_ALONG_OFFER, PASS_ALONG_YES } from "./pass-along.ts";
 import { agentSystemPrompt, isTeachingSpeech } from "./prompt.ts";
 import { spokenText, TokenBuffer } from "./speak.ts";
 import type { CallerRecord, ChatMessage, PastoralData, ToolCall } from "./types.ts";
@@ -43,6 +44,8 @@ export interface ConversationDeps {
   stream: (system: string, messages: ChatMessage[], onText: (delta: string) => void, signal: AbortSignal, speed?: "fast" | "default", demo?: boolean) => Promise<StreamResult>;
   runTool: (name: string, input: Record<string, unknown>, caller: CallerRecord, pinOk: boolean, extras?: ToolExtras) => Promise<string>;
   prefetch?: (churchId: string | null) => Promise<CallFacts>;
+  /** Stores a yes for the pastor to review. Must not email, text, or message anyone. */
+  savePassAlong?: (caller: CallerRecord, question: string) => Promise<void>;
   /** How long to wait after a tool is chosen before speaking a filler. Tests can shorten this. */
   fillerDelayMs?: number;
   /** Clock for the demo call limit. Tests can move it. */
@@ -76,6 +79,8 @@ export interface Snapshot {
   startedAt?: number | null;
   warned?: boolean;
   ended?: boolean;
+  /** Set after the dead-end offer, until he says yes or no or asks something else. */
+  passAlong?: { question: string } | null;
 }
 
 const MAX_MESSAGES = 24;
@@ -105,6 +110,8 @@ export class Conversation {
   quietPrompts = 0;
   /** What the line said last, so the silence timer can wait until it has finished speaking. */
   lastSpoken = "";
+  /** The question waiting on a yes or no after the dead-end offer. */
+  passAlong: { question: string } | null = null;
   private cancel = 0;
   private deps: ConversationDeps;
 
@@ -128,6 +135,7 @@ export class Conversation {
       startedAt: this.startedAt,
       warned: this.warned,
       ended: this.ended,
+      passAlong: this.passAlong,
     };
   }
 
@@ -146,6 +154,7 @@ export class Conversation {
     this.startedAt = snapshot.startedAt ?? null;
     this.warned = snapshot.warned ?? false;
     this.ended = snapshot.ended ?? false;
+    this.passAlong = snapshot.passAlong ?? null;
   }
 
   private clock(): number {
@@ -317,6 +326,40 @@ export class Conversation {
     this.trim();
   }
 
+  /** Yes saves the question for review and says so. No stays on the call. Anything else is a new question. */
+  private async answerPassAlong(speech: string, outbound: Outbound): Promise<boolean> {
+    if (!this.passAlong) return false;
+    const answer = passAlongAnswer(speech);
+    if (answer === "yes") {
+      const question = this.passAlong.question;
+      this.passAlong = null;
+      try {
+        await this.deps.savePassAlong?.(this.caller, question);
+      } catch {
+        logEvent("pass_along_unsaved", { reason: "save" });
+      }
+      this.messages.push({ role: "assistant", content: PASS_ALONG_YES });
+      this.say(outbound, PASS_ALONG_YES);
+      return true;
+    }
+    if (answer === "no") {
+      this.passAlong = null;
+      this.messages.push({ role: "assistant", content: PASS_ALONG_NO });
+      this.say(outbound, PASS_ALONG_NO);
+      return true;
+    }
+    this.passAlong = null;
+    return false;
+  }
+
+  private offerPassAlong(outbound: Outbound, question: string): void {
+    this.passAlong = { question };
+    this.messages.push({ role: "assistant", content: PASS_ALONG_OFFER });
+    this.say(outbound, PASS_ALONG_OFFER);
+    this.partial = "";
+    this.trim();
+  }
+
   private trim(): void {
     if (this.messages.length > MAX_MESSAGES) this.messages.splice(0, this.messages.length - MAX_MESSAGES);
   }
@@ -330,6 +373,7 @@ export class Conversation {
     const still = () => token === this.cancel && !signal.aborted;
     this.messages.push({ role: "user", content: speech.slice(0, MAX_SPEECH) });
     this.trim();
+    if (await this.answerPassAlong(speech, outbound)) return;
     let streamed = "";
     const buffer = new TokenBuffer();
     let fillerTimer: ReturnType<typeof setTimeout> | undefined;
@@ -419,11 +463,37 @@ export class Conversation {
         );
         if (!still()) return;
         this.messages.push({ role: "user", content: results });
+        if (results.length > 0 && results.every((row) => isMissingInfo(row.content))) {
+          clearFiller();
+          this.offerPassAlong(outbound, lastAsked(this.messages));
+          return;
+        }
         streamed = "";
         this.partial = "";
         continue;
       }
       const spoken = spokenText(result.text).trim() || spokenText(streamed).trim();
+      const heard = spokenText(streamed).trim();
+      if (spoken && offersPassAlong(spoken)) {
+        this.passAlong = { question: lastAsked(this.messages) };
+        if (!heard) {
+          this.messages.push({ role: "assistant", content: PASS_ALONG_OFFER });
+          this.say(outbound, PASS_ALONG_OFFER);
+          flush("", true);
+          this.partial = "";
+          this.trim();
+          return;
+        }
+      } else if (spoken && admitsGap(spoken)) {
+        this.passAlong = { question: lastAsked(this.messages) };
+        if (heard) this.messages.push({ role: "assistant", content: spoken });
+        this.messages.push({ role: "assistant", content: PASS_ALONG_OFFER });
+        this.say(outbound, PASS_ALONG_OFFER);
+        flush("", true);
+        this.partial = "";
+        this.trim();
+        return;
+      }
       if (spoken) this.lastSpoken = spoken;
       if (spoken) this.messages.push({ role: "assistant", content: spoken });
       flush("", true);
