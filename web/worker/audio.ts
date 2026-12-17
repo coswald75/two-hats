@@ -201,7 +201,9 @@ async function feedChurch(env: AudioEnv, token: string): Promise<{ church_id: st
 }
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const duration = (s: number) => `${Math.floor(s / 3600) ? `${Math.floor(s / 3600)}:` : ""}${String(Math.floor((s % 3600) / 60)).padStart(Math.floor(s / 3600) ? 2 : 1, "0")}:${String(s % 60).padStart(2, "0")}`;
+/** itunes:duration, also shown on the public show page. Hours only when the episode is an hour or longer. */
+export const formatFeedDuration = (s: number) => `${Math.floor(s / 3600) ? `${Math.floor(s / 3600)}:` : ""}${String(Math.floor((s % 3600) / 60)).padStart(Math.floor(s / 3600) ? 2 : 1, "0")}:${String(s % 60).padStart(2, "0")}`;
+const duration = formatFeedDuration;
 const PRIVATE = { "cache-control": "private, max-age=300", "x-robots-tag": "noindex, nofollow" };
 const PUBLIC_FEED = { "cache-control": "public, max-age=300" };
 const AUDIO_PUBLIC_CACHE = "public, max-age=3600";
@@ -232,13 +234,15 @@ function teamChannel(opts: { title: string; description: string; self: string; o
   const { title, description, self, origin, items, block, plt } = opts;
   // The public PLT show, both /feed/plt and that church's older token link, uses the square cover.
   // Another church's unlisted feed keeps the app icon and does not borrow the PLT byline.
+  // The show's website is /plt, so Apple Podcasts opens the public page instead of the app sign-in.
   const imageHref = `${origin}${plt ? PLT_COVER_PATH : "/icon-512.png"}`;
   const author = plt ? PLT_AUTHOR : "Two Hats";
+  const site = `${origin}${plt ? "/plt" : ""}`;
   const channelImage = plt
     ? `<image>
 <url>${xml(imageHref)}</url>
 <title>${xml(PLT_TITLE)}</title>
-<link>${xml(origin)}</link>
+<link>${xml(site)}</link>
 </image>
 `
     : "";
@@ -246,7 +250,7 @@ function teamChannel(opts: { title: string; description: string; self: string; o
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
 <channel>
 <title>${xml(title)}</title>
-<link>${xml(origin)}</link>
+<link>${xml(site)}</link>
 <atom:link href="${xml(`${self}/podcast.xml`)}" rel="self" type="application/rss+xml"/>
 <description>${xml(description)}</description>
 <language>en-us</language>
