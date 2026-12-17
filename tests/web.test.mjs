@@ -1429,10 +1429,23 @@ describe("with Supabase secrets", () => {
   const SEEDED = [...AUDIO].sort((a, b) => a.size - b.size)[0];
   const SEEDED_BYTES = Buffer.alloc(SEEDED.size);
   for (let i = 0; i < SEEDED.size; i++) SEEDED_BYTES[i] = (i * 31 + (i >> 11)) & 255;
-  // Episode 1, approved into the team feed (content/feed-approved.json): fake bytes at its real size.
+  // Episode 1 stays in the catalog for the pastor's test feed. It is no longer approved onto the team feed.
   const EP01 = AUDIO.find((a) => a.id === "ep01");
   const EP01_BYTES = Buffer.alloc(EP01.size);
   for (let i = 0; i < EP01.size; i++) EP01_BYTES[i] = (i * 7 + (i >> 13)) & 255;
+  // A custom episode with show notes, big enough to cross a 1 MiB chunk, on the public leadership feed.
+  const SHOW = {
+    id: "byo-a1b2c3d4e5f6",
+    v: "note0001",
+    title: "A Note for the Team",
+    description: "Show notes for the men who lead.",
+    seconds: 70,
+    size: 1024 * 1024 + 64,
+    chunks: 2,
+    sent_at: "2020-01-01T00:00:00.000Z",
+  };
+  const SHOW_BYTES = Buffer.alloc(SHOW.size);
+  for (let i = 0; i < SHOW.size; i++) SHOW_BYTES[i] = (i * 3 + 9) & 255;
   // Aristoi's premade pieces for Mon Nov 30 and Fri Dec 4 (fake bytes, a different fill per piece), and
   // the manifest the upload script writes. Wed Dec 2 is left off, so it reads "not on the site yet".
   const ARISTOI = JSON.parse(readFileSync(new URL("../web/worker/content/aristoi-content.json", import.meta.url), "utf8"));
@@ -1446,9 +1459,13 @@ describe("with Supabase secrets", () => {
   async function seedAudio(persist) {
     const MiB = 1024 * 1024;
     const pairs = [];
-    for (const [item, bytes] of [[SEEDED, SEEDED_BYTES], [EP01, EP01_BYTES]]) {
+    for (const [item, bytes] of [[SEEDED, SEEDED_BYTES], [EP01, EP01_BYTES], [SHOW, SHOW_BYTES]]) {
       for (let i = 0; i < item.chunks; i++) pairs.push({ key: `a:${item.id}:${item.v}:${i}`, value: bytes.subarray(i * MiB, (i + 1) * MiB).toString("base64"), base64: true });
     }
+    pairs.push({
+      key: `pub:${DEMO_CHURCH}:${SHOW.id}`,
+      value: JSON.stringify({ id: SHOW.id, v: SHOW.v, title: SHOW.title, description: SHOW.description, seconds: SHOW.seconds, size: SHOW.size, chunks: SHOW.chunks, sent_at: SHOW.sent_at }),
+    });
     const manifest = {};
     for (const [id, bytes] of SEGS) {
       pairs.push({ key: `seg:${id}:0`, value: bytes.toString("base64"), base64: true });
@@ -1771,7 +1788,9 @@ describe("with Supabase secrets", () => {
       const { url: feedUrl } = await (await sam.post("/api/team/feed", {})).json();
       const feedPath = new URL(feedUrl).pathname;
       const xml = await (await fetch(`${base}${feedPath}`)).text();
-      assert.ok(xml.indexOf("Monday, Nov 30: God keeps") > 0 && xml.indexOf("Monday, Nov 30") < xml.indexOf("Episode 1: A Steward"), "the newest shipped episode sits on top");
+      assert.ok(xml.includes("<title>PLT Podcast</title>"));
+      assert.equal(xml.includes("Episode 1: A Steward Who Longs for the King"), false, "the premade episode is off the team feed");
+      assert.ok(xml.indexOf("Monday, Nov 30: God keeps") > 0 && xml.indexOf("Monday, Nov 30") < xml.indexOf("A Note for the Team"), "the newest shipped episode sits above older ones");
       assert.equal(xml.includes("Theology, week"), false, "shipped episodes only");
       assert.equal(xml.includes("Smiths"), false, "prayer requests are in the audio only, not the feed text");
       assert.equal((await fetch(`${base}${feedPath.replace("podcast.xml", "ship-2026-11-30-mon.mp3")}`, { method: "HEAD" })).status, 200);
@@ -1890,6 +1909,15 @@ describe("with Supabase secrets", () => {
       const xml = await (await fetch(`${base}${new URL(feed.url).pathname}`)).text();
       assert.ok(xml.includes("Custom Salad"));
       assert.equal((await fetch(`${base}${new URL(feed.url).pathname.replace("podcast.xml", `${draft.id}.mp3`)}`, { method: "HEAD" })).status, 200);
+      const pub = await fetch(`${base}/feed/plt/podcast.xml`);
+      assert.equal(pub.status, 200);
+      assert.equal(pub.headers.get("x-robots-tag"), null);
+      assert.match(pub.headers.get("cache-control") || "", /^public/);
+      const pubXml = await pub.text();
+      assert.ok(pubXml.includes("<title>PLT Podcast</title>"));
+      assert.ok(pubXml.includes("Custom Salad"));
+      assert.equal(pubXml.includes("<itunes:block>"), false);
+      assert.equal((await fetch(`${base}/feed/plt/${draft.id}.mp3`, { method: "HEAD" })).status, 200);
       assert.equal((await lee.get(`/api/team/audio/${draft.id}`)).status, 404);
       assert.equal((await rows("select 1 from twohats.podcast_ships where audio_id like 'byo-%'", [])).length, 0, "custom episodes stay out of the Mon/Wed/Fri ship table");
     });
@@ -1964,7 +1992,9 @@ describe("with Supabase secrets", () => {
       assert.equal(team.items.some((item) => item.id === draft.id), false, "a test-feed send does not go to the team");
       const teamXml = await (await fetch(team.url)).text();
       assert.equal(teamXml.includes("Private Taste Test"), false);
-      assert.ok(teamXml.includes("Episode 1: A Steward Who Longs for the King"), "the team feed still has its approved episode");
+      assert.equal(teamXml.includes("Episode 1: A Steward Who Longs for the King"), false, "the premade episode is off the team feed");
+      assert.ok(teamXml.includes("<title>PLT Podcast</title>"));
+      assert.equal(teamXml.includes("<itunes:block>"), false);
       assert.equal((await fetch(`${new URL(team.url).origin}${new URL(team.url).pathname.replace("podcast.xml", `${draft.id}.mp3`)}`)).status, 404);
     });
 
@@ -2568,8 +2598,10 @@ describe("with Supabase secrets", () => {
         const page = await ctx.newPage();
         await page.goto("/podcasts");
         await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
-        await page.getByText("Sample link: this is what your men would add in Apple Podcasts. The demo doesn't make real links.").waitFor();
-        await page.getByText("https://twohats.example/feed/sample/podcast.xml").waitFor();
+        const subscribe = page.getByRole("region", { name: "Subscribe in your podcast app" });
+        await subscribe.getByText(`${base}/feed/plt/podcast.xml`).waitFor();
+        assert.equal(/private|keep it inside the team/i.test(await subscribe.innerText()), false);
+        assert.equal(await page.getByText("https://twohats.example/feed/sample/podcast.xml").count(), 0);
         assert.equal(await page.getByRole("button", { name: "Make the team's feed link" }).count(), 0);
         await page.getByText("Your own words.", { exact: true }).waitFor();
         await page.locator(".pp-hint", { hasText: "Publishes this day's episode to the men's private feed." }).first().waitFor();
@@ -2781,8 +2813,10 @@ describe("with Supabase secrets", () => {
         await page.goto("/podcasts");
         await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
         await page.getByRole("heading", { name: "Publish to the team feed", level: 2 }).waitFor();
-        await page.getByText("Sample link: this is what your men would add in Apple Podcasts. The demo doesn't make real links.").waitFor();
-        await page.getByText("https://twohats.example/feed/sample/podcast.xml").waitFor();
+        const subscribe = page.getByRole("region", { name: "Subscribe in your podcast app" });
+        await subscribe.getByText(`${base}/feed/plt/podcast.xml`).waitFor();
+        assert.equal(/private|keep it inside the team/i.test(await subscribe.innerText()), false);
+        assert.equal(await page.getByText("https://twohats.example/feed/sample/podcast.xml").count(), 0);
         assert.equal(await page.getByRole("button", { name: "Make the team's feed link" }).count(), 0);
         await page.getByText("Your own words.", { exact: true }).waitFor();
         await page.locator(".pp-hint", { hasText: "Publishes this day's episode to the men's private feed." }).first().waitFor();
@@ -2797,7 +2831,18 @@ describe("with Supabase secrets", () => {
         await intro.fill("Vandalized greeting");
         await page.getByLabel("Notes").click();
         await page.getByText(/That's turned off in the demo/).first().waitFor();
-        const ship = page.getByRole("button", { name: /Monday, Nov 30/ });
+        await page.locator(".pp-tab").first().waitFor();
+        for (let i = 0; i < 20 && !(await page.getByRole("region", { name: "Week of Nov 30" }).count()); i++) {
+          const tab = page.getByRole("navigation", { name: "Weeks" }).getByRole("button", { name: "Week of Nov 30" });
+          if (await tab.count()) {
+            await tab.click();
+            break;
+          }
+          const now = await page.locator(".pp-tab.on").first().textContent();
+          await page.getByRole("button", { name: Date.parse(`${now.replace("Week of ", "")}, 2026`) > Date.parse("Nov 30, 2026") ? "Earlier weeks" : "Later weeks" }).click();
+          await page.waitForTimeout(300);
+        }
+        const ship = page.getByRole("region", { name: "Week of Nov 30" }).getByRole("button", { name: /Monday, Nov 30/ });
         await ship.click();
         const confirm = page.getByRole("button", { name: "Ship Monday now" });
         if (await confirm.count()) {
@@ -2925,6 +2970,7 @@ describe("with Supabase secrets", () => {
         await page.goto("/podcasts");
         await page.getByRole("heading", { name: "Build an episode", level: 1 }).waitFor();
         await page.getByText("Your recent drafts (2)").waitFor();
+        await page.locator("#eb-another-text").fill("Call one man this week.");
         await page.getByRole("button", { name: "Voice this episode" }).click();
         await page.getByRole("group", { name: "Voice this episode?" }).getByRole("button", { name: "Voice it now" }).click();
         await page.locator(".eb .byo-fresh").getByText("3:14 PM").waitFor();
@@ -3476,25 +3522,40 @@ describe("with Supabase secrets", () => {
     });
 
     test("Calendar link: paste a feed, it is sealed, recurring events, main hides other calendars, other churches see none, a failing URL keeps the last good copy", async () => {
-      const WEEK = "2026-11-30";
+      // Dates sit in the current week. The worker only keeps events near today, so a fixed November feed falls out of that window later.
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const dow = new Date(`${today}T12:00:00Z`).getUTCDay();
+      const mondayDate = new Date(`${today}T12:00:00Z`);
+      mondayDate.setUTCDate(mondayDate.getUTCDate() + (dow === 0 ? -6 : 1 - dow));
+      const iso = (offset) => {
+        const d = new Date(mondayDate);
+        d.setUTCDate(d.getUTCDate() + offset);
+        return d.toISOString().slice(0, 10);
+      };
+      const compact = (offset) => iso(offset).replace(/-/g, "");
+      const WEEK = iso(0);
+      const wed = iso(2);
+      const thu = iso(3);
+      const sun = iso(6);
+      const prevSun = iso(-1);
       const ics = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
         "PRODID:-//Two Hats Tests//EN",
         "BEGIN:VEVENT",
-        "DTSTART;TZID=America/Chicago:20261202T190000",
-        "DTEND;TZID=America/Chicago:20261202T203000",
+        `DTSTART;TZID=America/Chicago:${compact(2)}T190000`,
+        `DTEND;TZID=America/Chicago:${compact(2)}T203000`,
         "SUMMARY:Midweek gathering",
         "END:VEVENT",
         "BEGIN:VEVENT",
-        "DTSTART;VALUE=DATE:20261203",
-        "DTEND;VALUE=DATE:20261204",
+        `DTSTART;VALUE=DATE:${compact(3)}`,
+        `DTEND;VALUE=DATE:${compact(4)}`,
         "SUMMARY:Church office closed",
         "END:VEVENT",
         "BEGIN:VEVENT",
-        "DTSTART;TZID=America/Chicago:20261129T100000",
+        `DTSTART;TZID=America/Chicago:${compact(-1)}T100000`,
         "RRULE:FREQ=WEEKLY;BYDAY=SU",
-        "EXDATE;TZID=America/Chicago:20261213T100000",
+        `EXDATE;TZID=America/Chicago:${compact(13)}T100000`,
         "SUMMARY:Sunday worship",
         "END:VEVENT",
         "END:VCALENDAR",
@@ -3550,11 +3611,11 @@ describe("with Supabase secrets", () => {
         assert.equal(week.sample, false);
         assert.deepEqual(week.sources.map((s) => s.provider), ["ical"]);
         const titles = week.days.flatMap((d) => d.events.map((e) => `${d.date} ${e.time ?? "All day"} ${e.title}`));
-        assert.ok(titles.some((t) => t.includes("2026-12-02") && t.includes("Midweek gathering")));
-        assert.ok(titles.some((t) => t.includes("2026-12-03") && t.includes("All day") && t.includes("Church office closed")));
-        assert.ok(titles.some((t) => t.includes("2026-12-06") && t.includes("Sunday worship")), "weekly RRULE includes this week's Sunday");
-        assert.equal(titles.some((t) => t.includes("2026-11-29")), false, "the previous Sunday is outside the week");
-        assert.ok(week.days.find((d) => d.date === "2026-12-06").events.every((e) => e.sources.includes("ical")));
+        assert.ok(titles.some((t) => t.includes(wed) && t.includes("Midweek gathering")), titles.join(" | "));
+        assert.ok(titles.some((t) => t.includes(thu) && t.includes("All day") && t.includes("Church office closed")));
+        assert.ok(titles.some((t) => t.includes(sun) && t.includes("Sunday worship")), "weekly RRULE includes this week's Sunday");
+        assert.equal(titles.some((t) => t.includes(prevSun)), false, "the previous Sunday is outside the week");
+        assert.ok(week.days.find((d) => d.date === sun).events.every((e) => e.sources.includes("ical")));
 
         const imported = await (await sam.get(`/api/connectors/ical/events?week_start=${WEEK}`)).json();
         assert.ok(imported.lines.some((line) => /Midweek gathering/.test(line)));
@@ -3598,7 +3659,13 @@ describe("with Supabase secrets", () => {
       const body = JSON.parse(raw);
       assert.equal(body.connected, true);
       assert.equal(body.feed_tail, "demo");
-      const week = await (await sam.get(`/api/this-week/calendar?week_start=${WEEK}`)).json();
+      // The sample calendar is built for the current week, not a fixed Monday.
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const dow = new Date(`${today}T12:00:00Z`).getUTCDay();
+      const monday = new Date(`${today}T12:00:00Z`);
+      monday.setUTCDate(monday.getUTCDate() + (dow === 0 ? -6 : 1 - dow));
+      const weekStart = monday.toISOString().slice(0, 10);
+      const week = await (await sam.get(`/api/this-week/calendar?week_start=${weekStart}`)).json();
       assert.equal(week.sample, false);
       assert.deepEqual(week.sources.map((s) => s.provider), ["ical"]);
       const titles = week.days.flatMap((d) => d.events.map((e) => e.title));
@@ -3952,12 +4019,12 @@ describe("with Supabase secrets", () => {
       assert.equal(JSON.stringify(lead).includes("God does not lie"), false, "private until he shares a written answer");
     });
 
-    test("audio and the team feed: signed-in audio, one team link the pastor makes, shipped episodes only, nothing without a token", async () => {
+    test("audio and the team feed: signed-in audio, a public leadership feed, and the old token link still plays", async () => {
       const catalog = JSON.parse(readFileSync(new URL("../web/worker/content/audio.json", import.meta.url), "utf8"));
       assert.ok(catalog.length >= 10);
       for (const a of catalog) assert.equal(a.chunks, Math.ceil(a.size / (1024 * 1024)), a.id);
       const approved = JSON.parse(readFileSync(new URL("../web/worker/content/feed-approved.json", import.meta.url), "utf8"));
-      assert.deepEqual(approved.map((a) => a.id), ["ep01"]);
+      assert.deepEqual(approved, []);
       assert.equal((await client(base).get("/api/team/audio/w01")).status, 401);
       assert.equal((await client(base).get("/api/team/feed")).status, 401);
       const dave = client(base);
@@ -3978,44 +4045,77 @@ describe("with Supabase secrets", () => {
       assert.match(first, /\/feed\/[0-9a-f]{48}\/podcast\.xml$/);
       const seen = await (await dave.get("/api/team/feed")).json();
       assert.equal(seen.url, first, "every man gets the same team link");
-      assert.ok(seen.items.some((i) => i.id === "ep01"));
+      assert.equal(seen.items.some((i) => i.id === "ep01"), false, "the premade episode is off the feed");
+      assert.ok(seen.items.some((i) => i.id === SHOW.id && i.title === SHOW.title));
       const path = new URL(first).pathname;
       const rss = await client(base).get(path);
       assert.equal(rss.status, 200);
       assert.match(rss.headers.get("content-type"), /rss/);
-      assert.match(rss.headers.get("x-robots-tag"), /noindex/);
+      assert.equal(rss.headers.get("x-robots-tag"), null);
+      assert.equal(rss.headers.get("cache-control"), "public, max-age=300");
       const xml = await rss.text();
-      // Approved Episode 1, whatever the Podcast Planning tests shipped, and any custom episode sent to the feed.
+      const pltDescription = "Content pulled together by our senior pastor to help our leadership team family grow together in the Lord.";
+      // Shipped shows, custom episodes (including show notes), and no premade Episode 1.
       const items = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
       const shippedCount = items.filter((i) => /\/ship-\d{4}-\d{2}-\d{2}-(mon|wed|fri)\.mp3/.test(i)).length;
       const customCount = items.filter((i) => /\/byo-[0-9a-f]{12}\.mp3/.test(i)).length;
-      assert.equal(items.length, shippedCount + customCount + 1);
-      assert.ok(items.some((i) => i.includes("<title>Episode 1: A Steward Who Longs for the King</title>") && i.includes(`${path.replace("/podcast.xml", "")}/ep01.mp3`) && i.includes(`length="${EP01.size}"`)));
-      assert.ok(xml.includes("<itunes:block>Yes</itunes:block>"));
+      assert.equal(items.length, shippedCount + customCount);
+      assert.equal(items.some((i) => i.includes("Episode 1: A Steward Who Longs for the King")), false);
+      assert.ok(items.some((i) => i.includes(`<title>${SHOW.title}</title>`) && i.includes(`<description>${SHOW.description}</description>`) && i.includes(`${path.replace("/podcast.xml", "")}/${SHOW.id}.mp3`) && i.includes(`length="${SHOW.size}"`)));
+      assert.ok(xml.includes("<title>PLT Podcast</title>"));
+      assert.ok(xml.includes(`<description>${pltDescription}</description>`));
+      assert.equal(xml.includes("<itunes:block>"), false);
+      assert.equal(xml.includes("Private listening"), false);
+      assert.equal(xml.includes("keep this link"), false);
       assert.ok(xml.includes('rel="self"'));
       assert.equal(xml.includes("Theology"), false);
       assert.equal(xml.includes("@"), false);
+      // The public route is the same show, with no token, and the same byte ranges.
+      const pub = await client(base).get("/feed/plt/podcast.xml");
+      assert.equal(pub.status, 200);
+      assert.equal(pub.headers.get("x-robots-tag"), null);
+      assert.equal(pub.headers.get("cache-control"), "public, max-age=300");
+      const pubXml = await pub.text();
+      assert.ok(pubXml.includes("<title>PLT Podcast</title>"));
+      assert.ok(pubXml.includes(`<description>${pltDescription}</description>`));
+      assert.ok(pubXml.includes(`<description>${SHOW.description}</description>`));
+      assert.ok(pubXml.includes(`<enclosure url="${base}/feed/plt/${SHOW.id}.mp3"`));
+      assert.equal(pubXml.includes("<itunes:block>"), false);
+      assert.equal(pubXml.includes("Episode 1: A Steward Who Longs for the King"), false);
+      assert.equal((await client(base).get("/feed/plt/ep01.mp3")).status, 404);
+      assert.equal((await client(base).fetch("/feed/plt/podcast.xml", { method: "POST" })).status, 404);
       // Only what's in the feed plays through it: a seeded library clip doesn't.
       assert.equal((await client(base).get(path.replace("/podcast.xml", `/${SEEDED.id}.mp3`))).status, 404);
+      assert.equal((await client(base).get("/feed/plt/" + SEEDED.id + ".mp3")).status, 404);
+      assert.equal((await client(base).get(path.replace("/podcast.xml", "/ep01.mp3"))).status, 404);
       assert.equal((await client(base).get(path.replace(/[0-9a-f]{48}/, "0".repeat(48)))).status, 404);
-      // Episode 1 through the feed, as a podcast app asks: HEAD, a probe, a range across chunks, the tail, a bad range.
-      const ep = path.replace("/podcast.xml", "/ep01.mp3");
+      // The public mp3, as a podcast app asks: HEAD, a probe, a range across chunks, the tail, a bad range.
+      const ep = `/feed/plt/${SHOW.id}.mp3`;
       const MiB = 1024 * 1024;
       const head = await client(base).fetch(ep, { method: "HEAD" });
       assert.equal(head.status, 200);
-      assert.equal(head.headers.get("content-length"), String(EP01.size));
+      assert.equal(head.headers.get("content-length"), String(SHOW.size));
       assert.equal(head.headers.get("accept-ranges"), "bytes");
       assert.equal(head.headers.get("content-type"), "audio/mpeg");
+      assert.equal(head.headers.get("cache-control"), "public, max-age=3600");
+      assert.equal(head.headers.get("x-robots-tag"), null);
       const probe = await client(base).fetch(ep, { headers: { range: "bytes=0-1" } });
       assert.equal(probe.status, 206);
-      assert.equal(probe.headers.get("content-range"), `bytes 0-1/${EP01.size}`);
-      assert.ok(Buffer.from(await probe.arrayBuffer()).equals(EP01_BYTES.subarray(0, 2)));
-      const across = await client(base).fetch(ep, { headers: { range: `bytes=${3 * MiB - 10}-${3 * MiB + 9}` } });
+      assert.equal(probe.headers.get("content-range"), `bytes 0-1/${SHOW.size}`);
+      assert.ok(Buffer.from(await probe.arrayBuffer()).equals(SHOW_BYTES.subarray(0, 2)));
+      const across = await client(base).fetch(ep, { headers: { range: `bytes=${MiB - 10}-${MiB + 9}` } });
       assert.equal(across.status, 206);
-      assert.ok(Buffer.from(await across.arrayBuffer()).equals(EP01_BYTES.subarray(3 * MiB - 10, 3 * MiB + 10)));
+      assert.ok(Buffer.from(await across.arrayBuffer()).equals(SHOW_BYTES.subarray(MiB - 10, MiB + 10)));
       const tail = await client(base).fetch(ep, { headers: { range: "bytes=-100" } });
-      assert.ok(Buffer.from(await tail.arrayBuffer()).equals(EP01_BYTES.subarray(EP01.size - 100)));
-      assert.equal((await client(base).fetch(ep, { headers: { range: `bytes=${EP01.size + 5}-` } })).status, 416);
+      assert.ok(Buffer.from(await tail.arrayBuffer()).equals(SHOW_BYTES.subarray(SHOW.size - 100)));
+      assert.equal((await client(base).fetch(ep, { headers: { range: `bytes=${SHOW.size + 5}-` } })).status, 416);
+      // The old token link streams the same file.
+      const tokenEp = path.replace("/podcast.xml", `/${SHOW.id}.mp3`);
+      const tokenHead = await client(base).fetch(tokenEp, { method: "HEAD" });
+      assert.equal(tokenHead.status, 200);
+      assert.equal(tokenHead.headers.get("content-length"), String(SHOW.size));
+      assert.equal(tokenHead.headers.get("accept-ranges"), "bytes");
+      assert.equal(tokenHead.headers.get("cache-control"), "public, max-age=3600");
       // A seeded file streams byte for byte to a signed-in man: whole and HEAD.
       const one = `/api/team/audio/${SEEDED.id}`;
       const whole = await dave.get(one);
@@ -4027,13 +4127,14 @@ describe("with Supabase secrets", () => {
       assert.notEqual(second, first);
       assert.equal((await client(base).get(path)).status, 404);
       assert.equal((await client(base).get(new URL(second).pathname)).status, 200);
+      assert.equal((await client(base).get("/feed/plt/podcast.xml")).status, 200, "replacing the token link leaves the public feed up");
       assert.equal((await (await dave.get("/api/team/feed")).json()).url, second);
       // Another church's leader gets his own link, never this one.
       const { who: lee } = await signInAs(OTHER_USER);
       assert.notEqual((await (await lee.get("/api/team/feed")).json()).url, second);
     });
 
-    test("the feed card: the pastor's Podcasts page copies, adds and replaces the link; a man's Tools tab adds it", async () => {
+    test("the feed card: the pastor's Podcasts page and a man's Tools tab use the public feed", async () => {
       const { who: sam } = await signInAs(SAM_USER);
       const [name, value] = sam.cookie().split("=");
       const browser = await chromium.launch();
@@ -4045,20 +4146,16 @@ describe("with Supabase secrets", () => {
         const card = page.getByRole("region", { name: "Subscribe in your podcast app" });
         await card.waitFor();
         const link = (await card.getByLabel("Team feed link").textContent()).trim();
-        assert.match(link, /\/feed\/[0-9a-f]{48}\/podcast\.xml$/);
+        assert.equal(link, `${base}/feed/plt/podcast.xml`);
+        assert.equal(/private|keep it inside the team/i.test(await card.innerText()), false);
         assert.equal(await card.getByRole("link", { name: "Add to Apple Podcasts" }).getAttribute("href"), link.replace("https://", "podcasts://").replace("http://", "http://"));
         assert.equal(await card.getByRole("link", { name: "Add to Overcast" }).getAttribute("href"), `overcast://x-callback-url/add?url=${encodeURIComponent(link)}`);
         const inside = page.getByRole("region", { name: "In the feed now" });
-        await inside.getByText("Episode 1: A Steward Who Longs for the King").waitFor();
+        await inside.getByText("A Note for the Team").waitFor();
+        assert.equal(await inside.getByText("Episode 1: A Steward Who Longs for the King").count(), 0);
         assert.equal(await inside.getByText(/Theology/).count(), 0);
         await page.screenshot({ path: `${OUT}team-feed.png` });
-        // Replacing asks first, then the old link is dead.
-        await card.getByRole("button", { name: "Make a new link" }).click();
-        await card.getByRole("group", { name: "Make a new link?" }).getByRole("button", { name: "Make new link" }).click();
-        await page.waitForFunction((old) => document.querySelector('[aria-label="Team feed link"]')?.textContent?.trim() !== old, link);
-        const fresh = (await card.getByLabel("Team feed link").textContent()).trim();
-        assert.equal((await client(base).get(new URL(link).pathname)).status, 404);
-        assert.equal((await client(base).get(new URL(fresh).pathname)).status, 200);
+        assert.equal((await client(base).get(new URL(link).pathname)).status, 200);
 
         const phone = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
         const dave = await phone.newPage();
@@ -4069,9 +4166,10 @@ describe("with Supabase secrets", () => {
         await dave.getByRole("button", { name: "Tools" }).click();
         const tools = dave.getByRole("region", { name: "Listen in your podcast app" });
         await tools.waitFor();
+        assert.equal(/private|don't share|keep it inside|team only/i.test(await tools.innerText()), false);
         const apple = await tools.getByRole("link", { name: "Add to Apple Podcasts" }).getAttribute("href");
-        assert.equal(apple, fresh.replace(/^https?:\/\//, (m) => (m === "https://" ? "podcasts://" : m)));
-        assert.ok((await tools.getByRole("link", { name: "Add to Overcast" }).getAttribute("href")).includes(encodeURIComponent(fresh)));
+        assert.equal(apple, link.replace(/^https?:\/\//, (m) => (m === "https://" ? "podcasts://" : m)));
+        assert.ok((await tools.getByRole("link", { name: "Add to Overcast" }).getAttribute("href")).includes(encodeURIComponent(link)));
         assert.equal(await dave.getByRole("button", { name: "Make my private feed" }).count(), 0, "no per-man links");
         assert.equal(await dave.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
         await dave.screenshot({ path: `${OUT}phone-team-feed.png`, fullPage: true });

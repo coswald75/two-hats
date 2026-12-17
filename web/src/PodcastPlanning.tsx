@@ -1,7 +1,7 @@
 // The leader's Podcast Planning page, design v1 (approved Nov 24): one week at a time, picked from week
 // tabs. His greeting, the dates and prayer requests, and his farewell across the top; then a card per
 // drive (Monday, Wednesday, Friday) with the premade series, his time budget and Ship it.
-// Nothing here is public: a shipped episode goes only to the team's private feed.
+// Ship a day to put that episode on the team podcast. The leadership feed is public.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ApiError, api, appleLink, connectorApi, feedApi, overcastLink, podcastApi, testFeedApi, type OwnerTestFeed, type TeamFeed, type ConnectorView, type PodcastDay, type PodcastDayKey, type PodcastPlan, type PodcastWeek } from "./api";
 import { EpisodeBuilder } from "./EpisodeBuilder";
@@ -206,39 +206,20 @@ const addedOn = (iso: string) => new Date(iso).toLocaleDateString("en-US", { wee
 const minutes = (s: number) => `${Math.max(1, Math.round(s / 60))} min`;
 const clockTime = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
 
-/** The team's one private podcast feed: the link to give the men, one-tap adds, and what's in it now. */
-const SAMPLE_FEED = "https://twohats.example/feed/sample/podcast.xml";
+/** The public leadership podcast: one link, one-tap adds, and what's in the feed now. */
+export const publicFeedUrl = () => `${location.origin}/feed/plt/podcast.xml`;
 
 export function TeamFeedCard() {
   const [feed, setFeed] = useState<TeamFeed | null>(null);
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [demo, setDemo] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     feedApi.get().then((f) => { setFeed(f); setLoadedAt(new Date()); }, () => setFeed(null));
-    api.session().then((s) => setDemo(!!s.demo), () => setDemo(false));
   }, []);
   if (!feed || !feed.can_manage) return null;
-  const make = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      setFeed(await feedApi.make());
-      setLoadedAt(new Date());
-      setAsking(false);
-      setCopied(false);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Couldn't make the link. Try again.");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const link = publicFeedUrl();
   const copy = async () => {
-    if (!feed.url) return;
-    await navigator.clipboard?.writeText(feed.url).catch(() => {});
+    await navigator.clipboard?.writeText(link).catch(() => {});
     setCopied(true);
   };
   return (
@@ -246,49 +227,27 @@ export function TeamFeedCard() {
       <section class="tf-card" aria-labelledby="tf-h">
         <p class="tf-kicker">Almost Analog</p>
         <h2 id="tf-h">Subscribe in your podcast app</h2>
-        <p class="tf-lead">One private feed for the whole team. Each man adds it once, and every episode you ship shows up on its own, ready for the drive. Listening on this site stays as it is.</p>
-        {error && <p class="error" role="alert">{error}</p>}
-        {feed.url ? (
-          <>
-            <div class="tf-link">
-              <code aria-label="Team feed link">{feed.url}</code>
-              <button class="tf-btn solid" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
-            </div>
-            <div class="tf-apps">
-              <a class="tf-btn ghost" href={appleLink(feed.url)}>Add to Apple Podcasts</a>
-              <a class="tf-btn ghost" href={overcastLink(feed.url)}>Add to Overcast</a>
-              <button class="tf-btn ghost" onClick={copy}>Other apps: paste the link</button>
-            </div>
-            <div class="tf-steps">
-              <h3>How a man adds it on his phone</h3>
-              <ol>
-                <li>Open the link you send him, on his phone, or use the card on his Tools tab.</li>
-                <li>Tap <strong>Add to Apple Podcasts</strong> or <strong>Add to Overcast</strong>. In any other app, choose "Add by URL" and paste it.</li>
-                <li>New episodes download by themselves and play through CarPlay.</li>
-              </ol>
-            </div>
-            <div class="tf-foot">
-              <span>Private: kept out of Apple's directory and search. Please keep it inside the team.</span>
-              {asking ? (
-                <span class="tf-confirm" role="group" aria-label="Make a new link?">
-                  The old link stops at once, and every man re-adds the new one.
-                  <button class="tf-quiet" disabled={busy} onClick={make}>{busy ? "Making…" : "Make new link"}</button>
-                  <button class="tf-quiet" onClick={() => setAsking(false)}>Keep this one</button>
-                </span>
-              ) : (
-                <span>Link got out? <button class="tf-quiet" onClick={() => setAsking(true)}>Make a new link</button></span>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            {demo ? (
-              <p class="tf-sample"><strong>Sample link:</strong> this is what your men would add in Apple Podcasts. The demo doesn't make real links. <code>{SAMPLE_FEED}</code></p>
-            ) : (
-              <button class="tf-btn solid" disabled={busy} onClick={make}>{busy ? "Making the link…" : "Make the team's feed link"}</button>
-            )}
-          </>
-        )}
+        <p class="tf-lead">The leadership team podcast. Each man adds it once, and every episode you ship shows up on its own, ready for the drive. Listening on this site stays as it is.</p>
+        <div class="tf-link">
+          <code aria-label="Team feed link">{link}</code>
+          <button class="tf-btn solid" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
+        </div>
+        <div class="tf-apps">
+          <a class="tf-btn ghost" href={appleLink(link)}>Add to Apple Podcasts</a>
+          <a class="tf-btn ghost" href={overcastLink(link)}>Add to Overcast</a>
+          <button class="tf-btn ghost" onClick={copy}>Other apps: paste the link</button>
+        </div>
+        <div class="tf-steps">
+          <h3>How a man adds it on his phone</h3>
+          <ol>
+            <li>Open this link on his phone, or use the card on his Tools tab.</li>
+            <li>Tap <strong>Add to Apple Podcasts</strong> or <strong>Add to Overcast</strong>. In any other app, choose "Add by URL" and paste it.</li>
+            <li>New episodes download by themselves and play through CarPlay.</li>
+          </ol>
+        </div>
+        <div class="tf-foot">
+          <span>Anyone can subscribe. New episodes show up in the podcast app.</span>
+        </div>
       </section>
       <section class="tf-card tf-inside" aria-labelledby="tf-in">
         <h3 id="tf-in">In the feed now</h3>
@@ -427,7 +386,7 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
             <li><strong>Build your own.</strong> A script segment written from your instructions. You can edit every line. Voicing it makes a private draft. It is not on the men's feed unless you ship a day.</li>
             <li><strong>One-off.</strong> One episode that is not tied to a Monday on the list.</li>
             <li><strong>Ship it.</strong> Read that day's intro, notes, and outro around the series, and add the episode to the private feed.</li>
-            <li><strong>Feed link.</strong> The private address a man pastes into his podcast app. It stays the same until you choose to make a new one.</li>
+            <li><strong>Feed link.</strong> The public address a man pastes into his podcast app.</li>
           </ul>
         </details>
       </header>
@@ -482,7 +441,7 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
               publish={
                 <section class="eb-card" aria-labelledby="eb-publish">
                   <h2 id="eb-publish">Publish to the team feed</h2>
-                  <p class="eb-help">Ship it reads your intro, notes, and outro around this week's series (the premade middle already recorded for that day) and adds that episode to the men's private feed. The link below is the one they already subscribed to. Making a new link is only for when the old one got out.</p>
+                  <p class="eb-help">Ship it reads your intro, notes, and outro around this week's series (the premade middle already recorded for that day) and adds that episode to the team podcast. The link below is the public feed.</p>
                   <div class="pp-days3">
                     {week.days.map((d) => (
                       <DayCard key={d.day} week={week} day={d} voicing={plan.voicing_ready} onShipped={(shipped) => onWeek({ ...week, days: week.days.map((x) => (x.day === d.day ? { ...x, shipped } : x)) })} />
