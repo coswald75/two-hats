@@ -2034,6 +2034,9 @@ describe("with Supabase secrets", () => {
         await page.getByRole("heading", { name: "Oh, and another thing", level: 3 }).waitFor();
         await page.getByText("Your own words.", { exact: true }).waitFor();
         await page.locator(".pp-hint", { hasText: "Publishes this day's episode to the men's private feed." }).first().waitFor();
+        const help = await page.locator("details.eb-plain").textContent();
+        assert.match(help ?? "", /add the episode to the public PLT Podcast feed/);
+        assert.equal((help ?? "").includes("add the episode to the private feed"), false);
         await page.getByText(/A short add-on near the end\./).waitFor();
         await page.getByText("Brian is the AI narrator voice that reads your words and any short readings aloud, then they're joined with the recordings.").waitFor();
         assert.equal(await page.getByText("The demo doesn't make real links.").count(), 0, "a real church still gets its own feed, not the sample");
@@ -4078,6 +4081,26 @@ describe("with Supabase secrets", () => {
       const pubXml = await pub.text();
       assert.ok(pubXml.includes("<title>PLT Podcast</title>"));
       assert.ok(pubXml.includes(`<description>${pltDescription}</description>`));
+      const coverUrl = `${base}/plt-podcast-cover.jpg`;
+      for (const body of [xml, pubXml]) {
+        assert.ok(body.includes(`<itunes:image href="${coverUrl}" />`));
+        assert.match(body, new RegExp(`<image>\\s*<url>${coverUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</url>\\s*<title>PLT Podcast</title>\\s*<link>${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</link>\\s*</image>`));
+        assert.ok(body.includes("<language>en-us</language>"));
+        assert.ok(body.includes("<itunes:explicit>false</itunes:explicit>"));
+        assert.ok(body.includes("<itunes:author>Chris Oswald</itunes:author>"));
+        assert.ok(body.includes('<itunes:category text="Religion &amp; Spirituality"><itunes:category text="Christianity" /></itunes:category>'));
+        assert.ok(body.includes("<itunes:type>episodic</itunes:type>"));
+        assert.equal(body.includes("<itunes:owner"), false);
+        assert.equal(body.includes("icon-512.png"), false);
+      }
+      const cover = await client(base).get("/plt-podcast-cover.jpg");
+      assert.equal(cover.status, 200);
+      assert.equal((cover.headers.get("content-type") ?? "").split(";")[0].trim(), "image/jpeg");
+      assert.equal(cover.headers.get("cache-control"), "public, max-age=86400");
+      const coverBytes = Buffer.from(await cover.arrayBuffer());
+      assert.equal(coverBytes[0], 0xff);
+      assert.equal(coverBytes[1], 0xd8);
+      assert.ok(coverBytes.length > 10_000);
       assert.ok(pubXml.includes(`<description>${SHOW.description}</description>`));
       assert.ok(pubXml.includes(`<enclosure url="${base}/feed/plt/${SHOW.id}.mp3"`));
       assert.equal(pubXml.includes("<itunes:block>"), false);

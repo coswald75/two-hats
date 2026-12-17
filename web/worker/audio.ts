@@ -207,6 +207,9 @@ const PUBLIC_FEED = { "cache-control": "public, max-age=300" };
 const AUDIO_PUBLIC_CACHE = "public, max-age=3600";
 export const PLT_TITLE = "PLT Podcast";
 export const PLT_DESCRIPTION = "Content pulled together by our senior pastor to help our leadership team family grow together in the Lord.";
+/** Square RGB JPEG served from static assets at /plt-podcast-cover.jpg. */
+export const PLT_COVER_PATH = "/plt-podcast-cover.jpg";
+export const PLT_AUTHOR = "Chris Oswald";
 
 const isPltChurch = (env: AudioEnv, churchId: string) => churchId === pltChurchId(env);
 
@@ -225,8 +228,20 @@ function notesXml(description?: string): string {
 }
 
 /** RSS for a team feed. The leadership show is public; another church's token link stays unlisted. */
-function teamChannel(opts: { title: string; description: string; self: string; origin: string; items: FeedEpisode[]; block: boolean }): string {
-  const { title, description, self, origin, items, block } = opts;
+function teamChannel(opts: { title: string; description: string; self: string; origin: string; items: FeedEpisode[]; block: boolean; plt?: boolean }): string {
+  const { title, description, self, origin, items, block, plt } = opts;
+  // The public PLT show, both /feed/plt and that church's older token link, uses the square cover.
+  // Another church's unlisted feed keeps the app icon and does not borrow the PLT byline.
+  const imageHref = `${origin}${plt ? PLT_COVER_PATH : "/icon-512.png"}`;
+  const author = plt ? PLT_AUTHOR : "Two Hats";
+  const channelImage = plt
+    ? `<image>
+<url>${xml(imageHref)}</url>
+<title>${xml(PLT_TITLE)}</title>
+<link>${xml(origin)}</link>
+</image>
+`
+    : "";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom">
 <channel>
@@ -236,10 +251,10 @@ function teamChannel(opts: { title: string; description: string; self: string; o
 <description>${xml(description)}</description>
 <language>en-us</language>
 ${block ? "<itunes:block>Yes</itunes:block>\n" : ""}<itunes:explicit>false</itunes:explicit>
-<itunes:author>Two Hats</itunes:author>
+<itunes:author>${xml(author)}</itunes:author>
 <itunes:type>episodic</itunes:type>
-<itunes:category text="Religion &amp; Spirituality"><itunes:category text="Christianity"/></itunes:category>
-<itunes:image href="${xml(origin)}/icon-512.png"/>
+<itunes:category text="Religion &amp; Spirituality"><itunes:category text="Christianity" /></itunes:category>
+${channelImage}<itunes:image href="${xml(imageHref)}" />
 ${items
   .map((a) => `<item>
 <title>${xml(a.title)}</title>${notesXml(a.description)}
@@ -270,7 +285,7 @@ export async function publicPltRoute(env: AudioEnv, request: Request, url: URL):
     if (!items.some((a) => a.id === m[2])) return new Response("Not found", { status: 404 });
     return presentAudio(await streamAudio(env, request, m[2], churchId), true);
   }
-  const body = teamChannel({ title: PLT_TITLE, description: PLT_DESCRIPTION, self: `${url.origin}/feed/plt`, origin: url.origin, items, block: false });
+  const body = teamChannel({ title: PLT_TITLE, description: PLT_DESCRIPTION, self: `${url.origin}/feed/plt`, origin: url.origin, items, block: false, plt: true });
   return feedXmlResponse(request, body, true);
 }
 
@@ -289,7 +304,7 @@ export async function feedRoute(env: AudioEnv, request: Request, url: URL): Prom
   }
   const self = `${url.origin}/feed/${m[1]}`;
   const body = pub
-    ? teamChannel({ title: PLT_TITLE, description: PLT_DESCRIPTION, self, origin: url.origin, items, block: false })
+    ? teamChannel({ title: PLT_TITLE, description: PLT_DESCRIPTION, self, origin: url.origin, items, block: false, plt: true })
     : teamChannel({
         title: `Two Hats: ${church.church_name}`,
         description: `Private listening for the men of ${church.church_name}. Please keep this link inside the team.`,

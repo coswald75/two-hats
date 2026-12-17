@@ -385,7 +385,7 @@ export function PodcastPlanning({ onUnavailable }: { onUnavailable: () => void }
             <li><strong>This week's series.</strong> The premade middle already recorded for that Monday, Wednesday, or Friday.</li>
             <li><strong>Build your own.</strong> A script segment written from your instructions. You can edit every line. Voicing it makes a private draft. It is not on the men's feed unless you ship a day.</li>
             <li><strong>One-off.</strong> One episode that is not tied to a Monday on the list.</li>
-            <li><strong>Ship it.</strong> Read that day's intro, notes, and outro around the series, and add the episode to the private feed.</li>
+            <li><strong>Ship it.</strong> Read that day's intro, notes, and outro around the series, and add the episode to the public PLT Podcast feed.</li>
             <li><strong>Feed link.</strong> The public address a man pastes into his podcast app.</li>
           </ul>
         </details>
