@@ -14,7 +14,8 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     // /feed/* would make /feed/plt/* redundant, so the public leadership feed, the test feed, and token links are listed on their own.
-    "run_worker_first": ["/api/*", "/library/audio/*", "/feed/plt/*", "/feed/mine/*/*", "/feed/*/*", "/connectors/callback/*", "/demo", "/demo/*"]
+    // /plt is the public show page. /plt/* keeps the app shell from catching anything under it.
+    "run_worker_first": ["/api/*", "/library/audio/*", "/feed/plt/*", "/feed/mine/*/*", "/feed/*/*", "/plt", "/plt/*", "/connectors/callback/*", "/demo", "/demo/*"]
   },
   "durable_objects": {
     "bindings": [{ "name": "MOCK_STORE", "class_name": "MockChurchStore" }]

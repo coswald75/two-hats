@@ -55,6 +55,7 @@ import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
 import { BYO_CHARS_MAX, BYO_PROMPT_MAX, byoAudio, byoScript, byoSend, byoSendTest, byoView, byoVoice, type ByoEnv } from "./byo-podcast";
 import { browseCatalog } from "./sermon-browse";
 import { AUDIO, feedRoute, newTeamFeed, ownerTestFeedAllowed, ownerTestFeedFor, ownerTestFeedItems, ownerTestFeedRoute, publicPltRoute, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
+import { pltPageRoute } from "./plt";
 import { examFeedback, type StudyEnv } from "./study-extras";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { activityView, recordPlayed } from "./activity";
@@ -948,6 +949,16 @@ export default {
       } catch (error) {
         console.error("connector callback failed", error instanceof Error ? error.message.slice(0, 80) : "unknown");
         return new Response(null, { status: 302, headers: { location: "/connectors?error=token" } });
+      }
+    }
+    // /plt and /plt/ are the public show page: subscribe links and episodes, with no sign-in.
+    const pltUrl = new URL(request.url);
+    if (pltUrl.pathname === "/plt" || pltUrl.pathname.startsWith("/plt/")) {
+      try {
+        return await pltPageRoute(env, request, pltUrl);
+      } catch (error) {
+        console.error("plt page failed", error instanceof Error ? error.message.slice(0, 80) : "unknown");
+        return new Response("Try again in a minute.", { status: 503 });
       }
     }
     // /feed/plt/ is the public leadership podcast. /feed/mine/ is the pastor's test feed.

@@ -1466,6 +1466,11 @@ describe("with Supabase secrets", () => {
       key: `pub:${DEMO_CHURCH}:${SHOW.id}`,
       value: JSON.stringify({ id: SHOW.id, v: SHOW.v, title: SHOW.title, description: SHOW.description, seconds: SHOW.seconds, size: SHOW.size, chunks: SHOW.chunks, sent_at: SHOW.sent_at }),
     });
+    // An older custom episode whose title and notes need HTML escaping on the public show page.
+    pairs.push({
+      key: `pub:${DEMO_CHURCH}:byo-aabbccddeeff`,
+      value: JSON.stringify({ id: "byo-aabbccddeeff", v: "esc00001", title: "A <note> & prayer", description: "Thanks <all> & amen.", seconds: 95, size: 128, chunks: 1, sent_at: "2019-06-01T18:00:00.000Z" }),
+    });
     const manifest = {};
     for (const [id, bytes] of SEGS) {
       pairs.push({ key: `seg:${id}:0`, value: bytes.toString("base64"), base64: true });
@@ -4084,7 +4089,9 @@ describe("with Supabase secrets", () => {
       const coverUrl = `${base}/plt-podcast-cover.jpg`;
       for (const body of [xml, pubXml]) {
         assert.ok(body.includes(`<itunes:image href="${coverUrl}" />`));
-        assert.match(body, new RegExp(`<image>\\s*<url>${coverUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</url>\\s*<title>PLT Podcast</title>\\s*<link>${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</link>\\s*</image>`));
+        assert.match(body, new RegExp(`<image>\\s*<url>${coverUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</url>\\s*<title>PLT Podcast</title>\\s*<link>${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/plt</link>\\s*</image>`));
+        assert.ok(body.includes(`<link>${base}/plt</link>`));
+        assert.equal(body.includes(`<link>${base}</link>`), false, "the show website is the public page");
         assert.ok(body.includes("<language>en-us</language>"));
         assert.ok(body.includes("<itunes:explicit>false</itunes:explicit>"));
         assert.ok(body.includes("<itunes:author>Chris Oswald</itunes:author>"));
@@ -4155,6 +4162,96 @@ describe("with Supabase secrets", () => {
       // Another church's leader gets his own link, never this one.
       const { who: lee } = await signInAs(OTHER_USER);
       assert.notEqual((await (await lee.get("/api/team/feed")).json()).url, second);
+    });
+
+    test("GET /plt is a public subscribe and listen page", async () => {
+      const host = new URL(base).host;
+      const feed = `${base}/feed/plt/podcast.xml`;
+      const apple = `podcast://${host}/feed/plt/podcast.xml`;
+      const overcast = `overcast://x-callback-url/add?url=${encodeURIComponent(feed)}`;
+      const pocket = `pktc://subscribe/${host}/feed/plt/podcast.xml`;
+      const description = "Content pulled together by our senior pastor to help our leadership team family grow together in the Lord.";
+      const rss = await (await client(base).get("/feed/plt/podcast.xml")).text();
+      const rssItems = [...rss.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => m[1]);
+      assert.ok(rssItems.length >= 2);
+      for (const path of ["/plt", "/plt/"]) {
+        const res = await client(base).get(path);
+        assert.equal(res.status, 200, path);
+        assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8");
+        assert.equal(res.headers.get("cache-control"), "public, max-age=300");
+        assert.equal(res.headers.get("x-robots-tag"), null);
+        assert.equal(res.headers.get("set-cookie"), null);
+        const html = await res.text();
+        assert.equal(html.includes('id="root"'), false, "not the app shell");
+        assert.ok(html.includes('<meta property="og:title" content="PLT Podcast">'));
+        assert.ok(html.includes(`<meta property="og:description" content="${description}">`));
+        assert.ok(html.includes(`<meta property="og:image" content="${base}/plt-podcast-cover.jpg">`));
+        assert.ok(html.includes(`<meta property="og:url" content="${base}/plt">`));
+        assert.ok(html.includes('<meta property="og:type" content="website">'));
+        assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'));
+        assert.ok(html.includes(`<link rel="alternate" type="application/rss+xml" title="PLT Podcast" href="${feed}" />`));
+        assert.ok(html.includes(`href="${apple}"`));
+        assert.ok(html.includes(">Open in Apple Podcasts</a>"));
+        assert.ok(html.includes(`href="${overcast}"`));
+        assert.ok(html.includes(">Overcast</a>"));
+        assert.ok(html.includes(`href="${pocket}"`));
+        assert.ok(html.includes(">Pocket Casts</a>"));
+        assert.ok(html.includes(`data-rss="${feed}"`));
+        assert.ok(html.includes(">Copy RSS Link</button>"));
+        assert.ok(html.includes("Or in Apple Podcasts, tap Library, the three dots, and Follow a Show by URL."));
+        assert.ok(html.includes(`src="${base}/plt-podcast-cover.jpg"`));
+        assert.equal(html.includes("noindex"), false);
+        assert.equal(html.includes("\u2014"), false);
+        assert.equal(html.includes("Sovereign Grace"), false);
+        assert.equal(html.includes("A <note>"), false);
+        assert.equal(html.includes("Thanks <all>"), false);
+        assert.match(html, /<h3>A &lt;note&gt; &amp; prayer<\/h3>[\s\S]*?<time datetime="2019-06-01T18:00:00.000Z">[^<]+<\/time><span class="len">1:35<\/span>[\s\S]*?<p class="notes">Thanks &lt;all&gt; &amp; amen\.<\/p>[\s\S]*?<audio controls preload="metadata" src="\/feed\/plt\/byo-aabbccddeeff\.mp3"><\/audio>/);
+        assert.match(html, new RegExp(`<h3>${SHOW.title}</h3>[\\s\\S]*?<time datetime="${SHOW.sent_at}">[^<]+</time><span class="len">1:10</span>[\\s\\S]*?<p class="notes">${SHOW.description}</p>[\\s\\S]*?<audio controls preload="metadata" src="/feed/plt/${SHOW.id}\\.mp3"></audio>`));
+        const shown = html.replace(/&#39;/g, "'");
+        for (const item of rssItems) {
+          const title = item.match(/<title>([^<]*)<\/title>/)[1];
+          const id = item.match(/\/feed\/plt\/([^"<]+)\.mp3/)[1];
+          const dur = item.match(/<itunes:duration>([^<]*)<\/itunes:duration>/)[1];
+          assert.ok(shown.includes(`<h3>${title}</h3>`), title);
+          assert.ok(shown.includes(`<audio controls preload="metadata" src="/feed/plt/${id}.mp3"></audio>`), id);
+          assert.ok(shown.includes(`<span class="len">${dur}</span>`), dur);
+          const notes = item.match(/<description>([^<]*)<\/description>/);
+          if (notes) assert.ok(shown.includes(`<p class="notes">${notes[1]}</p>`), notes[1]);
+        }
+      }
+      assert.equal((await client(base).fetch("/plt", { method: "POST" })).status, 404);
+      assert.equal((await client(base).get("/plt/nope")).status, 404);
+
+      const browser = await chromium.launch();
+      try {
+        const phone = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ["clipboard-read", "clipboard-write"] });
+        const page = await phone.newPage();
+        await page.goto("/plt");
+        await page.getByRole("heading", { name: "PLT Podcast", level: 1 }).waitFor();
+        await page.getByText(description).waitFor();
+        assert.equal(await page.getByRole("link", { name: "Open in Apple Podcasts" }).getAttribute("href"), apple);
+        assert.equal(await page.getByRole("link", { name: "Overcast" }).getAttribute("href"), overcast);
+        assert.equal(await page.getByRole("link", { name: "Pocket Casts" }).getAttribute("href"), pocket);
+        mkdirSync(OUT, { recursive: true });
+        await page.screenshot({ path: `${OUT}plt-listen.png`, fullPage: true });
+        await page.getByRole("button", { name: "Copy RSS Link" }).click();
+        await page.getByRole("button", { name: "Copied" }).waitFor();
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), feed);
+        const player = page.locator(`audio[src="/feed/plt/${SHOW.id}.mp3"]`);
+        assert.equal(await player.evaluate((el) => el.hasAttribute("controls") && el.getAttribute("preload") === "metadata"), true);
+        assert.equal(await page.getByRole("heading", { name: "A <note> & prayer" }).count(), 1);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        await phone.close();
+
+        const desk = await browser.newContext({ baseURL: base, viewport: { width: 1280, height: 900 } });
+        const wide = await desk.newPage();
+        await wide.goto("/plt/");
+        await wide.getByRole("heading", { name: "PLT Podcast", level: 1 }).waitFor();
+        assert.equal(await wide.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        await wide.screenshot({ path: `${OUT}plt-listen-desk.png`, fullPage: true });
+      } finally {
+        await browser.close();
+      }
     });
 
     test("the feed card: the pastor's Podcasts page and a man's Tools tab use the public feed", async () => {
@@ -4575,7 +4672,7 @@ test("the web wrangler config has no route, so nothing here claims a domain", ()
 });
 
 test("onboarding copy has no em dash and does not name a prohibited network", () => {
-  for (const file of ["../web/src/Onboarding.tsx", "../web/src/onboarding/crm.ts", "../web/src/onboarding/model.ts", "../web/src/onboarding/onboarding.css", "../web/src/onboarding/DatabaseSection.tsx", "../web/src/onboarding/spreadsheet.ts", "../web/src/onboarding/planning-center.ts", "../web/src/App.tsx", "../web/src/bots/Bots.tsx", "../web/src/bots/aa-settings.ts", "../web/src/bots/permissions.ts", "../web/src/bots/provbot-inventory.ts", "../web/src/bots/bots.css", "../web/src/Home.tsx", "../web/worker/team.ts", "../web/worker/home.ts", ...readdirSync(new URL("../web/src/home/", import.meta.url)).map((f) => `../web/src/home/${f}`)]) {
+  for (const file of ["../web/src/Onboarding.tsx", "../web/src/onboarding/crm.ts", "../web/src/onboarding/model.ts", "../web/src/onboarding/onboarding.css", "../web/src/onboarding/DatabaseSection.tsx", "../web/src/onboarding/spreadsheet.ts", "../web/src/onboarding/planning-center.ts", "../web/src/App.tsx", "../web/src/bots/Bots.tsx", "../web/src/bots/aa-settings.ts", "../web/src/bots/permissions.ts", "../web/src/bots/provbot-inventory.ts", "../web/src/bots/bots.css", "../web/src/Home.tsx", "../web/worker/team.ts", "../web/worker/home.ts", "../web/worker/plt.ts", ...readdirSync(new URL("../web/src/home/", import.meta.url)).map((f) => `../web/src/home/${f}`)]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.ok(!source.includes("\u2014"), file);
     assert.ok(!source.includes("Sovereign Grace"), file);
