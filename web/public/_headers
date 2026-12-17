@@ -6,3 +6,6 @@
 
 /demo/*
   Access-Control-Allow-Origin: *
+
+/plt-podcast-cover.jpg
+  Cache-Control: public, max-age=86400
