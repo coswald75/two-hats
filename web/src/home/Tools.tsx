@@ -1,7 +1,7 @@
 // The tools a man reaches for: ask the Web Bot, request a Prep King brief, call the line, and put Two Hats on his home screen.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, ApiError, appleLink, overcastLink, type ChatTurn } from "../api";
-import { home, type HomeData } from "./model";
+import { type HomeData } from "./model";
 import { ErrorText } from "../ErrorText";
 
 const STARTERS = ["What time is Sunday service?", "What's coming up at church this week?", "What's the church office phone number?"];
@@ -73,33 +73,23 @@ function Chat({ firstName, own, churchName }: { firstName: string; own: boolean;
   );
 }
 
-/** The team's private podcast feed, for Apple Podcasts, Overcast and CarPlay. The pastor makes the link. */
+/** The public leadership podcast, for Apple Podcasts, Overcast and CarPlay. */
 function Feed() {
-  const [url, setUrl] = useState<string | null | undefined>(undefined);
   const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    home.feed().then((f) => setUrl(f.url)).catch(() => setUrl(null));
-  }, []);
-  if (url === undefined) return null;
+  const url = `${location.origin}/feed/plt/podcast.xml`;
   return (
     <section class="hb-card" aria-labelledby="feed-title">
       <h2 id="feed-title" class="hb-h2">Listen in your podcast app</h2>
-      {url ? (
-        <>
-          <p class="hb-muted">The team's private feed: every episode your pastor ships. It plays through CarPlay and keeps your place.</p>
-          <a class="hb-btn big" href={appleLink(url)}>Add to Apple Podcasts</a>
-          <a class="hb-btn ghost big" href={overcastLink(url)}>Add to Overcast</a>
-          <button class="hb-btn ghost big" onClick={async () => { await navigator.clipboard?.writeText(url).catch(() => {}); setCopied(true); }}>{copied ? "Copied" : "Copy the link for another app"}</button>
-          <ol class="hb-muted small hb-steps">
-            <li>Tap a button above on this phone.</li>
-            <li>Your app asks to follow the show. Say yes.</li>
-            <li>New episodes arrive by themselves.</li>
-          </ol>
-          <p class="hb-muted small">This link is for our team only. Please don't share it.</p>
-        </>
-      ) : (
-        <p class="hb-muted">Your pastor hasn't turned on the team's podcast feed yet. Episodes play right here in the meantime.</p>
-      )}
+      <p class="hb-muted">The leadership team podcast: every episode your pastor ships. It plays through CarPlay and keeps your place.</p>
+      <a class="hb-btn big" href={appleLink(url)}>Add to Apple Podcasts</a>
+      <a class="hb-btn ghost big" href={overcastLink(url)}>Add to Overcast</a>
+      <button class="hb-btn ghost big" onClick={async () => { await navigator.clipboard?.writeText(url).catch(() => {}); setCopied(true); }}>{copied ? "Copied" : "Copy the link for another app"}</button>
+      <ol class="hb-muted small hb-steps">
+        <li>Tap a button above on this phone.</li>
+        <li>Your app asks to follow the show. Say yes.</li>
+        <li>New episodes arrive by themselves.</li>
+      </ol>
+      <p class="hb-muted small">Add it once. New episodes arrive on their own.</p>
     </section>
   );
 }

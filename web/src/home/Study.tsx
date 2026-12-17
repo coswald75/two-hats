@@ -253,7 +253,7 @@ const GROUPS: { kind: string; title: string; blurb: string }[] = [
 function Listen({ content }: { content: Content }) {
   return (
     <section>
-      <p class="hb-muted">Press play, lock your phone and drive. For CarPlay, add your private feed to Apple Podcasts from the Tools tab.</p>
+      <p class="hb-muted">Press play, lock your phone and drive. For CarPlay, add the podcast from the Tools tab.</p>
       {GROUPS.map((g) => {
         const items = content.audio.filter((a) => a.kind === g.kind);
         if (!items.length) return null;

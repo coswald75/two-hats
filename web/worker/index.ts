@@ -54,7 +54,7 @@ import { currentWeekStart, decorateIcal, forgetIcal, internalCalendar, refreshIc
 import { podcastPlan, saveWeek, shipDay, type PodcastEnv } from "./podcast";
 import { BYO_CHARS_MAX, BYO_PROMPT_MAX, byoAudio, byoScript, byoSend, byoSendTest, byoView, byoVoice, type ByoEnv } from "./byo-podcast";
 import { browseCatalog } from "./sermon-browse";
-import { AUDIO, feedRoute, newTeamFeed, ownerTestFeedAllowed, ownerTestFeedFor, ownerTestFeedItems, ownerTestFeedRoute, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
+import { AUDIO, feedRoute, newTeamFeed, ownerTestFeedAllowed, ownerTestFeedFor, ownerTestFeedItems, ownerTestFeedRoute, publicPltRoute, streamAudio, teamFeedFor, teamFeedItems, type AudioEnv } from "./audio";
 import { examFeedback, type StudyEnv } from "./study-extras";
 import { archiveNote, CONTENT, discardDraft, editProfile, publishDraft, hidePost, homeView, leadView, logCare, markStudy, removeCare, noteAction, postToWall, prayed, sendNote, type HomeEnv } from "./home";
 import { activityView, recordPlayed } from "./activity";
@@ -950,12 +950,14 @@ export default {
         return new Response(null, { status: 302, headers: { location: "/connectors?error=token" } });
       }
     }
-    // Private podcast feeds: the token in the path is the only key, and it's checked on every request.
-    // /feed/mine/ is the pastor's test feed; every other /feed/ path is the team's feed, unchanged.
+    // /feed/plt/ is the public leadership podcast. /feed/mine/ is the pastor's test feed.
+    // /feed/<token>/ is a church link; the leadership team's token link stays public too.
     if (new URL(request.url).pathname.startsWith("/feed/")) {
       try {
         const url = new URL(request.url);
-        return await (url.pathname.startsWith("/feed/mine/") ? ownerTestFeedRoute(env, request, url) : feedRoute(env, request, url));
+        const path = url.pathname;
+        const handler = path.startsWith("/feed/mine/") ? ownerTestFeedRoute : path.startsWith("/feed/plt/") ? publicPltRoute : feedRoute;
+        return await handler(env, request, url);
       } catch (error) {
         console.error("feed failed", error instanceof Error ? error.message.slice(0, 80) : "unknown");
         return new Response("Try again in a minute.", { status: 503 });
