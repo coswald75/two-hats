@@ -209,8 +209,8 @@ const PUBLIC_FEED = { "cache-control": "public, max-age=300" };
 const AUDIO_PUBLIC_CACHE = "public, max-age=3600";
 export const PLT_TITLE = "PLT Podcast";
 export const PLT_DESCRIPTION = "Content pulled together by our senior pastor to help our leadership team family grow together in the Lord.";
-/** Square RGB JPEG served from static assets at /plt-podcast-cover.jpg. */
-export const PLT_COVER_PATH = "/plt-podcast-cover.jpg";
+/** Square RGB JPEG at /plt-podcast-cover.jpg. The query busts Apple Podcasts, iMessage, and browser caches when the art changes. */
+export const PLT_COVER_PATH = "/plt-podcast-cover.jpg?v=2";
 export const PLT_AUTHOR = "Chris Oswald";
 
 const isPltChurch = (env: AudioEnv, churchId: string) => churchId === pltChurchId(env);
