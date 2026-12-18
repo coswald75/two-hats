@@ -4086,7 +4086,7 @@ describe("with Supabase secrets", () => {
       const pubXml = await pub.text();
       assert.ok(pubXml.includes("<title>PLT Podcast</title>"));
       assert.ok(pubXml.includes(`<description>${pltDescription}</description>`));
-      const coverUrl = `${base}/plt-podcast-cover.jpg`;
+      const coverUrl = `${base}/plt-podcast-cover.jpg?v=2`;
       for (const body of [xml, pubXml]) {
         assert.ok(body.includes(`<itunes:image href="${coverUrl}" />`));
         assert.match(body, new RegExp(`<image>\\s*<url>${coverUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</url>\\s*<title>PLT Podcast</title>\\s*<link>${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/plt</link>\\s*</image>`));
@@ -4108,6 +4108,19 @@ describe("with Supabase secrets", () => {
       assert.equal(coverBytes[0], 0xff);
       assert.equal(coverBytes[1], 0xd8);
       assert.ok(coverBytes.length > 10_000);
+      // The old URL still serves the art. The query is what Apple Podcasts and iMessage fetch.
+      const busted = await client(base).get("/plt-podcast-cover.jpg?v=2");
+      assert.equal(busted.status, 200);
+      assert.equal((busted.headers.get("content-type") ?? "").split(";")[0].trim(), "image/jpeg");
+      assert.equal(busted.headers.get("cache-control"), "public, max-age=86400");
+      assert.ok(Buffer.from(await busted.arrayBuffer()).equals(coverBytes));
+      // Baseline (SOF0), 8-bit, 3000x3000, three components.
+      const sof = coverBytes.indexOf(Buffer.from([0xff, 0xc0]));
+      assert.ok(sof > 0);
+      assert.equal(coverBytes[sof + 4], 8);
+      assert.equal(coverBytes.readUInt16BE(sof + 5), 3000);
+      assert.equal(coverBytes.readUInt16BE(sof + 7), 3000);
+      assert.equal(coverBytes[sof + 9], 3);
       assert.ok(pubXml.includes(`<description>${SHOW.description}</description>`));
       assert.ok(pubXml.includes(`<enclosure url="${base}/feed/plt/${SHOW.id}.mp3"`));
       assert.equal(pubXml.includes("<itunes:block>"), false);
@@ -4185,7 +4198,8 @@ describe("with Supabase secrets", () => {
         assert.equal(html.includes('id="root"'), false, "not the app shell");
         assert.ok(html.includes('<meta property="og:title" content="PLT Podcast">'));
         assert.ok(html.includes(`<meta property="og:description" content="${description}">`));
-        assert.ok(html.includes(`<meta property="og:image" content="${base}/plt-podcast-cover.jpg">`));
+        assert.ok(html.includes(`<meta property="og:image" content="${base}/plt-podcast-cover.jpg?v=2">`));
+        assert.ok(html.includes(`<meta name="twitter:image" content="${base}/plt-podcast-cover.jpg?v=2">`));
         assert.ok(html.includes(`<meta property="og:url" content="${base}/plt">`));
         assert.ok(html.includes('<meta property="og:type" content="website">'));
         assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'));
@@ -4199,7 +4213,7 @@ describe("with Supabase secrets", () => {
         assert.ok(html.includes(`data-rss="${feed}"`));
         assert.ok(html.includes(">Copy RSS Link</button>"));
         assert.ok(html.includes("Or in Apple Podcasts, tap Library, the three dots, and Follow a Show by URL."));
-        assert.ok(html.includes(`src="${base}/plt-podcast-cover.jpg"`));
+        assert.ok(html.includes(`src="${base}/plt-podcast-cover.jpg?v=2"`));
         assert.equal(html.includes("noindex"), false);
         assert.equal(html.includes("\u2014"), false);
         assert.equal(html.includes("Sovereign Grace"), false);
